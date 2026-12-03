@@ -48,5 +48,7 @@ When an initial multi-year historical dump ("Epoch 0") has already been ingested
    * Local `conversations/sms_raw/.processed_xml_manifest.json` (latest `sms-*.xml` and `calls-*.xml`)
    * Local `conversations/daily_notes/.processed_lancedb_manifest.json` (vector DB horizon)
 2. **Import Unprocessed Audio Batches:** Copy strictly non-overlapping `.amr` + `.props/*.json` files from the cold backup into `TalkerACR/All/`, then run the detached audio pipeline (`classify_calls.py` → `batch_diarize.py` → `build_cartridge.py` → `ingest_sms.py` → `ingest_to_lancedb.py`).
-3. **Prune Superseded Cloud Snapshots:** Once verified in `.processed_xml_manifest.json`, superseded full-history `sms-*.xml` snapshots and obsolete test backup folders in the Cloud Dropzone can be deleted safely (preserving the newest `sms-*.xml` and keeping lightweight `calls-*.xml` files).
+3. **Prune Superseded Cloud Snapshots (Monthly Call-Log Anchor Policy):**
+   * Once verified in `.processed_xml_manifest.json`, delete all superseded full-history `sms-*.xml` snapshots and obsolete test backup folders in the Cloud Dropzone, keeping **only the single newest `sms-*.xml`**.
+   * For `calls-*.xml` (subject to Android's 2,000-call / ~3.5-month rolling cap), retain **1 anchor `calls-*.xml` per calendar month plus the latest `calls-*.xml`**, ensuring 100% continuous overlapping raw call-log coverage at minimal storage (~0.6 MB/month) while eliminating daily clutter.
 4. **Cut Over Handset to Diff Mode:** Enable rolling 7-day SMS/MMS diffs and incremental Talker ACR cloud upload so all streams advance in lockstep going forward.
