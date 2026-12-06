@@ -1,6 +1,6 @@
 # A.I.M. Calendar — Engineering Handoff
 
-> **Updated:** 2026-12-05T19:54:00-05:00
+> **Updated:** 2026-12-06T02:56:00-05:00
 > **Updated by:** Agent (Session ID: 37ea2104-72c1-4480-8c23-24d90175557f)
 > **Priority Mission:** Monitor OOM-Safe Catch-Up Diarization (`aim_diarize`) to Completion & Close Handset Diff Cutover
 > **Operator:** Brian Vasquez (`@BrianV1981`)
@@ -42,11 +42,11 @@ A.I.M. Calendar (Actual Intelligent Memory Calendar) is an Enterprise Exocortex 
 ---
 
 ## 2. YOUR MISSION: VERIFY CATCH-UP DIARIZATION COMPLETION & COMPLETE DIFF CUTOVER
-The OOM-safe local diarization catch-up (`2026-07-11` → `2026-11-10`, `1,154` Golden calls) is actively running in detached `tmux` session **`aim_diarize`** (`385 / 1,154` done = `10,853` total diarized, `769` remaining, holding ~`3.1–3.7 GB` RSS). Once Stage 3 completes, the watchdog script automatically runs Stage 4 (`build_cartridge.py`), Stage 5 (`ingest_sms.py`), and Stage 6 (`ingest_to_lancedb.py`).
+The OOM-safe local diarization catch-up (`2026-07-11` → `2026-11-10`, `1,154` Golden calls) is actively running in detached `tmux` session **`aim_diarize`** (`693 / 1,154` done = `60.1%` by count, `11,161` total diarized, `461` remaining / `405.5 MB` / `73.91` audio hrs left, `PID 1642543` running `8h 54m` steady at `3.36 GB` RSS with `0` errors; byte-weighted ETA `~75.9 hrs` / `~Wed Dec 09 06:53 AM`, expected `~Tue Dec 08` evening as startup overhead drops on longer calls). Once Stage 3 completes, the watchdog script automatically runs Stage 4 (`build_cartridge.py`), Stage 5 (`ingest_sms.py`), and Stage 6 (`ingest_to_lancedb.py`).
 
 ### Execution Queue (in order)
 #### 1️⃣ Verify `aim_diarize` Completion (Stages 3–6)
-**Problem:** `769` Golden calls remain in Stage 3 (`aim_diarize`), including `43` long calls (`20–127 min`) handled via 10-minute chunking.
+**Problem:** `461` Golden calls (`405.5 MB` / `73.91` audio hrs) remain in Stage 3 (`aim_diarize`), including `43` long calls (`20–127 min`) handled via 10-minute chunking.
 **Fix:** Monitor `tmux ls | grep aim_diarize` and `/home/kingb/aim-calendar/batch_2026-12-03.log`. Confirm `ALL STAGES COMPLETE!`, inspect `diarize_errors.log` for any quarantined files, and verify `conversations_diarized/` count (~`11,622`) + updated LanceDB horizon.
 **Key files:** `/home/kingb/aim-calendar/core/batch_diarize.py`, `/home/kingb/aim-calendar/batch_2026-12-03.log`, `/home/kingb/aim-calendar/diarize_errors.log`
 
@@ -63,10 +63,10 @@ The OOM-safe local diarization catch-up (`2026-07-11` → `2026-11-10`, `1,154` 
 ---
 
 ## 3. DETAILED ANALYSIS / BREAKDOWN
-Current verified data horizons as of `2026-12-05 19:53 EST`:
+Current verified data horizons as of `2026-12-06 02:56 EST`:
 1. **TalkerACR Audio (`TalkerACR/All/`):** `15,060` `.amr` + `15,060` `.props/*.json` (`2023-08-21` → `2026-11-10`; zero overlap between original `13,539` and imported `1,521`).
 2. **Draft & Classified Transcripts (`conversations/`):** `15,060 / 15,060` drafted (`11,572` Golden, `3,349` Garbage, `139` unclassified/empty).
-3. **Diarized Transcripts (`conversations_diarized/`):** `10,853` total (`10,468` baseline + `385` newly completed; `769` remaining in live `aim_diarize` tmux session). All uniform `model: large-v3 + pyannote`.
+3. **Diarized Transcripts (`conversations_diarized/`):** `11,161` total (`10,468` baseline + `693` newly completed; `461` remaining / `405.5 MB` / `73.91` audio hrs in live `aim_diarize` tmux session, `3.36 GB` RSS, `0` errors). All uniform `model: large-v3 + pyannote`.
 4. **SMS / MMS / Call Logs (`conversations/daily_notes/` & `conversations/media/`):** SMS/MMS through `2026-11-13` (`86,490` msgs, `7,594` unique MD5 media files); Call Logs through `2026-11-29` (subject to Android's 2,000-call rolling cap).
 5. **LanceDB (`talker_cartridge.lance`):** `2,140` Daily Notes indexed (`2020-10-05.md` → `2026-11-29.md`); will auto-refresh with newly interleaved `2026-07-11` → `2026-11-10` transcripts at Stages 4–6 of `aim_diarize`.
 
