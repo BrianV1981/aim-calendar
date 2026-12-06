@@ -9,10 +9,10 @@ The primary goal of this repository is to process raw communications data (Phone
 **Process:** Raw `.amr` audio files from Talker ACR (13,539 total) are classified via `core/classify_calls.py` using local Ollama (`qwen3.5:4b` by default) to analyze length and conversational context. 
 **Result:** 3,121 files were identified as "Garbage" (spam/voicemails) and skipped. 10,418 were identified as "Golden" real conversations.
 
-### Phase 2: Diarization & Cartridge Building (Complete)
-**Objective:** Transcribe the audio and build an isolated LanceDB vector database.
+### Phase 2: Diarization & Cartridge Building (Complete — OOM-Hardened)
+**Objective:** Transcribe the audio and build an isolated LanceDB vector database without exhausting RAM on multi-hour recordings.
 **Process:**
-1.  **Diarization/Transcription:** Ran all 10,418 Golden audio files through an idempotent `tmux` daemon executing Pyannote (Speaker Separation) and Whisper (Transcription). Produced raw Markdown transcripts in `conversations_diarized/`.
+1.  **OOM-Safe Diarization/Transcription (`core/batch_diarize.py`, Issue #23):** Runs all Golden audio files through an idempotent `tmux` daemon executing Pyannote 3.1 (Speaker Separation) and Whisper `large-v3` (int8 CPU Transcription). Long recordings (>10 min) are automatically split into sequential 10-minute 16kHz WAV chunks (`--chunk-seconds 600`) with shifted timestamps, per-chunk `gc.collect()` + glibc `malloc_trim(0)` reclamation, CPU thread capping (`--cpu-threads 4`), smallest-first ordering, and automatic cleanup of orphaned `*_temp*.wav` files. Verified with 5 unit tests in `core/test_batch_diarize.py` (keeps peak RSS bounded around ~3.1–3.7 GB on 15 GB WSL2 hosts, preventing OOM kills on 35–127 min calls).
 2.  **RAG Chunking:** Parsed the Markdown files, identified individual speaker turns, and merged them into a `[Turn N-1] + [Turn N] + [Turn N+1]` contextual sliding window.
 3.  **Vectorization:** Vectorized via Ollama (`nomic-embed-text`) into a standalone `talker_cartridge.lance` database. *(See [LanceDB Cartridge Generation](lancedb_cartridge.md) for deeper technical notes on avoiding massive disk bloat during this step).*
 
