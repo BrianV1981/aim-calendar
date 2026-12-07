@@ -2,6 +2,7 @@ import os
 import re
 import gc
 import glob
+import wave
 import ctypes
 import argparse
 import traceback
@@ -16,7 +17,17 @@ ERROR_LOG = "diarize_errors.log"
 MODEL_SIZE = "large-v3"
 DEFAULT_CHUNK_SECONDS = 600  # 10-minute chunks keep Pyannote + Whisper RAM bounded
 DEFAULT_CPU_THREADS = 4      # Caps PyTorch / CTranslate2 per-thread memory arenas
-AMR_BYTES_PER_SEC_ESTIMATE = 1598.0
+AMR_BYTES_PER_SEC_ESTIMATE = 1600.0
+MIN_CHUNK_AUDIO_SECONDS = 0.1
+MIN_DIARIZE_CHUNK_SECONDS = 1.0
+
+# RFC 4867 speech payload byte lengths per 20ms frame (excluding 1-byte TOC header)
+_AMR_NB_FRAME_PAYLOAD_BYTES = {
+    0: 12, 1: 13, 2: 15, 3: 17, 4: 19, 5: 20, 6: 26, 7: 31, 8: 5, 15: 0,
+}
+_AMR_WB_FRAME_PAYLOAD_BYTES = {
+    0: 17, 1: 23, 2: 32, 3: 36, 4: 40, 5: 46, 6: 50, 7: 58, 8: 60, 9: 5, 15: 0,
+}
 
 
 def resolve_hf_token():
@@ -66,8 +77,63 @@ def cleanup_stale_temp_wavs(source_dir=SOURCE_DIR):
     return removed
 
 
+def get_amr_exact_duration_seconds(audio_path):
+    """
+    Computes exact duration of raw RFC 4867 AMR-NB / AMR-WB files by counting
+    20ms frames. Avoids ffprobe's ~3.23% headerless AMR bitrate overestimate.
+    Returns None if the file is not a valid raw AMR stream.
+    """
+    try:
+        with open(audio_path, "rb") as f:
+            data = f.read()
+    except OSError:
+        return None
+
+    if data.startswith(b"#!AMR-WB\n"):
+        pos = 9
+        table = _AMR_WB_FRAME_PAYLOAD_BYTES
+    elif data.startswith(b"#!AMR\n"):
+        pos = 6
+        table = _AMR_NB_FRAME_PAYLOAD_BYTES
+    else:
+        return None
+
+    total_len = len(data)
+    frames = 0
+    while pos < total_len:
+        ft = (data[pos] >> 3) & 0x0F
+        payload = table.get(ft)
+        if payload is None:
+            return None
+        next_pos = pos + 1 + payload
+        if next_pos > total_len:
+            break
+        frames += 1
+        pos = next_pos
+
+    return frames * 0.02
+
+
+def get_wav_duration_seconds(wav_path):
+    """Returns actual decoded audio duration of a WAV file (0.0 if empty/unreadable)."""
+    if not wav_path or not os.path.isfile(wav_path):
+        return 0.0
+    try:
+        with wave.open(wav_path, "rb") as wf:
+            framerate = wf.getframerate()
+            if framerate <= 0:
+                return 0.0
+            return wf.getnframes() / float(framerate)
+    except (wave.Error, EOFError, OSError):
+        return 0.0
+
+
 def get_audio_duration_seconds(audio_path):
-    """Measures audio duration via ffprobe, falling back to AMR bitrate estimate."""
+    """Measures exact AMR frame duration first, falling back to ffprobe and size estimate."""
+    amr_dur = get_amr_exact_duration_seconds(audio_path)
+    if amr_dur is not None:
+        return amr_dur
+
     try:
         res = subprocess.run(
             [
@@ -183,11 +249,14 @@ def diarize_and_transcribe_file(
     chunk_seconds=DEFAULT_CHUNK_SECONDS,
     extract_fn=extract_wav_chunk,
     duration_fn=get_audio_duration_seconds,
+    wav_duration_fn=get_wav_duration_seconds,
 ):
     """
     Memory-bounded diarization & transcription. Long recordings are processed in
     sequential chunks of `chunk_seconds`, shifting timestamps by chunk offset and
     reclaiming memory between chunks so peak RSS stays bounded even on 2-hour calls.
+    Empty or sub-minimum trailing WAV chunks are skipped cleanly to prevent
+    torchcodec/pyannote crashes at EOF.
     """
     duration_sec = duration_fn(amr_path)
     windows = compute_chunk_windows(duration_sec, chunk_seconds=chunk_seconds)
@@ -200,7 +269,20 @@ def diarize_and_transcribe_file(
         chunk_wav = f"{wav_prefix}_temp_chunk_{chunk_idx}.wav"
         try:
             extract_fn(amr_path, chunk_wav, start_sec=start_sec, length_sec=length_sec)
-            diarization = pipeline(chunk_wav)
+            actual_chunk_sec = wav_duration_fn(chunk_wav)
+            if actual_chunk_sec <= 0.0:
+                print(f"  -> Chunk {chunk_idx + 1}/{len(windows)} is empty (0 frames at EOF); stopping chunk loop.")
+                break
+            if actual_chunk_sec < MIN_CHUNK_AUDIO_SECONDS:
+                print(f"  -> Chunk {chunk_idx + 1}/{len(windows)} too short ({actual_chunk_sec:.2f}s); skipping.")
+                if chunk_idx > 0:
+                    break
+                continue
+
+            diarization = None
+            if actual_chunk_sec >= MIN_DIARIZE_CHUNK_SECONDS:
+                diarization = pipeline(chunk_wav)
+
             segments, _ = whisper_model.transcribe(
                 chunk_wav,
                 beam_size=5,
@@ -208,7 +290,7 @@ def diarize_and_transcribe_file(
                 vad_parameters=dict(min_silence_duration_ms=500),
             )
             for segment in segments:
-                speaker = get_speaker_for_segment(segment, diarization)
+                speaker = get_speaker_for_segment(segment, diarization) if diarization is not None else "Unknown"
                 abs_start = start_sec + segment.start
                 abs_end = start_sec + segment.end
                 text = segment.text.strip()
