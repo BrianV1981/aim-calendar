@@ -32,3 +32,16 @@ This single recovery protocol instantly reduced the database size from 30GB down
 Due to the structure of LanceDB (multiple index and Parquet files), natively uploading a `.lance` folder to Google Drive via `rclone` will fail or heavily throttle due to API rate limits on individual file creation. 
 
 **Best Practice:** Always compress the `.lance` database (and its `README.md`) into a single `.tar.gz` archive before triggering `rclone` to ensure a rapid, continuous upload stream.
+
+## WSL2 Mirrored Networking, Windows 11 Ollama & Outage Backfill Runbook
+On WSL2 hosts configured with `networkingMode=mirrored` and `localhostForwarding=true` (`.wslconfig`), `http://127.0.0.1:11434` routes directly to the **Windows 11 Ollama** daemon to leverage Windows GPU/hardware acceleration. Keep local WSL `ollama.service` disabled so port `11434` never collides.
+
+### Diagnosing the Windows Ollama "Ghost Tray UI" State
+*   **Symptom:** `core/build_cartridge.py` or `core/ingest_to_lancedb.py` stalls with `ConnectTimeoutError` on `http://127.0.0.1:11434/api/embeddings` even though the Ollama icon is still visible in the Windows 11 system tray.
+*   **Root Cause:** The Windows Ollama desktop shell (`app.log`) remains open after its background `ollama serve` daemon (`server.log`) has exited. Checking `%LOCALAPPDATA%\Ollama\app.log` confirms `dial tcp 127.0.0.1:11434: connectex: No connection could be made because the target machine actively refused it.`
+*   **Fix:** Right-click the Windows 11 Ollama tray icon → **Quit Ollama**, then relaunch Ollama and verify `curl -s http://127.0.0.1:11434/api/tags` from WSL.
+
+### Idempotent Backfill After Embedding Outages
+*   **Zero Corrupt Vectors:** Both `core/build_cartridge.py` and `core/ingest_to_lancedb.py` skip chunks when `get_embedding()` returns `None`, so an outage never writes dummy/zero vectors into `talker_cartridge.lance`.
+*   **Mandatory Backfill Pass:** If Ollama went offline mid-run, the active loop will have walked past files before connectivity returned without adding their `session_id` to LanceDB. Re-run `core/build_cartridge.py` once Ollama is back online; its idempotency check skips all already-indexed sessions and cleanly backfills only the skipped files before rebuilding the FTS index.
+*   **Oversized Turn Limit:** `nomic-embed-text` returns HTTP `500` on rare single speaker turns exceeding its `8,192`-token context window; `build_cartridge.py` logs the retry error and safely skips that single turn without failing the file.

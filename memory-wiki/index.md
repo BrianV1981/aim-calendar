@@ -11,5 +11,5 @@ Welcome to the **A.I.M. Calendar** Knowledge Base. This repository manages the l
 
 ## Data Processing Runbooks
 *   [Storage Topology & Incremental Diff Sync Strategy](pages/storage_topology_and_sync_strategy.md) - Codifies the 3-tier Cold Backup vs. Cloud Dropzone vs. Active Workspace split, Android's 2,000-call rolling cap, and the 7-day rolling diff strategy for zero-deletion handsets.
-*   [LanceDB Cartridge Generation](pages/lancedb_cartridge.md) - Explains how audio transcripts and Daily Notes are chunked, embedded, and compacted into the modular memory cartridge without disk bloat.
+*   [LanceDB Cartridge Generation](pages/lancedb_cartridge.md) - Explains how audio transcripts and Daily Notes are chunked, embedded, and compacted without disk bloat, plus WSL2 mirrored Windows 11 Ollama diagnostics and outage backfill runbooks.
 *   [Community & Open Source Migration](pages/community_migration.md) - Guidelines on environment variables (`AIM_MEMORY_PATH`, `.env`), backup pruning, and repository decoupling for external collaborators.
