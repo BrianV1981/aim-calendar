@@ -1,8 +1,8 @@
 # A.I.M. Calendar — Engineering Handoff
 
-> **Updated:** 2026-12-06T02:56:00-05:00
+> **Updated:** 2026-12-11T18:33:00-05:00
 > **Updated by:** Agent (Session ID: 37ea2104-72c1-4480-8c23-24d90175557f)
-> **Priority Mission:** Monitor OOM-Safe Catch-Up Diarization (`aim_diarize`) to Completion & Close Handset Diff Cutover
+> **Priority Mission:** Execute Handset Incremental Diff Cutover (or Self-Hosted Delta Receiver), Refresh `aim-google` OAuth, and Clean Up Superseded Issue #21 Worktree
 > **Operator:** Brian Vasquez (`@BrianV1981`)
 
 ---
@@ -24,6 +24,7 @@
 | 37ea2104 | **Issue #20 (`42e7e53`) & Wiki Topology (`4310dc7`, `b166fb4`):** Reconciled 7-phase `architecture.md`, created `calendar_intelligence_sync.md` and `storage_topology_and_sync_strategy.md` (3-tier Cold Backup vs. Cloud Dropzone vs. Active Workspace, Android 2,000-call rolling cap, Rolling 7-Day SMS diff strategy, Monthly Call-Log Anchor policy). | ✅ RESOLVED |
 | 37ea2104 | **Cloud Dropzone Cleanup & Secondary App Isolation:** Reclaimed `225.84 GiB` of verified superseded cumulative SMS/call backups from remote Drive (keeping latest SMS + monthly call-log anchors), restored secondary custom app backup folder intact from Drive Trash, and isolated it from live ingestion via untracked `.env` (`GDRIVE_ADFREE_SMS_PATH="${GDRIVE_SMS_PATH}"`). | ✅ RESOLVED |
 | 37ea2104 | **Catch-Up Audio Import & Issue #23 OOM Safeguards (`aa0aa0d`):** Imported `1,521` non-overlapping `.amr` + `.props` calls (`2026-07-11` → `2026-11-10`, total `15,060`), completed Stages 1–2 (`15,060` drafted, `+1,154` Golden), hardened `core/batch_diarize.py` with 10-min audio chunking, `gc.collect()` + `malloc_trim(0)`, 4-thread cap, and smallest-first ordering (`47/47` tests passing), launched OOM-safe `aim_diarize` `tmux` watchdog, and filed cross-repo `BrianV1981/Ad-Free-SMS-Backup-Restore#24`. | ✅ RESOLVED |
+| 37ea2104 | **Issue #24 AMR Frame Duration Fix (`c2ae857`) & 100% Catch-Up Diarization Completion (`600e448`):** Implemented exact RFC 4867 AMR-NB/AMR-WB 20ms frame counting and `wave` EOF guards in `core/batch_diarize.py` (`51/51` unit tests passing), completed all `11,622 / 11,622` Golden call diarizations (`0` errors, `0` quarantined), backfilled `talker_cartridge.lance` to `175,211` fragments (`11,333` audio sessions + `2,146 / 2,146` Daily Notes through `2026-12-05`), and documented quiet-caller `dynaudnorm` + `vad_filter=False` audio recovery. | ✅ RESOLVED |
 
 ---
 
@@ -32,7 +33,8 @@ A.I.M. Calendar (Actual Intelligent Memory Calendar) is an Enterprise Exocortex 
 
 ### Your Knowledge Base
 *   **Root Documentation:** `/home/kingb/aim-calendar/memory-wiki/index.md`
-*   **Architecture (7 Phases + OOM-Safe Diarization):** `/home/kingb/aim-calendar/memory-wiki/pages/architecture.md`
+*   **Architecture (7 Phases + OOM/EOF-Safe Diarization):** `/home/kingb/aim-calendar/memory-wiki/pages/architecture.md`
+*   **LanceDB Cartridge & Windows 11 Ollama Runbook:** `/home/kingb/aim-calendar/memory-wiki/pages/lancedb_cartridge.md`
 *   **Storage Topology & Diff Sync Strategy:** `/home/kingb/aim-calendar/memory-wiki/pages/storage_topology_and_sync_strategy.md`
 *   **MMS Visual Translation (`locomo-v2`):** `/home/kingb/aim-calendar/memory-wiki/pages/mms_multimodal_translation.md`
 *   **Calendar Intelligence & Cloud Sync:** `/home/kingb/aim-calendar/memory-wiki/pages/calendar_intelligence_sync.md`
@@ -41,40 +43,40 @@ A.I.M. Calendar (Actual Intelligent Memory Calendar) is an Enterprise Exocortex 
 
 ---
 
-## 2. YOUR MISSION: VERIFY CATCH-UP DIARIZATION COMPLETION & COMPLETE DIFF CUTOVER
-The OOM-safe local diarization catch-up (`2026-07-11` → `2026-11-10`, `1,154` Golden calls) is actively running in detached `tmux` session **`aim_diarize`** (`693 / 1,154` done = `60.1%` by count, `11,161` total diarized, `461` remaining / `405.5 MB` / `73.91` audio hrs left, `PID 1642543` running `8h 54m` steady at `3.36 GB` RSS with `0` errors; byte-weighted ETA `~75.9 hrs` / `~Wed Dec 09 06:53 AM`, expected `~Tue Dec 08` evening as startup overhead drops on longer calls). Once Stage 3 completes, the watchdog script automatically runs Stage 4 (`build_cartridge.py`), Stage 5 (`ingest_sms.py`), and Stage 6 (`ingest_to_lancedb.py`).
+## 2. YOUR MISSION: COMPLETE HANDSET INCREMENTAL DIFF CUTOVER & OAUTH / WORKTREE HYGIENE
+All historical catch-up audio diarization (`11,622 / 11,622` Golden calls through `2026-11-10`) and LanceDB vectorization (`175,211` fragments across `11,333` audio sessions and `2,146 / 2,146` Daily Notes through `2026-12-05`) are **100% complete** with `51/51` unit tests passing. The remaining gap is closing the live handset-to-workspace delta loop so new post-`2026-11-13` SMS/MMS, post-`2026-11-10` TalkerACR audio, and post-`2026-12-05` call logs flow incrementally without multi-gigabyte full snapshots.
 
 ### Execution Queue (in order)
-#### 1️⃣ Verify `aim_diarize` Completion (Stages 3–6)
-**Problem:** `461` Golden calls (`405.5 MB` / `73.91` audio hrs) remain in Stage 3 (`aim_diarize`), including `43` long calls (`20–127 min`) handled via 10-minute chunking.
-**Fix:** Monitor `tmux ls | grep aim_diarize` and `/home/kingb/aim-calendar/batch_2026-12-03.log`. Confirm `ALL STAGES COMPLETE!`, inspect `diarize_errors.log` for any quarantined files, and verify `conversations_diarized/` count (~`11,622`) + updated LanceDB horizon.
-**Key files:** `/home/kingb/aim-calendar/core/batch_diarize.py`, `/home/kingb/aim-calendar/batch_2026-12-03.log`, `/home/kingb/aim-calendar/diarize_errors.log`
+#### 1️⃣ Handset Cutover & Self-Hosted Delta Receiver
+**Problem:** Post-`2026-11-13` SMS/MMS, post-`2026-11-10` TalkerACR audio, and post-`2026-12-05` call logs remain on the handset until handset sync switches to incremental diff mode (or `BrianV1981/Ad-Free-SMS-Backup-Restore#24` is built).
+**Fix:** Assist Operator with either (a) switching `SMS Backup & Restore` to a **Rolling 7-Day Window** + reconnecting TalkerACR cloud upload, or (b) building the companion `core/ingest_receiver.py` Tailscale HTTP delta endpoint for `Ad-Free-SMS-Backup-Restore#24`.
+**Key files:** `/home/kingb/aim-calendar/core/sync_daemon.sh`, `/home/kingb/aim-calendar/.env`, `/home/kingb/aim-calendar/memory-wiki/pages/storage_topology_and_sync_strategy.md`
 
-#### 2️⃣ Clean Up Superseded Worktree `workspace/issue-21` & Close Issue #21
-**Problem:** Earlier handoff worktree `/home/kingb/aim-calendar/workspace/issue-21` (`fix/issue-21`, open Issue #21) was never promoted and is now superseded by this direct-to-`main` handoff update.
-**Fix:** With Operator confirmation, remove `workspace/issue-21` (`git worktree remove workspace/issue-21 && git branch -D fix/issue-21`) and close Issue #21 as superseded.
+#### 2️⃣ Refresh Expired `aim-google` OAuth Tokens (`invalid_grant`)
+**Problem:** Live Calendar/Gmail queries via `~/go/bin/aim-google` currently fail with `oauth2: "invalid_grant"` across configured Google accounts.
+**Fix:** When Operator wants live Google Calendar/Gmail queries or `core/calendar_sync.py` cloud upserts restored, prompt Operator to run interactive `AIM_GOOGLE_KEYRING_PASSWORD="<password>" ~/go/bin/aim-google auth add <account>` in WSL.
+**Key files:** `/home/kingb/aim-calendar/core/calendar_sync.py`
+
+#### 3️⃣ Clean Up Superseded Worktree `workspace/issue-21` & Close Issue #21
+**Problem:** Earlier handoff worktree `/home/kingb/aim-calendar/workspace/issue-21` (`fix/issue-21`, open Issue #21) was never promoted and is superseded by direct-to-`main` handoff updates (`AGENTS.md` §9).
+**Fix:** With Operator confirmation, remove `workspace/issue-21` (`git worktree remove workspace/issue-21 && git branch -D fix/issue-21`) and close Issue #21 (`gh issue close 21`).
 **Key files:** `/home/kingb/aim-calendar/workspace/issue-21`
-
-#### 3️⃣ Handset Cutover & Self-Hosted Delta Receiver (Optional Next Feature)
-**Problem:** Post-`2026-11-13` SMS/MMS and post-`2026-11-10` TalkerACR audio are still on the handset until handset settings switch to diff mode (or `BrianV1981/Ad-Free-SMS-Backup-Restore#24` is built).
-**Fix:** Assist Operator with either (a) switching `SMS Backup & Restore` to a **Rolling 7-Day Window** + TalkerACR cloud sync, or (b) building the companion `core/ingest_receiver.py` Tailscale HTTP delta endpoint for `Ad-Free-SMS-Backup-Restore#24`.
-**Key files:** `/home/kingb/aim-calendar/core/sync_daemon.sh`, `/home/kingb/aim-calendar/.env`
 
 ---
 
 ## 3. DETAILED ANALYSIS / BREAKDOWN
-Current verified data horizons as of `2026-12-06 02:56 EST`:
+Current verified data horizons as of `2026-12-11 18:33 EST`:
 1. **TalkerACR Audio (`TalkerACR/All/`):** `15,060` `.amr` + `15,060` `.props/*.json` (`2023-08-21` → `2026-11-10`; zero overlap between original `13,539` and imported `1,521`).
-2. **Draft & Classified Transcripts (`conversations/`):** `15,060 / 15,060` drafted (`11,572` Golden, `3,349` Garbage, `139` unclassified/empty).
-3. **Diarized Transcripts (`conversations_diarized/`):** `11,161` total (`10,468` baseline + `693` newly completed; `461` remaining / `405.5 MB` / `73.91` audio hrs in live `aim_diarize` tmux session, `3.36 GB` RSS, `0` errors). All uniform `model: large-v3 + pyannote`.
-4. **SMS / MMS / Call Logs (`conversations/daily_notes/` & `conversations/media/`):** SMS/MMS through `2026-11-13` (`86,490` msgs, `7,594` unique MD5 media files); Call Logs through `2026-11-29` (subject to Android's 2,000-call rolling cap).
-5. **LanceDB (`talker_cartridge.lance`):** `2,140` Daily Notes indexed (`2020-10-05.md` → `2026-11-29.md`); will auto-refresh with newly interleaved `2026-07-11` → `2026-11-10` transcripts at Stages 4–6 of `aim_diarize`.
+2. **Draft & Classified Transcripts (`conversations/`):** `15,060 / 15,060` drafted (`11,622` Golden, `3,349` Garbage, `89` empty/unclassified).
+3. **Diarized Transcripts (`conversations_diarized/`):** `11,622 / 11,622` complete (`100%`, uniform `model: large-v3 + pyannote`, `0` errors, `0` quarantined).
+4. **SMS / MMS / Call Logs (`conversations/daily_notes/` & `conversations/media/`):** `2,146` Daily Notes (`2020-10-05.md` → `2026-12-05.md`); SMS/MMS synced through `2026-11-13` (`86,490` msgs, `7,594` unique MD5 media files); Call Logs synced through `2026-12-05` (subject to Android's 2,000-call rolling cap).
+5. **LanceDB (`talker_cartridge.lance`):** `175,211` total vectorized fragments (`11,333` audio sessions + `2,146 / 2,146` Daily Notes through `2026-12-05`) with FTS index active.
 
 ---
 
 ## 4. IMPLEMENTATION STRATEGY
 1. **Maintain GitOps Integrity:** Application code changes MUST strictly adhere to `./aim fix <issue>` and `./aim promote` (`AGENTS.md` §8), while `memory-wiki/` and `HANDOFF.md` push directly to `origin/main` (`AGENTS.md` §9).
-2. **Preserve Test Suite Health:** Always run `python3 -m unittest discover -s core -p "test_*.py"` (`47/47` currently passing) before promoting any branch.
+2. **Preserve Test Suite Health:** Always run `python3 -m unittest discover -s core -p "test_*.py"` (`51/51` currently passing) before promoting any branch.
 3. **Respect Python Venv Separation:** Audio ML scripts (`batch_ingest.py`, `batch_diarize.py`, `build_cartridge.py`) MUST run under `/home/kingb/aim-calendar/.venv/bin/python3` (which has `faster_whisper`, `pyannote`, `lancedb`, `yaml`); `joshua_os/venv` does not include Whisper/Pyannote.
 
 ---
@@ -85,7 +87,9 @@ Current verified data horizons as of `2026-12-06 02:56 EST`:
 *   **Android 2,000-Call Rolling Cap:** `calls-*.xml` only retains ~3.5 months of history on-device; never prune monthly anchor `calls-*.xml` files on Drive (keep 1/month + latest).
 *   **Secondary App Isolation:** `.env` sets `GDRIVE_ADFREE_SMS_PATH="${GDRIVE_SMS_PATH}"` so custom app development backups never contaminate production Daily Notes or LanceDB.
 *   **PII & Secret Hygiene (`CAL-001`):** Never commit API keys, personal phone numbers, customer names, or private Google Drive folder names to tracked files; keep host overrides strictly in untracked `.env`.
-*   **Root Unstaged Exoskeleton Shim:** Local root `.gitignore` and `aim` carry unstaged `joshua_os` shim diffs — stash before running `./aim promote` and pop afterward.
+*   **Quiet-Caller Silero VAD Clipping:** On `.amr` phone calls with quiet remote-caller audio, `vad_filter=True` can clip remote speech (e.g., spelled addresses). Recover full remote speech on demand in memory via `ffmpeg -af dynaudnorm=f=150:g=15 -ar 16000 -ac 1 -f s16le -` piped to `faster_whisper` (`vad_filter=False`).
+*   **Windows 11 Ollama Mirrored Mode:** WSL2 shares `127.0.0.1:11434` with Windows 11 Ollama; keep WSL `ollama.service` disabled and check `%LOCALAPPDATA%\Ollama\app.log` if embeddings hit `Connection refused` ("Ghost Tray UI").
+*   **Root Unstaged Exoskeleton Shim:** Local root `.gitignore` and `aim` carry unstaged `joshua_os` shim diffs (plus untracked `diarize_errors.log.pre_issue24`) — never use `git add .`; stash `.gitignore aim` before running `./aim promote` and pop afterward.
 
 ---
 
@@ -102,8 +106,8 @@ Current verified data horizons as of `2026-12-06 02:56 EST`:
 ---
 
 ## 7. THE FULL PICTURE / WHAT COMES AFTER
-1. **Immediate:** Finish `aim_diarize` Stages 3–6 so all `2023-08-21` → `2026-11-10` calls are uniformly `large-v3 + pyannote` diarized, interleaved into Daily Notes, and searchable in LanceDB.
-2. **Short-Term (Handset Cutover):** Switch `SMS Backup & Restore` to Rolling 7-Day Window + reconnect TalkerACR upload so daily diffs stay tiny (`<50 MB`) with zero phone deletions.
+1. **Immediate (Handset Cutover):** Switch `SMS Backup & Restore` to Rolling 7-Day Window + reconnect TalkerACR upload so daily diffs stay tiny (`<50 MB`) with zero phone deletions, bringing post-`2026-11-13` SMS/MMS and post-`2026-11-10` call audio current.
+2. **Short-Term (OAuth & Housekeeping):** Re-authenticate expired `aim-google` OAuth tokens (`invalid_grant`) and clean up superseded `workspace/issue-21` / Issue #21 with Operator confirmation.
 3. **Long-Term (Self-Hosted Delta Sync):** Build `BrianV1981/Ad-Free-SMS-Backup-Restore#24` (Kotlin `WorkManager` 4-stream Tailscale delta shipper) + companion `core/ingest_receiver.py` HTTP receiver in `aim-calendar`, removing Google Drive from the loop entirely and adding an optional mobile "Ask A.I.M." search UI.
 
 ---
@@ -116,6 +120,6 @@ Current verified data horizons as of `2026-12-06 02:56 EST`:
 ---
 
 ## 9. IMMEDIATE NEXT STEPS
-1. Check live `aim_diarize` progress: `tmux ls | grep aim_diarize; ls -1 /home/kingb/aim-calendar/conversations_diarized/*.md | wc -l; tail -n 15 /home/kingb/aim-calendar/batch_2026-12-03.log`.
-2. Verify test suite health if making code edits: `python3 -m unittest discover -s core -p "test_*.py"`.
-3. Once `aim_diarize` prints `ALL STAGES COMPLETE!`, verify `diarize_errors.log`, confirm `workspace/issue-21` cleanup with the Operator, and ask whether to proceed with handset diff cutover or `core/ingest_receiver.py` for `Ad-Free-SMS-Backup-Restore#24`.
+1. Verify baseline repository & test health: `git status --short && python3 -m unittest discover -s core -p "test_*.py"` (`51/51` expected OK).
+2. Check current ingested horizons before answering RAG lifelog queries: `ls -1 /home/kingb/aim-calendar/conversations/daily_notes/*.md | tail -n 5` and `ls -1 /home/kingb/aim-calendar/TalkerACR/All/*.amr | sort | tail -n 5`.
+3. Ask Operator whether to proceed with (a) handset Rolling 7-Day diff cutover, (b) `core/ingest_receiver.py` for `BrianV1981/Ad-Free-SMS-Backup-Restore#24`, or (c) `workspace/issue-21` + `aim-google` OAuth cleanup.
