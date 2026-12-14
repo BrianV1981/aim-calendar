@@ -115,6 +115,17 @@ python3 core/ingest_email.py --test-connection
 python3 core/ingest_email.py --archive-raw
 ```
 
+### Zero-OAuth Alternative for Calendar Reads
+If you never want Google Calendar read queries tied to OAuth refresh tokens at all, you can configure Google Calendar's static private iCal feed in `.env`:
+
+1. Open **Google Calendar** on the web -> **Settings** -> select your target calendar under *Settings for my calendars*.
+2. Scroll to **Integrate calendar** and copy the **Secret address in iCal format** (`.ics` URL).
+3. Add it to your local untracked `.env` file (never commit secret feed URLs):
+   ```bash
+   GCAL_SECRET_ICAL_URL="https://calendar.google.com/calendar/ical/<calendar-id>/private-<secret-token>/basic.ics"
+   ```
+This provides instant, read-only schedule access (`curl` / Python `icalendar` / agent queries) with **zero OAuth**, **zero token refreshes**, and **no expiration** (unless manually reset in Google Calendar Settings).
+
 ### Running the System
 The system is designed to run automatically in the background using `systemd`.
 
