@@ -17,7 +17,8 @@ Designed as a historical calendar of all communications, it acts as a personal e
 4. **Chronological Daily Notes:** Outputs beautiful, generic Markdown (`YYYY-MM-DD.md`) files where texts, call durations, rich media, and transcripts are interleaved in exact chronological order.
 5. **Background Sync Daemon:** Natively syncs data from Google Drive without manual intervention via `core/sync_daemon.sh` and Systemd timers.
 6. **Obsidian Vault UI:** Generates a turnkey Obsidian vault with the official Calendar plugin preconfigured to beautifully visualize your timeline.
-7. **LanceDB Vector RAG:** Injects the chronological timeline into `talker_cartridge.lance`, allowing agents and users to execute semantic queries across calls and texts simultaneously.
+7. **LanceDB Vector RAG:** Injects the chronological timeline into `talker_cartridge.lance`, allowing agents and users to execute semantic queries across calls, texts, and emails simultaneously.
+8. **Harness-Agnostic IMAP Email Ingestion & Vault Archiver:** Polls standard IMAP mailboxes (`core/ingest_email.py`) using App Passwords or domain credentials, archives raw `.eml` copies for zero-loss mailbox migrations, strips newsletter noise, and weaves correspondence and attachments directly into Daily Notes.
 
 ---
 
@@ -94,6 +95,24 @@ AIM_MAX_BUNDLE_MB="250"
 # Run manually or install as a systemd user service:
 python3 core/ingest_receiver.py
 python3 core/ingest_receiver.py --install-systemd
+```
+
+### Harness-Agnostic IMAP Email Ingestion (`.env`)
+To ingest incoming/outgoing emails (and optionally save a 100% verbatim `.eml` archive before migrating or closing paid mailboxes) with zero OAuth lock-in, add standard IMAP credentials to your local untracked `.env` file:
+
+```bash
+# Single mailbox (or use AIM_IMAP_1_*, AIM_IMAP_2_*, ... for multiple mailboxes)
+AIM_IMAP_HOST="imap.gmail.com"
+AIM_IMAP_PORT="993"
+AIM_IMAP_USER="user@example.com"
+AIM_IMAP_PASSWORD="16-char-app-password"
+AIM_EMAIL_ARCHIVE_RAW="1"   # Optional: save verbatim .eml backups under conversations/email_archive/
+```
+
+Verify connectivity and run an initial historical backfill / drain:
+```bash
+python3 core/ingest_email.py --test-connection
+python3 core/ingest_email.py --archive-raw
 ```
 
 ### Running the System

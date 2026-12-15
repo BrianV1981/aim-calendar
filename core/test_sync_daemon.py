@@ -271,6 +271,38 @@ class TestSyncDaemon(unittest.TestCase):
             f"Expected exactly 1 occurrence of cycle start banner, got:\n{log_content}"
         )
 
+    def test_email_ingest_override_logged_in_cycle_summary(self):
+        """When OVERRIDE_EMAIL_INGEST_SCRIPT returns ingested count, cycle summary logs +N emails."""
+        mock_email_script = os.path.join(self.temp_dir, "mock_email_ingest.py")
+        with open(mock_email_script, "w", encoding="utf-8") as f:
+            f.write('import json\nprint(json.dumps({"ingested": 3}))\n')
+
+        mock_sms_noop = os.path.join(self.temp_dir, "mock_sms_noop.py")
+        with open(mock_sms_noop, "w", encoding="utf-8") as f:
+            f.write("pass\n")
+
+        env = os.environ.copy()
+        env["GDRIVE_SMS_PATH"] = self.mock_sms_remote
+        env["GDRIVE_AUDIO_PATH"] = self.mock_audio_remote
+        env["LOCAL_SMS_DIR"] = self.mock_sms_local
+        env["LOCAL_AUDIO_DIR"] = self.mock_audio_local
+        env["LOG_FILE"] = self.mock_log
+        env["LOCK_FILE"] = self.mock_lock
+        env["USE_LOCAL_MOCK"] = "1"
+        env["OVERRIDE_EMAIL_INGEST_SCRIPT"] = mock_email_script
+        env["OVERRIDE_SMS_INGEST_SCRIPT"] = mock_sms_noop
+
+        result = subprocess.run(
+            ["bash", SYNC_SCRIPT, "--once"],
+            capture_output=True,
+            text=True,
+            env=env,
+        )
+        self.assertEqual(result.returncode, 0, f"Sync script failed: {result.stderr}")
+        with open(self.mock_log, "r", encoding="utf-8") as f:
+            log_content = f.read()
+        self.assertIn("Emails: +3", log_content)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -39,6 +39,7 @@ LOCK_FILE="${LOCK_FILE:-/tmp/aim_sync_daemon.lock}"
 
 USE_LOCAL_MOCK="${USE_LOCAL_MOCK:-0}"
 OVERRIDE_SMS_INGEST_SCRIPT="${OVERRIDE_SMS_INGEST_SCRIPT:-}"
+OVERRIDE_EMAIL_INGEST_SCRIPT="${OVERRIDE_EMAIL_INGEST_SCRIPT:-}"
 
 # Python Engine Detection (supporting worktrees)
 PYTHON_BIN="${REPO_ROOT}/joshua_os/venv/bin/python3"
@@ -231,9 +232,57 @@ sync_source() {
 # ------------------------------------------------------------------------------
 # 4. Pipeline Trigger Hook
 # ------------------------------------------------------------------------------
+sync_emails() {
+    if [ "$RUN_PIPELINE" = "0" ]; then
+        echo 0
+        return 0
+    fi
+    if [ "$DRY_RUN" = "1" ]; then
+        log "[DRY-RUN] Email IMAP sync skipped in dry-run mode."
+        echo 0
+        return 0
+    fi
+
+    if [ -n "$OVERRIDE_EMAIL_INGEST_SCRIPT" ] && [ -f "$OVERRIDE_EMAIL_INGEST_SCRIPT" ]; then
+        log "[EMAIL] Running override email ingest script: $OVERRIDE_EMAIL_INGEST_SCRIPT"
+        local out
+        out="$("$PYTHON_BIN" "$OVERRIDE_EMAIL_INGEST_SCRIPT" 2>> "$LOG_FILE" || echo '{"ingested": 0}')"
+        local count
+        count="$("$PYTHON_BIN" -c 'import json,sys; print(int(json.loads(sys.argv[1]).get("ingested",0)))' "$out" 2>/dev/null || echo 0)"
+        log "[EMAIL] Override email sync finished. New emails ingested: $count"
+        echo "$count"
+        return 0
+    fi
+
+    if [ "$USE_LOCAL_MOCK" = "1" ]; then
+        echo 0
+        return 0
+    fi
+
+    if [ -z "${AIM_IMAP_HOST:-}" ] && [ -z "${AIM_IMAP_1_HOST:-}" ] && [ -z "${AIM_EMAIL_ACCOUNTS_JSON:-}" ]; then
+        echo 0
+        return 0
+    fi
+
+    if [ ! -f "${REPO_ROOT}/core/ingest_email.py" ]; then
+        log "[WARN] core/ingest_email.py not found. Skipping email sync."
+        echo 0
+        return 0
+    fi
+
+    log "[EMAIL] Starting IMAP email ingestion (core/ingest_email.py)..."
+    local email_json
+    email_json="$(cd "$REPO_ROOT" && "$PYTHON_BIN" "core/ingest_email.py" --json-summary 2>> "$LOG_FILE" | tail -n 1 || echo '{"ingested": 0}')"
+    local ingested
+    ingested="$("$PYTHON_BIN" -c 'import json,sys; print(int(json.loads(sys.argv[1]).get("ingested",0)))' "$email_json" 2>/dev/null || echo 0)"
+    log "[EMAIL] IMAP email sync finished. New emails ingested: $ingested"
+    echo "$ingested"
+}
+
 trigger_downstream_pipelines() {
     local new_sms_count="$1"
     local new_audio_count="$2"
+    local new_email_count="${3:-0}"
 
     if [ "$RUN_PIPELINE" = "0" ]; then
         log "[PIPELINE] Pipeline execution disabled (--no-pipeline)."
@@ -258,26 +307,30 @@ trigger_downstream_pipelines() {
             (cd "$REPO_ROOT" && "$PYTHON_BIN" "core/ingest_sms.py" >> "$LOG_FILE" 2>&1) || {
                 log "[WARN] core/ingest_sms.py finished with warnings/errors (see $LOG_FILE)."
             }
-            if [ -f "${REPO_ROOT}/core/translate_media.py" ]; then
-                log "[PIPELINE] Running core/translate_media.py (locomo-v2 visual translation)..."
-                (cd "$REPO_ROOT" && "$PYTHON_BIN" "core/translate_media.py" --recent 7 --limit "${AIM_MEDIA_TRANSLATE_LIMIT:-20}" >> "$LOG_FILE" 2>&1) || {
-                    log "[WARN] core/translate_media.py finished with warnings/errors (see $LOG_FILE)."
-                }
-            fi
-            if [ -f "${REPO_ROOT}/core/ingest_to_lancedb.py" ]; then
-                log "[PIPELINE] Running core/ingest_to_lancedb.py (LanceDB vector injection)..."
-                (cd "$REPO_ROOT" && "$PYTHON_BIN" "core/ingest_to_lancedb.py" >> "$LOG_FILE" 2>&1) || {
-                    log "[WARN] core/ingest_to_lancedb.py finished with warnings/errors (see $LOG_FILE)."
-                }
-            fi
-            if [ -f "${REPO_ROOT}/core/calendar_sync.py" ]; then
-                log "[PIPELINE] Running core/calendar_sync.py (Dossiers, Appointments & Calendar Sync)..."
-                (cd "$REPO_ROOT" && "$PYTHON_BIN" "core/calendar_sync.py" --recent 3 >> "$LOG_FILE" 2>&1) || {
-                    log "[WARN] core/calendar_sync.py finished with warnings/errors (see $LOG_FILE)."
-                }
-            fi
         else
             log "[WARN] core/ingest_sms.py not found. Skipping SMS pipeline."
+        fi
+    fi
+
+    # 1b. Shared Multimodal Translation, LanceDB Vectorization & Calendar Intelligence
+    if ( [ -z "$OVERRIDE_SMS_INGEST_SCRIPT" ] ) && ( [ "$new_sms_count" -gt 0 ] || [ "$new_email_count" -gt 0 ] || [ "$FORCE_PIPELINE" = "1" ] ); then
+        if [ -f "${REPO_ROOT}/core/translate_media.py" ]; then
+            log "[PIPELINE] Running core/translate_media.py (locomo-v2 visual translation)..."
+            (cd "$REPO_ROOT" && "$PYTHON_BIN" "core/translate_media.py" --recent 7 --limit "${AIM_MEDIA_TRANSLATE_LIMIT:-20}" >> "$LOG_FILE" 2>&1) || {
+                log "[WARN] core/translate_media.py finished with warnings/errors (see $LOG_FILE)."
+            }
+        fi
+        if [ -f "${REPO_ROOT}/core/ingest_to_lancedb.py" ]; then
+            log "[PIPELINE] Running core/ingest_to_lancedb.py (LanceDB vector injection)..."
+            (cd "$REPO_ROOT" && "$PYTHON_BIN" "core/ingest_to_lancedb.py" >> "$LOG_FILE" 2>&1) || {
+                log "[WARN] core/ingest_to_lancedb.py finished with warnings/errors (see $LOG_FILE)."
+            }
+        fi
+        if [ -f "${REPO_ROOT}/core/calendar_sync.py" ]; then
+            log "[PIPELINE] Running core/calendar_sync.py (Dossiers, Appointments & Calendar Sync)..."
+            (cd "$REPO_ROOT" && "$PYTHON_BIN" "core/calendar_sync.py" --recent 3 >> "$LOG_FILE" 2>&1) || {
+                log "[WARN] core/calendar_sync.py finished with warnings/errors (see $LOG_FILE)."
+            }
         fi
     fi
 
@@ -327,10 +380,16 @@ run_cycle() {
     audio_diff="$(sync_source "$GDRIVE_AUDIO_PATH" "$LOCAL_AUDIO_DIR" "Audio/TalkerACR" | tail -n 1)"
     new_audio=$(( new_audio + audio_diff ))
 
-    # Trigger downstream pipelines if new data was detected
-    trigger_downstream_pipelines "$new_sms" "$new_audio"
+    # Sync Email IMAP sources (if configured in .env)
+    local new_emails=0
+    local email_diff
+    email_diff="$(sync_emails | tail -n 1)"
+    new_emails=$(( new_emails + email_diff ))
 
-    log "[CYCLE COMPLETE] Sync summary: SMS files: +$new_sms | Audio files: +$new_audio"
+    # Trigger downstream pipelines if new data was detected
+    trigger_downstream_pipelines "$new_sms" "$new_audio" "$new_emails"
+
+    log "[CYCLE COMPLETE] Sync summary: SMS files: +$new_sms | Audio files: +$new_audio | Emails: +$new_emails"
 }
 
 # ------------------------------------------------------------------------------
