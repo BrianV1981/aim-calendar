@@ -3,6 +3,8 @@ import io
 import json
 import os
 import shutil
+import subprocess
+import sys
 import tempfile
 import threading
 import unittest
@@ -403,6 +405,20 @@ class TestIngestReceiver(unittest.TestCase):
         # Verify TalkerACR .amr + .props/*.json copied verbatim
         self.assertTrue(os.path.isfile(os.path.join(self.audio_dir, "phone_20261226-090000__17275550101.amr")))
         self.assertTrue(os.path.isfile(os.path.join(self.audio_dir, ".props", "phone_20261226-090000__17275550101.json")))
+
+    def test_direct_cli_execution_without_pythonpath(self):
+        script_path = os.path.abspath(os.path.join(os.path.dirname(__file__), "ingest_receiver.py"))
+        clean_env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+        proc = subprocess.run(
+            [sys.executable, script_path, "--help"],
+            capture_output=True,
+            text=True,
+            env=clean_env,
+            cwd=tempfile.gettempdir(),
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, f"stderr: {proc.stderr}")
+        self.assertIn("--install-systemd", proc.stdout)
 
 
 if __name__ == "__main__":

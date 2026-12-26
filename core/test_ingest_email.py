@@ -1,6 +1,8 @@
 import os
 import json
 import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
 from email.message import EmailMessage
@@ -475,6 +477,20 @@ class TestIngestEmail(unittest.TestCase):
         final_note = open(note_path, "r", encoding="utf-8").read()
         self.assertEqual(final_note.count("Clearwater Roof Wash Inquiry"), 2)  # 1 inbound + 1 Re: outbound
         self.assertIn("Gate code is #4321.", final_note)
+
+    def test_direct_cli_execution_without_pythonpath(self):
+        script_path = os.path.abspath(os.path.join(os.path.dirname(__file__), "ingest_email.py"))
+        clean_env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+        proc = subprocess.run(
+            [sys.executable, script_path, "--help"],
+            capture_output=True,
+            text=True,
+            env=clean_env,
+            cwd=tempfile.gettempdir(),
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, f"stderr: {proc.stderr}")
+        self.assertIn("--archive-raw", proc.stdout)
 
 
 if __name__ == "__main__":

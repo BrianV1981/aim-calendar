@@ -20,10 +20,15 @@ import json
 import mimetypes
 import os
 import re
+import sys
 from collections import defaultdict
 from datetime import datetime, timezone
 from email.parser import BytesParser
 from typing import Callable, Dict, List, Optional, Set, Tuple
+
+_REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+if _REPO_ROOT not in sys.path:
+    sys.path.insert(0, _REPO_ROOT)
 
 from core.ingest_sms import MIME_MAP, append_to_daily_files
 
