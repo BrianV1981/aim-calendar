@@ -1,0 +1,409 @@
+import hashlib
+import io
+import json
+import os
+import shutil
+import tempfile
+import threading
+import unittest
+import urllib.error
+import urllib.request
+import zipfile
+
+from core.ingest_receiver import (
+    ReceiverConfig,
+    create_receiver_server,
+    process_delta_bundle,
+)
+
+# 1x1 PNG binary payload for binary MMS testing
+DUMMY_PNG_BYTES = (
+    b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
+    b"\x08\x04\x00\x00\x00\xb5\x1c\x0c\x02\x00\x00\x00\x0bIDATx\xdac\xfc"
+    b"\xff\x1f\x00\x03\x03\x02\x00\xee\xd9\xaf\x9a\x00\x00\x00\x00IEND\xaeB`\x82"
+)
+
+
+def _make_delta_zip(
+    device_id: str = "dev-phone",
+    bundle_id: str = "delta_dev-phone_20261226T120000Z",
+    schema_version: str = "1.0",
+    include_manifest: bool = True,
+    extra_entries: dict = None,
+) -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        if include_manifest:
+            manifest = {
+                "schema_version": schema_version,
+                "device_id": device_id,
+                "bundle_id": bundle_id,
+                "created_at": "2026-12-26T12:00:00Z",
+                "watermarks": {
+                    "sms_max_ts_ms": 1798286400000,
+                    "mms_max_ts_sec": 1798286400,
+                    "call_max_ts_ms": 1798286300000,
+                },
+                "counts": {"sms": 1, "mms": 1, "media": 1, "calls": 1, "audio": 1},
+            }
+            zf.writestr("manifest.json", json.dumps(manifest))
+
+        sms_xml = (
+            "<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>\n"
+            "<smses count=\"2\">\n"
+            "  <sms protocol=\"0\" address=\"+15550190101\" date=\"1798286400000\" type=\"1\" "
+            "body=\"Delta SMS hello!\" contact_name=\"Alex\" />\n"
+            "  <mms date=\"1798286460000\" msg_box=\"1\" address=\"+15550190101\" contact_name=\"Alex\">\n"
+            "    <parts>\n"
+            "      <part seq=\"0\" ct=\"text/plain\" text=\"Photo attached via binary zip\" />\n"
+            "      <part seq=\"1\" ct=\"image/png\" name=\"roof.png\" file=\"media/roof.png\" />\n"
+            "    </parts>\n"
+            "  </mms>\n"
+            "</smses>\n"
+        )
+        calls_xml = (
+            "<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>\n"
+            "<calls count=\"1\">\n"
+            "  <call number=\"+15550190101\" duration=\"95\" type=\"2\" date=\"1798286300000\" contact_name=\"Alex\" />\n"
+            "</calls>\n"
+        )
+        zf.writestr("sms/sms_delta.xml", sms_xml)
+        zf.writestr("calls/calls_delta.xml", calls_xml)
+        zf.writestr("media/roof.png", DUMMY_PNG_BYTES)
+        zf.writestr("audio/TalkerACR/All/phone_20261226-090000__17275550101.amr", b"#!AMR\nfakeaudio")
+        zf.writestr(
+            "audio/TalkerACR/All/.props/phone_20261226-090000__17275550101.json",
+            json.dumps({"duration": "95000", "callee": "+15550190101", "direction": "Outgoing"}),
+        )
+        for name, data in (extra_entries or {}).items():
+            zf.writestr(name, data)
+    return buf.getvalue()
+
+
+class TestIngestReceiver(unittest.TestCase):
+    def setUp(self):
+        self.test_dir = tempfile.mkdtemp(prefix="aim_test_receiver_")
+        self.inbox_dir = os.path.join(self.test_dir, "delta_inbox")
+        self.staging_dir = os.path.join(self.test_dir, "delta_staging")
+        self.notes_dir = os.path.join(self.test_dir, "daily_notes")
+        self.media_dir = os.path.join(self.test_dir, "media")
+        self.audio_dir = os.path.join(self.test_dir, "TalkerACR", "All")
+        self.token = "test-delta-secret-token-12345"
+
+        self.config = ReceiverConfig(
+            host="127.0.0.1",
+            port=0,
+            token=self.token,
+            inbox_dir=self.inbox_dir,
+            staging_dir=self.staging_dir,
+            notes_dir=self.notes_dir,
+            media_dir=self.media_dir,
+            audio_dir=self.audio_dir,
+            allowed_devices={"dev-phone", "prod-primary"},
+            prod_devices={"prod-primary"},
+            max_bundle_bytes=1024 * 1024,  # 1 MB for fast 413 test
+            auto_ingest=False,
+        )
+        self.server = create_receiver_server(self.config)
+        self.port = self.server.server_address[1]
+        self.base_url = f"http://127.0.0.1:{self.port}"
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+        shutil.rmtree(self.test_dir, ignore_errors=True)
+
+    def _request(self, method: str, path: str, body: bytes = None, headers: dict = None):
+        req = urllib.request.Request(
+            f"{self.base_url}{path}",
+            data=body,
+            headers=headers or {},
+            method=method,
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                return resp.status, json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as err:
+            raw = err.read().decode("utf-8")
+            try:
+                payload = json.loads(raw)
+            except Exception:
+                payload = {"raw": raw}
+            return err.code, payload
+
+    def test_health_endpoint(self):
+        status, data = self._request("GET", "/api/v1/health")
+        self.assertEqual(status, 200)
+        self.assertEqual(data["status"], "ok")
+        self.assertEqual(data["service"], "aim-calendar-receiver")
+        self.assertEqual(data["version"], "1.0")
+
+    def test_auth_bearer_and_compat_webhook_header(self):
+        zip_bytes = _make_delta_zip(device_id="dev-phone", bundle_id="delta_dev-phone_auth1")
+        sha = hashlib.sha256(zip_bytes).hexdigest()
+
+        # 1. Missing auth -> 401
+        status, data = self._request(
+            "POST",
+            "/api/v1/delta",
+            body=zip_bytes,
+            headers={
+                "Content-Type": "application/zip",
+                "X-AIM-Device-ID": "dev-phone",
+                "X-AIM-Bundle-ID": "delta_dev-phone_auth1",
+                "X-AIM-SHA256": sha,
+            },
+        )
+        self.assertEqual(status, 401)
+        self.assertEqual(data["code"], "unauthorized")
+
+        # 2. Authorization: Bearer -> 200
+        status, data = self._request(
+            "POST",
+            "/api/v1/delta",
+            body=zip_bytes,
+            headers={
+                "Authorization": f"Bearer {self.token}",
+                "Content-Type": "application/zip",
+                "X-AIM-Device-ID": "dev-phone",
+                "X-AIM-Bundle-ID": "delta_dev-phone_auth1",
+                "X-AIM-SHA256": sha,
+            },
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(data["status"], "accepted")
+        self.assertEqual(data["sha256"], sha)
+        self.assertFalse(data["duplicate"])
+
+        # 3. Aim-Connect-Webhook-Secret compat header -> 200
+        zip_bytes2 = _make_delta_zip(device_id="dev-phone", bundle_id="delta_dev-phone_auth2")
+        sha2 = hashlib.sha256(zip_bytes2).hexdigest()
+        status2, data2 = self._request(
+            "POST",
+            "/api/v1/delta",
+            body=zip_bytes2,
+            headers={
+                "Aim-Connect-Webhook-Secret": self.token,
+                "Content-Type": "application/zip",
+                "X-AIM-Device-ID": "dev-phone",
+                "X-AIM-Bundle-ID": "delta_dev-phone_auth2",
+                "X-AIM-SHA256": sha2,
+            },
+        )
+        self.assertEqual(status2, 200)
+        self.assertEqual(data2["status"], "accepted")
+        self.assertEqual(data2["sha256"], sha2)
+
+    def test_device_allowlist_and_path_traversal_rejection(self):
+        zip_bytes = _make_delta_zip(device_id="rogue-phone", bundle_id="delta_rogue_1")
+        sha = hashlib.sha256(zip_bytes).hexdigest()
+
+        # Unlisted device -> 403
+        status, data = self._request(
+            "POST",
+            "/api/v1/delta",
+            body=zip_bytes,
+            headers={
+                "Authorization": f"Bearer {self.token}",
+                "X-AIM-Device-ID": "rogue-phone",
+                "X-AIM-Bundle-ID": "delta_rogue_1",
+                "X-AIM-SHA256": sha,
+            },
+        )
+        self.assertEqual(status, 403)
+        self.assertEqual(data["code"], "device_not_allowed")
+
+        # Invalid path traversal slug -> 400
+        status_bad, data_bad = self._request(
+            "POST",
+            "/api/v1/delta",
+            body=zip_bytes,
+            headers={
+                "Authorization": f"Bearer {self.token}",
+                "X-AIM-Device-ID": "../etc",
+                "X-AIM-Bundle-ID": "delta_rogue_1",
+                "X-AIM-SHA256": sha,
+            },
+        )
+        self.assertEqual(status_bad, 400)
+        self.assertEqual(data_bad["code"], "invalid_device_id")
+
+    def test_sha256_mismatch_zip_slip_manifest_and_413_guard(self):
+        # 1. SHA-256 mismatch -> 400
+        zip_bytes = _make_delta_zip(device_id="dev-phone", bundle_id="delta_dev-phone_badsha")
+        status, data = self._request(
+            "POST",
+            "/api/v1/delta",
+            body=zip_bytes,
+            headers={
+                "Authorization": f"Bearer {self.token}",
+                "X-AIM-Device-ID": "dev-phone",
+                "X-AIM-Bundle-ID": "delta_dev-phone_badsha",
+                "X-AIM-SHA256": "0" * 64,
+            },
+        )
+        self.assertEqual(status, 400)
+        self.assertEqual(data["code"], "sha256_mismatch")
+
+        # 2. Zip-slip traversal inside ZIP -> 400
+        evil_zip = _make_delta_zip(
+            device_id="dev-phone",
+            bundle_id="delta_dev-phone_zipslip",
+            extra_entries={"../../evil.txt": b"pwned"},
+        )
+        status_zs, data_zs = self._request(
+            "POST",
+            "/api/v1/delta",
+            body=evil_zip,
+            headers={
+                "Authorization": f"Bearer {self.token}",
+                "X-AIM-Device-ID": "dev-phone",
+                "X-AIM-Bundle-ID": "delta_dev-phone_zipslip",
+                "X-AIM-SHA256": hashlib.sha256(evil_zip).hexdigest(),
+            },
+        )
+        self.assertEqual(status_zs, 400)
+        self.assertEqual(data_zs["code"], "unsafe_zip_path")
+
+        # 3. Missing manifest.json -> 400
+        no_man_zip = _make_delta_zip(
+            device_id="dev-phone",
+            bundle_id="delta_dev-phone_noman",
+            include_manifest=False,
+        )
+        status_nm, data_nm = self._request(
+            "POST",
+            "/api/v1/delta",
+            body=no_man_zip,
+            headers={
+                "Authorization": f"Bearer {self.token}",
+                "X-AIM-Device-ID": "dev-phone",
+                "X-AIM-Bundle-ID": "delta_dev-phone_noman",
+                "X-AIM-SHA256": hashlib.sha256(no_man_zip).hexdigest(),
+            },
+        )
+        self.assertEqual(status_nm, 400)
+        self.assertEqual(data_nm["code"], "invalid_manifest")
+
+        # 4. Oversized payload (> 1 MB test cap) -> 413
+        big_payload = b"X" * (1024 * 1024 + 512)
+        status_big, data_big = self._request(
+            "POST",
+            "/api/v1/delta",
+            body=big_payload,
+            headers={
+                "Authorization": f"Bearer {self.token}",
+                "X-AIM-Device-ID": "dev-phone",
+                "X-AIM-Bundle-ID": "delta_dev-phone_big",
+                "X-AIM-SHA256": hashlib.sha256(big_payload).hexdigest(),
+            },
+        )
+        self.assertEqual(status_big, 413)
+        self.assertEqual(data_big["code"], "payload_too_large")
+
+    def test_idempotent_duplicate_retry_and_conflict(self):
+        bundle_id = "delta_dev-phone_idem1"
+        zip_bytes = _make_delta_zip(device_id="dev-phone", bundle_id=bundle_id)
+        sha = hashlib.sha256(zip_bytes).hexdigest()
+        hdrs = {
+            "Authorization": f"Bearer {self.token}",
+            "X-AIM-Device-ID": "dev-phone",
+            "X-AIM-Bundle-ID": bundle_id,
+            "X-AIM-SHA256": sha,
+        }
+
+        s1, d1 = self._request("POST", "/api/v1/delta", body=zip_bytes, headers=hdrs)
+        self.assertEqual(s1, 200)
+        self.assertFalse(d1["duplicate"])
+        self.assertEqual(d1["bytes_received"], len(zip_bytes))
+        self.assertTrue(os.path.isfile(os.path.join(self.inbox_dir, "dev-phone", f"{bundle_id}.zip")))
+
+        # Exact retry -> 200 with duplicate: true
+        s2, d2 = self._request("POST", "/api/v1/delta", body=zip_bytes, headers=hdrs)
+        self.assertEqual(s2, 200)
+        self.assertTrue(d2["duplicate"])
+        self.assertEqual(d2["sha256"], sha)
+
+        # Conflicting SHA for same bundle_id -> 409
+        other_zip = _make_delta_zip(device_id="dev-phone", bundle_id=bundle_id, extra_entries={"note.txt": b"diff"})
+        s3, d3 = self._request(
+            "POST",
+            "/api/v1/delta",
+            body=other_zip,
+            headers={
+                "Authorization": f"Bearer {self.token}",
+                "X-AIM-Device-ID": "dev-phone",
+                "X-AIM-Bundle-ID": bundle_id,
+                "X-AIM-SHA256": hashlib.sha256(other_zip).hexdigest(),
+            },
+        )
+        self.assertEqual(s3, 409)
+        self.assertEqual(d3["code"], "bundle_id_conflict")
+
+    def test_delta_bundle_processing_and_prod_isolation(self):
+        # 1. Dev device stays strictly isolated from production Daily Notes / TalkerACR
+        dev_bundle = "delta_dev-phone_iso1"
+        dev_zip = _make_delta_zip(device_id="dev-phone", bundle_id=dev_bundle)
+        s_dev, _ = self._request(
+            "POST",
+            "/api/v1/delta",
+            body=dev_zip,
+            headers={
+                "Authorization": f"Bearer {self.token}",
+                "X-AIM-Device-ID": "dev-phone",
+                "X-AIM-Bundle-ID": dev_bundle,
+                "X-AIM-SHA256": hashlib.sha256(dev_zip).hexdigest(),
+            },
+        )
+        self.assertEqual(s_dev, 200)
+        dev_path = os.path.join(self.inbox_dir, "dev-phone", f"{dev_bundle}.zip")
+        res_dev = process_delta_bundle(dev_path, "dev-phone", self.config)
+        self.assertEqual(res_dev["target"], "staging")
+        self.assertFalse(os.path.exists(self.notes_dir), "Dev device must NEVER write to production notes_dir.")
+        self.assertFalse(os.path.exists(self.audio_dir), "Dev device must NEVER write to production TalkerACR dir.")
+
+        # 2. Production device ingests SMS, binary MMS (no Base64), Call Logs, and TalkerACR audio into prod
+        prod_bundle = "delta_prod-primary_live1"
+        prod_zip = _make_delta_zip(device_id="prod-primary", bundle_id=prod_bundle)
+        s_prod, _ = self._request(
+            "POST",
+            "/api/v1/delta",
+            body=prod_zip,
+            headers={
+                "Authorization": f"Bearer {self.token}",
+                "X-AIM-Device-ID": "prod-primary",
+                "X-AIM-Bundle-ID": prod_bundle,
+                "X-AIM-SHA256": hashlib.sha256(prod_zip).hexdigest(),
+            },
+        )
+        self.assertEqual(s_prod, 200)
+        prod_path = os.path.join(self.inbox_dir, "prod-primary", f"{prod_bundle}.zip")
+        res_prod = process_delta_bundle(prod_path, "prod-primary", self.config)
+        self.assertEqual(res_prod["target"], "production")
+        self.assertEqual(res_prod["audio_copied"], 1)
+
+        # Verify Daily Note has SMS, binary MMS image link, and Call log
+        note_files = os.listdir(self.notes_dir)
+        self.assertEqual(len(note_files), 1)
+        with open(os.path.join(self.notes_dir, note_files[0]), "r", encoding="utf-8") as f:
+            note_text = f.read()
+        self.assertIn("Delta SMS hello!", note_text)
+        self.assertIn("Photo attached via binary zip", note_text)
+        self.assertIn("![MMS Image](", note_text)
+        self.assertIn("Outgoing Call", note_text)
+
+        # Verify binary MMS PNG saved with MD5 match
+        media_files = os.listdir(self.media_dir)
+        self.assertEqual(len(media_files), 1)
+        with open(os.path.join(self.media_dir, media_files[0]), "rb") as f:
+            self.assertEqual(f.read(), DUMMY_PNG_BYTES)
+
+        # Verify TalkerACR .amr + .props/*.json copied verbatim
+        self.assertTrue(os.path.isfile(os.path.join(self.audio_dir, "phone_20261226-090000__17275550101.amr")))
+        self.assertTrue(os.path.isfile(os.path.join(self.audio_dir, ".props", "phone_20261226-090000__17275550101.json")))
+
+
+if __name__ == "__main__":
+    unittest.main()

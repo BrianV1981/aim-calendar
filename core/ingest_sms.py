@@ -63,10 +63,11 @@ def append_to_daily_files(buffer, output_dir):
                     f.write(f"- {log['content']}\n")
 
 
-def extract_mms_parts(elem, timestamp_ms, media_dir, output_dir, md5_cache):
+def extract_mms_parts(elem, timestamp_ms, media_dir, output_dir, md5_cache, bundle_root=None):
     """
-    Extracts text captions and decodes Base64 media payloads from <part> tags.
-    Saves media to media_dir with MD5-based deduplication and returns relative markdown links.
+    Extracts text captions and decodes Base64 or binary-file (`file="media/..."`)
+    media payloads from <part> tags. Saves media to media_dir with MD5-based
+    deduplication and returns relative markdown links.
     """
     os.makedirs(media_dir, exist_ok=True)
     parts = elem.find("parts")
@@ -74,6 +75,7 @@ def extract_mms_parts(elem, timestamp_ms, media_dir, output_dir, md5_cache):
     media_links = []
 
     if parts is not None:
+        real_bundle_root = os.path.realpath(bundle_root) if bundle_root else None
         for part in parts:
             ct = part.get("ct", "").lower()
             if ct == "application/smil":
@@ -87,55 +89,70 @@ def extract_mms_parts(elem, timestamp_ms, media_dir, output_dir, md5_cache):
                     if clean_t:
                         text_pieces.append(clean_t)
 
-            # Rich media payload parts (Base64)
+            # Rich media payload parts (legacy Base64 `data` OR v1 Delta Sync binary `file`)
+            raw_bytes = None
             data_b64 = part.get("data")
+            file_ref = part.get("file")
+
             if data_b64 and data_b64 != "null":
                 try:
                     raw_bytes = base64.b64decode(data_b64)
                 except Exception:
                     raw_bytes = None
+            elif file_ref and file_ref != "null" and real_bundle_root:
+                rel_clean = file_ref.replace("\\", "/").lstrip("/")
+                candidate = os.path.realpath(os.path.join(real_bundle_root, rel_clean))
+                if (
+                    candidate.startswith(real_bundle_root + os.sep)
+                    and os.path.isfile(candidate)
+                ):
+                    try:
+                        with open(candidate, "rb") as f_in:
+                            raw_bytes = f_in.read()
+                    except Exception:
+                        raw_bytes = None
 
-                if raw_bytes:
-                    md5_hex = hashlib.md5(raw_bytes).hexdigest()
-                    ext = MIME_MAP.get(ct)
-                    if not ext:
-                        ext = mimetypes.guess_extension(ct) or ".bin"
-                        if ext == ".jpe":
-                            ext = ".jpg"
+            if raw_bytes:
+                md5_hex = hashlib.md5(raw_bytes).hexdigest()
+                ext = MIME_MAP.get(ct)
+                if not ext:
+                    ext = mimetypes.guess_extension(ct) or ".bin"
+                    if ext == ".jpe":
+                        ext = ".jpg"
 
-                    if md5_hex in md5_cache:
-                        saved_name = md5_cache[md5_hex]
-                    else:
-                        saved_name = f"mms_{timestamp_ms}_{md5_hex[:8]}{ext}"
-                        dest_path = os.path.join(media_dir, saved_name)
-                        if not os.path.exists(dest_path):
-                            with open(dest_path, "wb") as f_out:
-                                f_out.write(raw_bytes)
-                        md5_cache[md5_hex] = saved_name
-
+                if md5_hex in md5_cache:
+                    saved_name = md5_cache[md5_hex]
+                else:
+                    saved_name = f"mms_{timestamp_ms}_{md5_hex[:8]}{ext}"
                     dest_path = os.path.join(media_dir, saved_name)
-                    rel_path = os.path.relpath(dest_path, output_dir)
+                    if not os.path.exists(dest_path):
+                        with open(dest_path, "wb") as f_out:
+                            f_out.write(raw_bytes)
+                    md5_cache[md5_hex] = saved_name
 
-                    if ct.startswith("image/"):
-                        media_links.append(f"  ![MMS Image]({rel_path})")
-                    elif ct.startswith("video/"):
-                        media_links.append(f"  [MMS Video]({rel_path})")
-                    elif ct.startswith("audio/"):
-                        media_links.append(f"  [MMS Audio]({rel_path})")
-                    else:
-                        media_links.append(f"  [MMS Attachment]({rel_path})")
+                dest_path = os.path.join(media_dir, saved_name)
+                rel_path = os.path.relpath(dest_path, output_dir).replace("\\", "/")
 
-                    caption = part.get("text")
-                    if caption and caption != "null":
-                        clean_cap = caption.strip()
-                        if clean_cap and clean_cap not in text_pieces:
-                            media_links.append(f"  > {clean_cap}")
+                if ct.startswith("image/"):
+                    media_links.append(f"  ![MMS Image]({rel_path})")
+                elif ct.startswith("video/"):
+                    media_links.append(f"  [MMS Video]({rel_path})")
+                elif ct.startswith("audio/"):
+                    media_links.append(f"  [MMS Audio]({rel_path})")
+                else:
+                    media_links.append(f"  [MMS Attachment]({rel_path})")
+
+                caption = part.get("text")
+                if caption and caption != "null":
+                    clean_cap = caption.strip()
+                    if clean_cap and clean_cap not in text_pieces:
+                        media_links.append(f"  > {clean_cap}")
 
     text_body = " ".join(text_pieces).strip()
     return text_body, media_links
 
 
-def parse_large_xml(xml_path, output_dir="conversations/daily_notes", media_dir="conversations/media", batch_size=50000, dry_run=False):
+def parse_large_xml(xml_path, output_dir="conversations/daily_notes", media_dir="conversations/media", batch_size=50000, dry_run=False, bundle_root=None):
     """
     Parses massive XML files (10GB+) using iterparse to avoid OOM crashes.
     Extracts Calls, SMS, and MMS (including Base64 media payloads).
@@ -242,7 +259,7 @@ def parse_large_xml(xml_path, output_dir="conversations/daily_notes", media_dir=
                 time_str = dt_obj.strftime("%I:%M %p")
                 contact_display = contact if contact not in ("(Unknown)", "~", "null", "") else (number if number and number != "~" else "Unknown")
 
-                text_body, media_links = extract_mms_parts(elem, timestamp_ms, media_dir, output_dir, md5_cache)
+                text_body, media_links = extract_mms_parts(elem, timestamp_ms, media_dir, output_dir, md5_cache, bundle_root=bundle_root)
 
                 if text_body:
                     header = f"**[{time_str}] {direction}** ({contact_display}): \"{text_body}\""

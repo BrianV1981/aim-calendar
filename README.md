@@ -80,6 +80,22 @@ pip install -r requirements.txt
 export AIM_MEMORY_PATH="/path/to/aim-memory"
 ```
 
+### Self-Hosted Tailscale / LAN Delta Sync Receiver (`core/ingest_receiver.py`)
+Receive incremental ZIP bundles directly from Android (`aim-mobile-backup`) over Home Wi-Fi or Tailscale with two-phase SHA-256 receipts and strict dev/prod device isolation:
+
+```bash
+# Add to local untracked .env:
+AIM_RECEIVER_PORT="8765"
+AIM_DELTA_TOKEN="replace-with-strong-random-secret"
+AIM_ALLOWED_DEVICES="dev-phone,prod-primary"
+AIM_PROD_DEVICES="prod-primary"
+AIM_MAX_BUNDLE_MB="250"
+
+# Run manually or install as a systemd user service:
+python3 core/ingest_receiver.py
+python3 core/ingest_receiver.py --install-systemd
+```
+
 ### Running the System
 The system is designed to run automatically in the background using `systemd`.
 
