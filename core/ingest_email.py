@@ -126,17 +126,21 @@ def load_accounts_from_env(env: Optional[Dict[str, str]] = None) -> List[Dict[st
             items = json.loads(raw_json)
             if isinstance(items, list):
                 for idx, item in enumerate(items, 1):
-                    if isinstance(item, dict) and item.get("host") and item.get("user") and item.get("password"):
+                    if isinstance(item, dict) and item.get("host") and item.get("user") and (item.get("password") or item.get("token_file")):
                         folders = item.get("folders")
                         if isinstance(folders, str):
                             folders = _parse_csv_list(folders)
+                        tok_f = str(item.get("token_file") or "").strip() or None
+                        auth_mode = str(item.get("auth") or ("oauth2" if tok_f else "password")).strip().lower()
                         accounts.append(
                             {
                                 "name": str(item.get("name") or item["user"]),
                                 "host": str(item["host"]).strip(),
                                 "port": int(item.get("port") or 993),
                                 "user": str(item["user"]).strip(),
-                                "password": str(item["password"]),
+                                "auth": auth_mode,
+                                "password": str(item.get("password") or ""),
+                                "token_file": tok_f,
                                 "folders": folders,
                             }
                         )
@@ -149,23 +153,29 @@ def load_accounts_from_env(env: Optional[Dict[str, str]] = None) -> List[Dict[st
         host = (env.get(f"{prefix}HOST") or "").strip()
         user = (env.get(f"{prefix}USER") or "").strip()
         password = env.get(f"{prefix}PASSWORD") or ""
-        if host and user and password:
+        token_file = (env.get(f"{prefix}TOKEN_FILE") or "").strip() or None
+        auth_mode = (env.get(f"{prefix}AUTH") or ("oauth2" if token_file else "password")).strip().lower()
+        if host and user and (password or token_file):
             accounts.append(
                 {
                     "name": (env.get(f"{prefix}NAME") or user).strip(),
                     "host": host,
                     "port": int(env.get(f"{prefix}PORT") or 993),
                     "user": user,
+                    "auth": auth_mode,
                     "password": password,
+                    "token_file": token_file,
                     "folders": _parse_csv_list(env.get(f"{prefix}FOLDERS")),
                 }
             )
 
-    # Single AIM_IMAP_HOST / USER / PASSWORD (if not already present)
+    # Single AIM_IMAP_HOST / USER / PASSWORD (or TOKEN_FILE) (if not already present)
     single_host = (env.get("AIM_IMAP_HOST") or "").strip()
     single_user = (env.get("AIM_IMAP_USER") or "").strip()
     single_pw = env.get("AIM_IMAP_PASSWORD") or ""
-    if single_host and single_user and single_pw:
+    single_tf = (env.get("AIM_IMAP_TOKEN_FILE") or "").strip() or None
+    single_auth = (env.get("AIM_IMAP_AUTH") or ("oauth2" if single_tf else "password")).strip().lower()
+    if single_host and single_user and (single_pw or single_tf):
         already = any(a["host"] == single_host and a["user"] == single_user for a in accounts)
         if not already:
             accounts.append(
@@ -174,7 +184,9 @@ def load_accounts_from_env(env: Optional[Dict[str, str]] = None) -> List[Dict[st
                     "host": single_host,
                     "port": int(env.get("AIM_IMAP_PORT") or 993),
                     "user": single_user,
+                    "auth": single_auth,
                     "password": single_pw,
+                    "token_file": single_tf,
                     "folders": _parse_csv_list(env.get("AIM_IMAP_FOLDERS")),
                 }
             )
@@ -606,6 +618,21 @@ def _sanitize_slug(text: str) -> str:
     return re.sub(r"[^A-Za-z0-9._-]+", "_", text.strip()).strip("_") or "default"
 
 
+def authenticate_imap_account(conn, acct: Dict[str, object]) -> None:
+    """Authenticates an IMAP connection via SASL XOAUTH2 (OAuth2) or standard password login."""
+    user = str(acct["user"])
+    auth_mode = str(acct.get("auth") or ("oauth2" if acct.get("token_file") else "password")).strip().lower()
+    if auth_mode == "oauth2" or acct.get("token_file"):
+        from core.wizards.oauth_flow import authenticate_imap_xoauth2
+
+        token_file = str(acct.get("token_file") or "").strip()
+        if not token_file:
+            raise ValueError(f"OAuth2 account '{user}' is missing token_file.")
+        authenticate_imap_xoauth2(conn, user, token_file)
+    else:
+        conn.login(user, str(acct.get("password") or ""))
+
+
 def test_imap_connections(
     accounts: List[Dict[str, object]],
     imap_factory: Optional[Callable[[str, int], object]] = None,
@@ -623,7 +650,7 @@ def test_imap_connections(
         print(f"[TEST] Connecting to {host}:{port} as {user}...")
         try:
             conn = factory(host, port)
-            conn.login(user, str(acct["password"]))
+            authenticate_imap_account(conn, acct)
             auto_folders, sent_set = discover_default_folders(conn)
             target_folders = list(acct.get("folders") or auto_folders)
             for folder in target_folders:
@@ -698,13 +725,12 @@ def ingest_emails(
         host = str(acct["host"])
         port = int(acct.get("port") or 993)
         user = str(acct["user"])
-        password = str(acct["password"])
         acct_slug = _sanitize_slug(str(acct.get("name") or user))
 
         conn = None
         try:
             conn = factory(host, port)
-            conn.login(user, password)
+            authenticate_imap_account(conn, acct)
             auto_folders, sent_folders = discover_default_folders(conn)
             target_folders = list(acct.get("folders") or auto_folders)
 

@@ -11,9 +11,15 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import unittest
+import urllib.error
+import urllib.parse
+import urllib.request
 
 from core import onboard
+from core.ingest_email import ingest_emails, load_accounts_from_env
 from core.wizards.base import WIZARD_CONTRACT_NAME, WIZARD_CONTRACT_VERSION
 from core.wizards.email_wizard import (
     EmailWizard,
@@ -22,6 +28,14 @@ from core.wizards.email_wizard import (
     normalize_password,
 )
 from core.wizards.env_store import EnvStore, mask_secret
+from core.wizards.oauth_flow import (
+    build_xoauth2_bytes,
+    discover_google_oauth_client,
+    get_valid_access_token,
+    parse_google_client_file,
+    run_google_oauth_browser_flow,
+    save_oauth_token_atomic,
+)
 
 
 class FakeIMAPServer:
@@ -31,12 +45,14 @@ class FakeIMAPServer:
         self,
         *,
         valid_creds=None,
+        valid_xoauth2=None,
         folders=None,
         folder_counts=None,
         messages=None,
         fail_exc=None,
     ):
         self.valid_creds = valid_creds or {("ops@example.com", "abcdefghijklmnop")}
+        self.valid_xoauth2 = valid_xoauth2 or set()
         self.folders = folders or [
             b'(\\HasNoChildren) "/" "INBOX"',
             b'(\\HasNoChildren \\Sent) "/" "[Gmail]/Sent Mail"',
@@ -45,6 +61,7 @@ class FakeIMAPServer:
         self.messages = messages or {}
         self.fail_exc = fail_exc
         self.logged_in = False
+        self.last_auth_method = None
         self.selected = None
 
     def factory(self, host, port):
@@ -56,7 +73,19 @@ class FakeIMAPServer:
         if (user, password) not in self.valid_creds:
             raise Exception("b'[AUTHENTICATIONFAILED] Invalid credentials (Failure)'")
         self.logged_in = True
+        self.last_auth_method = "password"
         return ("OK", [b"Logged in"])
+
+    def authenticate(self, mechanism, authobject):
+        if mechanism != "XOAUTH2":
+            raise Exception(f"Unsupported mechanism: {mechanism}")
+        raw_bytes = authobject(b"")
+        expected_set = {build_xoauth2_bytes(u, tok) for u, tok in self.valid_xoauth2}
+        if raw_bytes not in expected_set:
+            raise Exception("b'[AUTHENTICATIONFAILED] Invalid XOAUTH2 token'")
+        self.logged_in = True
+        self.last_auth_method = "XOAUTH2"
+        return ("OK", [b"Logged in via XOAUTH2"])
 
     def list(self):
         return ("OK", list(self.folders))
@@ -296,6 +325,7 @@ class TestEmailWizardContractAndInteractive(unittest.TestCase):
         inputs = iter([
             "1",                 # Menu: Add mailbox
             "1",                 # Preset: Gmail
+            "2",                 # Method: App Password (manual)
             "ops@example.com",   # Email
             "",                  # Default host (imap.gmail.com)
             "",                  # Default port (993)
@@ -399,6 +429,243 @@ class TestOnboardCLIDispatch(unittest.TestCase):
         data = json.loads(proc.stdout)
         self.assertEqual(data["tool"]["id"], "aim-calendar")
         self.assertEqual(data["contract_version"], "1.0")
+
+
+class TestOAuthBrowserFlowAndXOAUTH2(unittest.TestCase):
+    def setUp(self):
+        self.tmpdir = tempfile.TemporaryDirectory(prefix="aim_test_oauth_")
+        self.env_path = os.path.join(self.tmpdir.name, ".env")
+        self.token_dir = os.path.join(self.tmpdir.name, ".oauth_tokens")
+        self.creds_path = os.path.join(self.tmpdir.name, "credentials.json")
+        with open(self.creds_path, "w", encoding="utf-8") as f:
+            json.dump({"client_id": "test-client.apps.googleusercontent.com", "client_secret": "test-secret"}, f)
+        self.store = EnvStore(self.env_path)
+        self.sample_eml = (
+            b"From: Client <client@example.test>\r\n"
+            b"To: owner@gmail.com\r\n"
+            b"Subject: Soft Wash Estimate Request\r\n"
+            b"Date: Sun, 27 Dec 2026 11:00:00 -0500\r\n"
+            b"Message-ID: <oauth-lead-001@example.test>\r\n"
+            b"\r\n"
+            b"Please send a free estimate.\r\n"
+        )
+
+    def tearDown(self):
+        self.tmpdir.cleanup()
+
+    def _make_fake_browser(self, *, code="mock-auth-code-123", bad_state=False):
+        captured = {}
+
+        def _opener(auth_url: str) -> bool:
+            captured["auth_url"] = auth_url
+            parsed = urllib.parse.urlparse(auth_url)
+            qs = urllib.parse.parse_qs(parsed.query)
+            captured["qs"] = qs
+            redirect_uri = qs["redirect_uri"][0]
+            state = "wrong-state" if bad_state else qs["state"][0]
+            cb_url = f"{redirect_uri}?{urllib.parse.urlencode({'code': code, 'state': state})}"
+
+            def _hit_callback():
+                try:
+                    with urllib.request.urlopen(cb_url, timeout=5) as resp:
+                        captured["status"] = resp.status
+                        captured["body"] = resp.read().decode("utf-8", errors="replace")
+                except urllib.error.HTTPError as exc:
+                    captured["status"] = exc.code
+                    captured["body"] = exc.read().decode("utf-8", errors="replace")
+
+            threading.Thread(target=_hit_callback, daemon=True).start()
+            return True
+
+        return _opener, captured
+
+    def _make_fake_http(self, *, email_addr="owner@gmail.com", access_tok="ya29.mock-access-token", refresh_tok="1//mock-refresh"):
+        calls = []
+
+        def _http(url: str, *, data=None, headers=None, timeout=20):
+            calls.append({"url": url, "data": data, "headers": headers})
+            if "oauth2.googleapis.com/token" in url:
+                if data and data.get("grant_type") == "refresh_token":
+                    return {"access_token": "ya29.refreshed-token", "expires_in": 3600}
+                return {
+                    "access_token": access_tok,
+                    "refresh_token": refresh_tok,
+                    "expires_in": 3600,
+                }
+            if "userinfo" in url:
+                return {"email": email_addr}
+            raise RuntimeError(f"Unexpected URL: {url}")
+
+        return _http, calls
+
+    def test_parse_flat_and_installed_google_client_files(self):
+        flat = parse_google_client_file(self.creds_path)
+        self.assertIsNotNone(flat)
+        self.assertEqual(flat["client_id"], "test-client.apps.googleusercontent.com")
+
+        installed_path = os.path.join(self.tmpdir.name, "installed.json")
+        with open(installed_path, "w", encoding="utf-8") as f:
+            json.dump({"installed": {"client_id": "desktop-id", "client_secret": "desktop-sec"}}, f)
+        inst = parse_google_client_file(installed_path)
+        self.assertEqual(inst["client_id"], "desktop-id")
+        self.assertEqual(inst["client_secret"], "desktop-sec")
+
+        disc = discover_google_oauth_client(repo_root=self.tmpdir.name)
+        self.assertEqual(disc["client_id"], "test-client.apps.googleusercontent.com")
+
+    def test_loopback_pkce_browser_flow_and_csrf_state_guard(self):
+        opener, cap = self._make_fake_browser()
+        http_fn, calls = self._make_fake_http()
+
+        res = run_google_oauth_browser_flow(
+            client_id="test-client.apps.googleusercontent.com",
+            client_secret="test-secret",
+            token_dir=self.token_dir,
+            timeout_sec=10,
+            browser_opener=opener,
+            http_json_fn=http_fn,
+        )
+        self.assertTrue(res["ok"])
+        self.assertEqual(res["email"], "owner@gmail.com")
+        self.assertTrue(res["has_refresh_token"])
+        self.assertEqual(cap["qs"]["code_challenge_method"], ["S256"])
+        self.assertEqual(cap["qs"]["access_type"], ["offline"])
+        self.assertIn("https://mail.google.com/", cap["qs"]["scope"][0])
+        self.assertEqual(cap["status"], 200)
+        self.assertIn("A.I.M. Calendar Authorized", cap["body"])
+
+        # Token file saved with 0600 permissions
+        self.assertTrue(os.path.isfile(res["token_file"]))
+        if os.name == "posix":
+            self.assertEqual(stat.S_IMODE(os.stat(res["token_file"]).st_mode), 0o600)
+
+        # Verify CSRF state mismatch is rejected
+        bad_opener, bad_cap = self._make_fake_browser(bad_state=True)
+        bad_res = run_google_oauth_browser_flow(
+            client_id="test-client.apps.googleusercontent.com",
+            token_dir=self.token_dir,
+            timeout_sec=10,
+            browser_opener=bad_opener,
+            http_json_fn=http_fn,
+        )
+        self.assertFalse(bad_res["ok"])
+        self.assertIn("state mismatch", bad_res["error"].lower())
+        self.assertEqual(bad_cap["status"], 400)
+
+    def test_automatic_token_refresh(self):
+        tok_path = os.path.join(self.token_dir, "google_expired.json")
+        save_oauth_token_atomic(
+            tok_path,
+            {
+                "provider": "google",
+                "email": "owner@gmail.com",
+                "client_id": "test-client",
+                "client_secret": "test-sec",
+                "access_token": "ya29.old-expired",
+                "refresh_token": "1//valid-refresh",
+                "expires_at": int(time.time()) - 100,
+            },
+        )
+        http_fn, _ = self._make_fake_http()
+        fresh = get_valid_access_token(tok_path, http_json_fn=http_fn)
+        self.assertEqual(fresh, "ya29.refreshed-token")
+        with open(tok_path, "r", encoding="utf-8") as f:
+            updated = json.load(f)
+        self.assertEqual(updated["access_token"], "ya29.refreshed-token")
+        self.assertGreater(updated["expires_at"], int(time.time()) + 1000)
+
+    def test_email_wizard_oauth_browser_end_to_end_and_ingest_xoauth2(self):
+        opener, _ = self._make_fake_browser()
+        http_fn, _ = self._make_fake_http(email_addr="owner@gmail.com", access_tok="ya29.live-imap-tok")
+        fake_imap = FakeIMAPServer(
+            valid_xoauth2={("owner@gmail.com", "ya29.live-imap-tok")},
+            messages={"INBOX": {1: self.sample_eml}, "[Gmail]/Sent Mail": {}},
+        )
+        wiz = EmailWizard(
+            imap_factory=fake_imap.factory,
+            browser_opener=opener,
+            http_json_fn=http_fn,
+            token_dir=self.token_dir,
+            oauth_credentials_path=self.creds_path,
+        )
+
+        # Apply browser OAuth flow -> verifies IMAP XOAUTH2 -> saves .env without password
+        res = wiz.apply(
+            {
+                "action": "oauth_browser",
+                "archive_raw": True,
+                "verify": True,
+            },
+            self.store,
+        )
+        self.assertTrue(res["ok"], msg=res)
+        self.assertEqual(res["auth"], "oauth2")
+        self.assertEqual(res["email"], "owner@gmail.com")
+        self.assertEqual(fake_imap.last_auth_method, "XOAUTH2")
+
+        # Never leak raw OAuth tokens in stdout JSON
+        serialized = json.dumps(res)
+        self.assertNotIn("ya29.live-imap-tok", serialized)
+        self.assertNotIn("1//mock-refresh", serialized)
+
+        # Verify .env has AUTH=oauth2 + TOKEN_FILE and NO PASSWORD
+        env_data = self.store.load()
+        self.assertEqual(env_data["AIM_IMAP_1_AUTH"], "oauth2")
+        self.assertEqual(env_data["AIM_IMAP_1_USER"], "owner@gmail.com")
+        self.assertNotIn("AIM_IMAP_1_PASSWORD", env_data)
+        self.assertTrue(os.path.isfile(env_data["AIM_IMAP_1_TOKEN_FILE"]))
+
+        # Verify core/ingest_email.py loads and ingests via XOAUTH2 cleanly
+        loaded_accts = load_accounts_from_env(env_data)
+        self.assertEqual(len(loaded_accts), 1)
+        self.assertEqual(loaded_accts[0]["auth"], "oauth2")
+
+        summary = ingest_emails(
+            accounts=loaded_accts,
+            dry_run=True,
+            archive_raw=True,
+            imap_factory=fake_imap.factory,
+        )
+        self.assertEqual(summary["errors"], 0)
+        self.assertEqual(summary["fetched"], 1)
+        self.assertEqual(summary["ingested"], 1)
+
+    def test_interactive_gmail_browser_oauth_flow(self):
+        opener, _ = self._make_fake_browser()
+        http_fn, _ = self._make_fake_http(email_addr="owner@gmail.com", access_tok="ya29.ui-tok")
+        fake_imap = FakeIMAPServer(
+            valid_xoauth2={("owner@gmail.com", "ya29.ui-tok")},
+            messages={"INBOX": {1: self.sample_eml}, "[Gmail]/Sent Mail": {}},
+        )
+        wiz = EmailWizard(
+            imap_factory=fake_imap.factory,
+            browser_opener=opener,
+            http_json_fn=http_fn,
+            token_dir=self.token_dir,
+            oauth_credentials_path=self.creds_path,
+        )
+        inputs = iter([
+            "1",   # Add mailbox
+            "1",   # Provider: Gmail
+            "1",   # Method: Browser OAuth popup
+            "",    # login_hint blank (pick in browser)
+            "",    # label auto
+            "",    # folders auto
+            "y",   # enable raw .eml archive
+            "y",   # run dry-run preview
+            "0",   # exit
+        ])
+        out_lines = []
+        rc = wiz.run_interactive(
+            self.store,
+            input_fn=lambda p: next(inputs),
+            output_fn=out_lines.append,
+        )
+        self.assertEqual(rc, 0)
+        joined = "\n".join(out_lines)
+        self.assertIn("Google OAuth authorized & IMAP XOAUTH2 verified for owner@gmail.com", joined)
+        self.assertIn("[DRY-RUN OK]", joined)
+        self.assertNotIn("ya29.ui-tok", joined)
 
 
 if __name__ == "__main__":

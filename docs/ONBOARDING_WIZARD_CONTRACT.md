@@ -56,16 +56,21 @@ Every compliant A.I.M. tool exposes four headless JSON commands alongside its in
 Implemented in `core/wizards/email_wizard.py` and consumed natively by `core/ingest_email.py` and `core/sync_daemon.sh`.
 
 ### Built-In Provider Presets
-- `gmail` — Gmail / Google Workspace (`imap.gmail.com:993`, strips spaces from 16-char Google App Passwords)
+- `gmail` — Gmail / Google Workspace (`imap.gmail.com:993`, **1-click Browser OAuth 2.0 PKCE + IMAP `XOAUTH2`** OR 16-char Google App Password with space stripping)
 - `bluehost` — Bluehost / cPanel Domain Mail (auto-infers `mail.<domain>:993` from email address)
 - `outlook` — Outlook / Microsoft 365 (`outlook.office365.com:993`)
 - `icloud` — iCloud Mail (`imap.mail.me.com:993`, strips spaces)
 - `fastmail` — Fastmail (`imap.fastmail.com:993`, strips spaces)
 - `custom` — Any RFC-3501 IMAP-over-TLS server
 
+### Browser-Popup OAuth 2.0 (`XOAUTH2`) Architecture
+- Auto-discovers Google Desktop OAuth credentials from `.env` (`AIM_GOOGLE_CLIENT_ID`), `AIM_GOOGLE_OAUTH_CREDENTIALS_FILE`, `./credentials.json`, `~/.config/aim-calendar/credentials.json`, or `~/.config/aim-google/credentials.json`.
+- Launches the native OS browser (WSL2 → Windows 11 PowerShell `Start-Process`, plus macOS/Linux/Windows fallback), captures the `http://127.0.0.1:<port>/callback` redirect with PKCE `S256` and CSRF `state` validation, stores per-account tokens atomically (`chmod 0600`) under gitignored `conversations/.oauth_tokens/`, and transparently refreshes expired tokens during `core/ingest_email.py` IMAP `XOAUTH2` syncs.
+
 ### Supported `--apply` Actions (`stdin` JSON)
+- `oauth_browser`: `{"action": "oauth_browser", "user": "optional-login-hint@gmail.com", "archive_raw": true, "verify": true}`
 - `add`: `{"action": "add", "preset": "gmail", "name": "ops_work", "user": "...", "password": "...", "archive_raw": true, "verify": true}`
-- `update`: `{"action": "update", "slot": 1, "name": "...", "folders": ["INBOX", "[Gmail]/Sent Mail"]}` (preserves existing password when omitted)
+- `update`: `{"action": "update", "slot": 1, "name": "...", "folders": ["INBOX", "[Gmail]/Sent Mail"]}` (preserves existing password/token when omitted)
 - `remove`: `{"action": "remove", "slot": 1}`
 - `set_archive_raw`: `{"action": "set_archive_raw", "archive_raw": true}`
 - `dry_run`: `{"action": "dry_run", "max_messages": 10}`

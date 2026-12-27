@@ -98,7 +98,7 @@ python3 core/ingest_receiver.py --install-systemd
 ```
 
 ### Harness-Agnostic IMAP Email Ingestion (Modular Onboarding Wizard)
-Use the built-in CLI onboarding wizard to connect Gmail/Google Workspace, Bluehost/cPanel, Outlook, iCloud, Fastmail, or custom IMAP mailboxes without hand-editing `.env` (supports hidden password entry, live TLS IMAP verification before saving, atomic `0600` `.env` writes, verbatim `.eml` archival, and safe dry-run previews):
+Use the built-in CLI onboarding wizard to connect Gmail/Google Workspace (**1-click Browser OAuth popup** via IMAP `XOAUTH2`, or 16-char App Password), Bluehost/cPanel, Outlook, iCloud, Fastmail, or custom IMAP mailboxes without hand-editing `.env` (supports live TLS IMAP verification before saving, atomic `0600` `.env` & token writes, verbatim `.eml` archival, and safe dry-run previews):
 
 ```bash
 # Interactive onboarding hub (shows live status across avenues)

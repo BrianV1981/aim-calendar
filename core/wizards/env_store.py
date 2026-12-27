@@ -16,7 +16,7 @@ from typing import Dict, List, Optional, Tuple, Union
 
 KEY_LINE_RE = re.compile(r"^(?P<prefix>\s*(?:export\s+)?)(?P<key>[A-Za-z_][A-Za-z0-9_]*)\s*=(?P<rest>.*)$")
 
-IMAP_SLOT_SUFFIXES = ("NAME", "HOST", "PORT", "USER", "PASSWORD", "FOLDERS")
+IMAP_SLOT_SUFFIXES = ("NAME", "HOST", "PORT", "USER", "PASSWORD", "AUTH", "TOKEN_FILE", "FOLDERS")
 
 
 def mask_secret(value: str) -> str:
@@ -172,7 +172,9 @@ class EnvStore:
             host = env.get(f"{prefix}HOST", "").strip()
             user = env.get(f"{prefix}USER", "").strip()
             pw = env.get(f"{prefix}PASSWORD", "")
-            if host or user or pw:
+            token_file = env.get(f"{prefix}TOKEN_FILE", "").strip()
+            auth = (env.get(f"{prefix}AUTH", "").strip().lower() or ("oauth2" if token_file else "password"))
+            if host or user or pw or token_file:
                 folders_raw = env.get(f"{prefix}FOLDERS", "").strip()
                 folders = [x.strip() for x in folders_raw.split(",") if x.strip()] if folders_raw else []
                 slots.append(
@@ -182,7 +184,11 @@ class EnvStore:
                         "host": host,
                         "port": int(env.get(f"{prefix}PORT", "993") or 993),
                         "user": user,
+                        "auth": auth,
                         "has_password": bool(pw),
+                        "has_token_file": bool(token_file),
+                        "token_file": token_file or None,
+                        "has_credentials": bool(token_file) if auth == "oauth2" else bool(pw),
                         "password_masked": mask_secret(pw),
                         "folders": folders,
                     }
@@ -191,7 +197,9 @@ class EnvStore:
         s_host = env.get("AIM_IMAP_HOST", "").strip()
         s_user = env.get("AIM_IMAP_USER", "").strip()
         s_pw = env.get("AIM_IMAP_PASSWORD", "")
-        if s_host or s_user or s_pw:
+        s_token_file = env.get("AIM_IMAP_TOKEN_FILE", "").strip()
+        s_auth = (env.get("AIM_IMAP_AUTH", "").strip().lower() or ("oauth2" if s_token_file else "password"))
+        if s_host or s_user or s_pw or s_token_file:
             folders_raw = env.get("AIM_IMAP_FOLDERS", "").strip()
             folders = [x.strip() for x in folders_raw.split(",") if x.strip()] if folders_raw else []
             slots.append(
@@ -201,7 +209,11 @@ class EnvStore:
                     "host": s_host,
                     "port": int(env.get("AIM_IMAP_PORT", "993") or 993),
                     "user": s_user,
+                    "auth": s_auth,
                     "has_password": bool(s_pw),
+                    "has_token_file": bool(s_token_file),
+                    "token_file": s_token_file or None,
+                    "has_credentials": bool(s_token_file) if s_auth == "oauth2" else bool(s_pw),
                     "password_masked": mask_secret(s_pw),
                     "folders": folders,
                 }
@@ -210,13 +222,15 @@ class EnvStore:
         return slots
 
     def get_imap_slot_raw(self, slot: Union[int, str]) -> Optional[Dict[str, object]]:
-        """Returns the raw (including password) config for a specific slot, or None."""
+        """Returns the raw (including password/token_file) config for a specific slot, or None."""
         env = self.load()
         prefix = "AIM_IMAP_" if str(slot) == "single" else f"AIM_IMAP_{int(slot)}_"
         host = env.get(f"{prefix}HOST", "").strip()
         user = env.get(f"{prefix}USER", "").strip()
         pw = env.get(f"{prefix}PASSWORD", "")
-        if not (host or user or pw):
+        token_file = env.get(f"{prefix}TOKEN_FILE", "").strip()
+        auth = (env.get(f"{prefix}AUTH", "").strip().lower() or ("oauth2" if token_file else "password"))
+        if not (host or user or pw or token_file):
             return None
         folders_raw = env.get(f"{prefix}FOLDERS", "").strip()
         folders = [x.strip() for x in folders_raw.split(",") if x.strip()] if folders_raw else None
@@ -226,7 +240,9 @@ class EnvStore:
             "host": host,
             "port": int(env.get(f"{prefix}PORT", "993") or 993),
             "user": user,
+            "auth": auth,
             "password": pw,
+            "token_file": token_file or None,
             "folders": folders,
         }
 
@@ -242,7 +258,9 @@ class EnvStore:
         *,
         host: str,
         user: str,
-        password: str,
+        password: str = "",
+        auth: str = "password",
+        token_file: Optional[str] = None,
         name: str = "",
         port: int = 993,
         folders: Optional[List[str]] = None,
@@ -259,13 +277,21 @@ class EnvStore:
                 raise ValueError("IMAP slot must be between 1 and 20.")
 
         prefix = "AIM_IMAP_" if target_slot == "single" else f"AIM_IMAP_{target_slot}_"
+        auth_mode = (auth or ("oauth2" if token_file else "password")).strip().lower()
         updates: Dict[str, Optional[str]] = {
             f"{prefix}NAME": (name or user).strip(),
             f"{prefix}HOST": host.strip(),
             f"{prefix}PORT": str(int(port)),
             f"{prefix}USER": user.strip(),
-            f"{prefix}PASSWORD": password,
         }
+        if auth_mode == "oauth2":
+            updates[f"{prefix}AUTH"] = "oauth2"
+            updates[f"{prefix}TOKEN_FILE"] = (token_file or "").strip() or None
+            updates[f"{prefix}PASSWORD"] = None
+        else:
+            updates[f"{prefix}AUTH"] = None
+            updates[f"{prefix}TOKEN_FILE"] = None
+            updates[f"{prefix}PASSWORD"] = password
         if folders:
             clean_folders = [f.strip() for f in folders if f.strip()]
             updates[f"{prefix}FOLDERS"] = ",".join(clean_folders) if clean_folders else None
