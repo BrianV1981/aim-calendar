@@ -97,19 +97,24 @@ python3 core/ingest_receiver.py
 python3 core/ingest_receiver.py --install-systemd
 ```
 
-### Harness-Agnostic IMAP Email Ingestion (`.env`)
-To ingest incoming/outgoing emails (and optionally save a 100% verbatim `.eml` archive before migrating or closing paid mailboxes) with zero OAuth lock-in, add standard IMAP credentials to your local untracked `.env` file:
+### Harness-Agnostic IMAP Email Ingestion (Modular Onboarding Wizard)
+Use the built-in CLI onboarding wizard to connect Gmail/Google Workspace, Bluehost/cPanel, Outlook, iCloud, Fastmail, or custom IMAP mailboxes without hand-editing `.env` (supports hidden password entry, live TLS IMAP verification before saving, atomic `0600` `.env` writes, verbatim `.eml` archival, and safe dry-run previews):
 
 ```bash
-# Single mailbox (or use AIM_IMAP_1_*, AIM_IMAP_2_*, ... for multiple mailboxes)
-AIM_IMAP_HOST="imap.gmail.com"
-AIM_IMAP_PORT="993"
-AIM_IMAP_USER="user@example.com"
-AIM_IMAP_PASSWORD="16-char-app-password"
-AIM_EMAIL_ARCHIVE_RAW="1"   # Optional: save verbatim .eml backups under conversations/email_archive/
+# Interactive onboarding hub (shows live status across avenues)
+python3 core/onboard.py
+
+# Jump directly into the Email IMAP wizard
+python3 core/onboard.py email
+
+# Machine-readable A.I.M. Onboarding Wizard Contract v1 (for unified ecosystem hubs)
+python3 core/onboard.py --schema --json
+python3 core/onboard.py --status --json
 ```
 
-Verify connectivity and run an initial historical backfill / drain:
+See [docs/ONBOARDING_WIZARD_CONTRACT.md](docs/ONBOARDING_WIZARD_CONTRACT.md) for the full plugin contract spec.
+
+You can also run manual IMAP verification or historical backfills directly via `core/ingest_email.py`:
 ```bash
 python3 core/ingest_email.py --test-connection
 python3 core/ingest_email.py --archive-raw
