@@ -317,22 +317,26 @@ class TestGCalClientAndWizard(unittest.TestCase):
         self.assertIn("sync", proc.stdout)
 
     def test_onboard_main_interactive_signature_calls_gcal_wizard(self):
-        """onboard.py passes input_fn, getpass_fn, and output_fn to GCalWizard.run_interactive."""
+        """onboard.py passes input_fn=None, getpass_fn=None, output_fn=None from CLI; GCalWizard must default to builtin input/print."""
         import core.onboard as onboard_mod
 
         env_path = os.path.join(self.test_dir, ".env")
         output_lines = []
-        with patch("core.wizards.gcal_wizard.discover_google_oauth_client", return_value=None):
+        fake_client = {"client_id": "cid", "client_secret": "csec", "source": "mock_creds.json"}
+        with patch("core.wizards.gcal_wizard.discover_google_oauth_client", return_value=fake_client), \
+             patch("builtins.input", return_value="team@work.example.com") as mock_inp, \
+             patch("core.wizards.gcal_wizard.run_google_oauth_browser_flow", return_value={"ok": False, "error": "cancelled_in_test"}):
             rc = onboard_mod.main(
                 ["gcal", "--env-file", env_path],
-                input_fn=lambda prompt="": "",
-                getpass_fn=lambda prompt="": "",
+                input_fn=None,
+                getpass_fn=None,
                 output_fn=output_lines.append,
             )
         self.assertEqual(rc, 1)
+        self.assertTrue(mock_inp.called, "input_fn=None must fall back to builtin input().")
         joined = "\n".join(output_lines)
         self.assertIn("Google Calendar Onboarding Wizard", joined)
-        self.assertIn("No Google Desktop OAuth credentials.json found", joined)
+        self.assertIn("cancelled_in_test", joined)
 
 
 if __name__ == "__main__":

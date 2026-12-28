@@ -242,12 +242,13 @@ class GCalWizard(WizardModule):
         self,
         env_store: EnvStore,
         *,
-        input_fn: Callable[[str], str] = input,
+        input_fn: Optional[Callable[[str], str]] = None,
         getpass_fn: Optional[Callable[[str], str]] = None,
         output_fn: Optional[Callable[[str], None]] = None,
         print_fn: Optional[Callable[[str], None]] = None,
     ) -> int:
         _ = getpass_fn
+        input_fn = input_fn or input
         print_fn = output_fn or print_fn or print
         print_fn("\n============================================================")
         print_fn("  A.I.M. Calendar — Google Calendar Onboarding Wizard")
