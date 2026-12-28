@@ -109,6 +109,19 @@ class TestWebUI(unittest.TestCase):
         self.assertEqual(st, 200)
         self.assertIn("text/html", ctype)
         self.assertIn(b"A.I.M. CALENDAR", raw)
+        self.assertIn(b"aim-ui-theme", raw)
+        self.assertIn(b"ld-mask-glass", raw)
+
+        # Official aim-connect SVG assets served cleanly
+        st, ctype, svg_raw = self._req("/icon.svg")
+        self.assertEqual(st, 200)
+        self.assertIn("image/svg+xml", ctype)
+        self.assertIn(b"<svg", svg_raw)
+
+        st, ctype, fav_raw = self._req("/favicon.svg")
+        self.assertEqual(st, 200)
+        self.assertIn("image/svg+xml", ctype)
+        self.assertIn(b"<svg", fav_raw)
 
         st, _, raw = self._req("/api/health")
         self.assertEqual(st, 200)

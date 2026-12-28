@@ -672,6 +672,21 @@ def make_handler_class(ctx: WebUIContext):
                     self.wfile.write(body)
                     return
 
+                if path in ("/icon.svg", "/favicon.svg"):
+                    asset_path = os.path.join(os.path.dirname(ctx.static_html_path), path.lstrip("/"))
+                    if not os.path.isfile(asset_path):
+                        self._send_json(404, {"error": "Asset not found"})
+                        return
+                    with open(asset_path, "rb") as af:
+                        body = af.read()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "image/svg+xml; charset=utf-8")
+                    self.send_header("Cache-Control", "public, max-age=3600")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
+
                 if path == "/api/health":
                     self._send_json(200, {"status": "ok", "service": "aim-calendar-ui", "version": "1.3.0"})
                     return

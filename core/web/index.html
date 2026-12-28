@@ -1,410 +1,991 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="emerald">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>A.I.M. Calendar — Emerald Matrix Exocortex</title>
+  <meta id="meta-theme-color" name="theme-color" content="#050505" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <title>A.I.M. Calendar — Sovereign Exocortex</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <style>
-    :root {
-      --bg: #05070a;
-      --bg-elev: #0b1017;
-      --card: #0f1620;
-      --card-hover: #141e2b;
-      --border: rgba(0, 255, 163, 0.18);
-      --border-soft: rgba(148, 163, 184, 0.16);
-      --emerald: #00ffa3;
-      --emerald-dim: rgba(0, 255, 163, 0.12);
-      --cyan: #38bdf8;
-      --cyan-dim: rgba(56, 189, 248, 0.12);
-      --violet: #a78bfa;
-      --violet-dim: rgba(167, 139, 250, 0.14);
-      --amber: #fbbf24;
-      --amber-dim: rgba(251, 191, 36, 0.14);
-      --rose: #fb7185;
-      --rose-dim: rgba(251, 113, 133, 0.14);
-      --text: #e6edf3;
-      --muted: #8b9bb0;
-      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
-      --sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    /* ==========================================================================
+       A.I.M. CALENDAR — SAAS EMERALD MATRIX DESIGN SYSTEM
+       Unified with aim-connect V4 (4 semantic color schemes) & AIM-Analyst (aim-analyst)
+       refractive .ld-mask-glass frames, 40px architectural grid, 4px scrollbars,
+       Spotlight hover lighting, Inter + JetBrains Mono, 1.85px geometric SVGs.
+       ========================================================================== */
+
+    :root,
+    [data-theme="emerald"] {
+      --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+      --font-mono: 'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+      --bg-canvas: #050505;
+      --bg-panel: rgba(8, 11, 10, 0.88);
+      --bg-card: rgba(255, 255, 255, 0.026);
+      --bg-card-hover: rgba(255, 255, 255, 0.044);
+      --bg-card-active: rgba(0, 255, 163, 0.075);
+      --bg-input: #0a0d0c;
+      --bg-elevated: #0d1211;
+      --bg-surface: rgba(11, 16, 15, 0.96);
+      --bg-popover: rgba(9, 13, 12, 0.98);
+      --bg-header: rgba(7, 10, 9, 0.9);
+      --bg-subtle: rgba(255, 255, 255, 0.04);
+
+      --border-hairline: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(255, 255, 255, 0.16);
+      --accent: #00ffa3;
+      --accent-rgb: 0, 255, 163;
+      --accent-secondary: #00b8ff;
+      --accent-secondary-rgb: 0, 184, 255;
+      --accent-violet: #a78bfa;
+      --accent-amber: #fbbf24;
+      --accent-rose: #fb7185;
+      --accent-fg: #030705;
+
+      --text-primary: #f3f4f6;
+      --text-secondary: #9ca3af;
+      --text-muted: #6b7280;
+      --grid-line: rgba(255, 255, 255, 0.03);
+      --aurora-top: radial-gradient(72% 180px at 50% -30px, rgba(0, 255, 163, 0.12), rgba(0, 184, 255, 0.05) 48%, transparent 82%);
+      --scrollbar-thumb: rgba(255, 255, 255, 0.16);
+      --scrollbar-hover: rgba(0, 255, 163, 0.55);
+      --shadow-float: 0 24px 60px rgba(0, 0, 0, 0.85), 0 0 32px rgba(0, 255, 163, 0.08);
+      --glass-grad: linear-gradient(180deg, rgba(0, 255, 163, 0.5) 0%, rgba(255, 255, 255, 0.12) 35%, rgba(255, 255, 255, 0.03) 65%, rgba(0, 184, 255, 0.42) 100%);
     }
 
-    * { box-sizing: border-box; }
+    [data-theme="oled"] {
+      --bg-canvas: #000000;
+      --bg-panel: #030303;
+      --bg-card: rgba(255, 255, 255, 0.024);
+      --bg-card-hover: rgba(255, 255, 255, 0.05);
+      --bg-card-active: rgba(0, 255, 163, 0.09);
+      --bg-input: #070707;
+      --bg-elevated: #0b0b0c;
+      --bg-surface: rgba(10, 10, 12, 0.98);
+      --bg-popover: rgba(8, 8, 10, 0.99);
+      --bg-header: rgba(4, 4, 5, 0.95);
+      --bg-subtle: rgba(255, 255, 255, 0.048);
+      --border-hairline: rgba(255, 255, 255, 0.1);
+      --border-strong: rgba(255, 255, 255, 0.22);
+      --accent: #00ffa3;
+      --accent-rgb: 0, 255, 163;
+      --accent-secondary: #00b8ff;
+      --accent-secondary-rgb: 0, 184, 255;
+      --accent-violet: #c084fc;
+      --accent-amber: #fbbf24;
+      --accent-rose: #fb7185;
+      --accent-fg: #000000;
+      --text-primary: #ffffff;
+      --text-secondary: #a3a3a3;
+      --text-muted: #666666;
+      --grid-line: rgba(255, 255, 255, 0.022);
+      --aurora-top: none;
+      --scrollbar-thumb: rgba(255, 255, 255, 0.22);
+      --scrollbar-hover: #00ffa3;
+      --shadow-float: 0 24px 60px rgba(0, 0, 0, 0.96);
+      --glass-grad: linear-gradient(180deg, rgba(0, 255, 163, 0.55) 0%, rgba(255, 255, 255, 0.14) 40%, rgba(0, 184, 255, 0.45) 100%);
+    }
+
+    [data-theme="light"] {
+      --bg-canvas: #f8fafc;
+      --bg-panel: #ffffff;
+      --bg-card: #ffffff;
+      --bg-card-hover: #f8fafc;
+      --bg-card-active: rgba(4, 120, 87, 0.08);
+      --bg-input: #f8fafc;
+      --bg-elevated: #ffffff;
+      --bg-surface: rgba(255, 255, 255, 0.98);
+      --bg-popover: rgba(255, 255, 255, 0.99);
+      --bg-header: rgba(248, 250, 252, 0.94);
+      --bg-subtle: #f1f5f9;
+      --border-hairline: #e2e8f0;
+      --border-strong: #cbd5e1;
+      --accent: #047857;
+      --accent-rgb: 4, 120, 87;
+      --accent-secondary: #0369a1;
+      --accent-secondary-rgb: 3, 105, 161;
+      --accent-violet: #6d28d9;
+      --accent-amber: #b45309;
+      --accent-rose: #be123c;
+      --accent-fg: #ffffff;
+      --text-primary: #09090b;
+      --text-secondary: #334155;
+      --text-muted: #64748b;
+      --grid-line: rgba(15, 23, 42, 0.04);
+      --aurora-top: radial-gradient(70% 150px at 50% -20px, rgba(16, 185, 129, 0.08), transparent 75%);
+      --scrollbar-thumb: rgba(100, 116, 139, 0.28);
+      --scrollbar-hover: rgba(4, 120, 87, 0.65);
+      --shadow-float: 0 20px 50px rgba(15, 23, 42, 0.14);
+      --glass-grad: linear-gradient(180deg, rgba(4, 120, 87, 0.35) 0%, rgba(148, 163, 184, 0.2) 50%, rgba(3, 105, 161, 0.35) 100%);
+    }
+
+    [data-theme="navy"] {
+      --bg-canvas: #050a14;
+      --bg-panel: rgba(8, 15, 30, 0.94);
+      --bg-card: rgba(15, 23, 42, 0.72);
+      --bg-card-hover: rgba(23, 37, 68, 0.85);
+      --bg-card-active: rgba(255, 87, 34, 0.12);
+      --bg-input: #070e1d;
+      --bg-elevated: #0b162c;
+      --bg-surface: rgba(11, 22, 44, 0.97);
+      --bg-popover: rgba(9, 18, 36, 0.98);
+      --bg-header: rgba(7, 14, 29, 0.93);
+      --bg-subtle: rgba(255, 255, 255, 0.05);
+      --border-hairline: #1c305c;
+      --border-strong: #2a4a7f;
+      --accent: #ff5722;
+      --accent-rgb: 255, 87, 34;
+      --accent-secondary: #38bdf8;
+      --accent-secondary-rgb: 56, 189, 248;
+      --accent-violet: #a78bfa;
+      --accent-amber: #fbbf24;
+      --accent-rose: #fb7185;
+      --accent-fg: #ffffff;
+      --text-primary: #e2e8f0;
+      --text-secondary: #94a3b8;
+      --text-muted: #64748b;
+      --grid-line: rgba(59, 130, 246, 0.045);
+      --aurora-top: radial-gradient(70% 160px at 50% -20px, rgba(59, 130, 246, 0.14), rgba(255, 87, 34, 0.05) 55%, transparent 80%);
+      --scrollbar-thumb: rgba(96, 165, 250, 0.28);
+      --scrollbar-hover: #ff5722;
+      --shadow-float: 0 24px 60px rgba(0, 0, 0, 0.78);
+      --glass-grad: linear-gradient(180deg, rgba(255, 87, 34, 0.5) 0%, rgba(56, 189, 248, 0.16) 50%, rgba(56, 189, 248, 0.45) 100%);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    ::selection { background: var(--accent); color: var(--accent-fg); }
+    *::-webkit-scrollbar { width: 4px; height: 4px; }
+    *::-webkit-scrollbar-thumb { background: var(--scrollbar-thumb); border-radius: 999px; }
+    *::-webkit-scrollbar-thumb:hover { background: var(--scrollbar-hover); }
+
     body {
-      margin: 0;
+      font-family: var(--font-sans);
+      background-color: var(--bg-canvas);
+      background-image:
+        var(--aurora-top),
+        linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
+        linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px);
+      background-size: 100% 100%, 40px 40px, 40px 40px;
+      background-attachment: fixed;
+      color: var(--text-primary);
       min-height: 100vh;
-      background:
-        radial-gradient(920px 420px at 10% -10%, rgba(0, 255, 163, 0.08), transparent 60%),
-        radial-gradient(760px 380px at 90% 0%, rgba(56, 189, 248, 0.06), transparent 55%),
-        var(--bg);
-      color: var(--text);
-      font-family: var(--sans);
       line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
     }
 
-    .topbar {
-      position: sticky; top: 0; z-index: 40;
-      background: rgba(5, 7, 10, 0.9);
-      backdrop-filter: blur(12px);
-      border-bottom: 1px solid var(--border);
-      padding: 12px 24px;
-      display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+    /* AIM-Analyst Refractive Glass Frame */
+    .ld-mask-glass {
+      background: var(--bg-card);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.08);
+      position: relative;
+      border-radius: 14px;
     }
-    .brand { display: flex; align-items: center; gap: 12px; }
-    .logo {
-      width: 36px; height: 36px; border-radius: 10px;
-      background: linear-gradient(135deg, rgba(0,255,163,0.24), rgba(56,189,248,0.16));
-      border: 1px solid var(--emerald);
-      display: grid; place-items: center;
-      font-family: var(--mono); font-weight: 800; font-size: 13px; color: var(--emerald);
-      box-shadow: 0 0 18px rgba(0, 255, 163, 0.22);
+    .ld-mask-glass::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      padding: 1.2px;
+      background: var(--glass-grad);
+      -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+      -webkit-mask-composite: xor;
+      mask-composite: exclude;
+      pointer-events: none;
     }
-    .brand-title { font-weight: 700; font-size: 16px; letter-spacing: 0.03em; display: flex; align-items: center; gap: 8px; }
-    .badge-live {
-      font-family: var(--mono); font-size: 11px; font-weight: 700;
-      color: #05070a; background: var(--emerald); padding: 2px 8px; border-radius: 999px;
-    }
-    .brand-sub { font-size: 12px; color: var(--muted); }
-    .telemetry-strip { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-    .pill {
-      display: inline-flex; align-items: center; gap: 6px;
-      font-family: var(--mono); font-size: 11px; padding: 4px 10px;
-      border-radius: 999px; border: 1px solid var(--border-soft); background: var(--bg-elev); color: var(--text);
-    }
-    .pill.emerald { border-color: var(--border); color: var(--emerald); background: var(--emerald-dim); }
-    .pill.cyan { border-color: rgba(56,189,248,0.3); color: var(--cyan); background: var(--cyan-dim); }
-    .pill.violet { border-color: rgba(167,139,250,0.3); color: var(--violet); background: var(--violet-dim); }
-
-    .nav-bar {
-      max-width: 1420px; margin: 16px auto 0; padding: 0 24px;
-      display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
-    }
-    .tabs { display: flex; gap: 8px; flex-wrap: wrap; }
-    .tab-btn {
-      background: var(--bg-elev); color: var(--muted); border: 1px solid var(--border-soft);
-      padding: 8px 16px; border-radius: 10px; font-size: 13px; font-weight: 600; cursor: pointer;
-      transition: all 0.15s ease;
-    }
-    .tab-btn:hover { color: var(--text); border-color: var(--border); }
-    .tab-btn.active {
-      color: #05070a; background: var(--emerald); border-color: var(--emerald);
-      box-shadow: 0 0 16px rgba(0, 255, 163, 0.28);
+    [data-theme="light"] .ld-mask-glass {
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06), 0 8px 24px rgba(15, 23, 42, 0.04);
     }
 
-    main { max-width: 1420px; margin: 16px auto 48px; padding: 0 24px; }
-    .view { display: none; }
-    .view.active { display: block; }
-
-    .grid-2 { display: grid; grid-template-columns: 330px 1fr; gap: 20px; align-items: start; }
-    .grid-sched { display: grid; grid-template-columns: 400px 1fr; gap: 20px; align-items: start; }
-    @media (max-width: 980px) { .grid-2, .grid-sched { grid-template-columns: 1fr; } }
-
-    .card {
-      background: var(--card); border: 1px solid var(--border-soft); border-radius: 14px; padding: 18px;
+    /* Spotlight Hover Card */
+    .spotlight {
+      position: relative;
+      overflow: hidden;
+      transition: transform 0.16s ease, border-color 0.16s ease, background 0.16s ease;
     }
-    .card + .card { margin-top: 16px; }
-    .card-title {
-      font-size: 13px; font-family: var(--mono); text-transform: uppercase; letter-spacing: 0.08em;
-      color: var(--emerald); margin: 0 0 12px; display: flex; align-items: center; justify-content: space-between;
+    .spotlight::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(280px circle at var(--mx, -200px) var(--my, -200px), rgba(var(--accent-rgb), 0.11), transparent 70%);
+      opacity: 0;
+      transition: opacity 0.2s ease;
+      pointer-events: none;
+    }
+    .spotlight:hover::after { opacity: 1; }
+
+    /* App Shell Layout */
+    .app-shell {
+      display: grid;
+      grid-template-columns: 260px 1fr;
+      min-height: 100vh;
+    }
+    @media (max-width: 960px) {
+      .app-shell { grid-template-columns: 1fr; }
+      .sidebar {
+        position: fixed; left: -280px; top: 0; bottom: 0; width: 268px; z-index: 60;
+        transition: left 0.2s ease;
+      }
+      .sidebar.open { left: 0; box-shadow: var(--shadow-float); }
+      .mobile-menu-btn { display: inline-flex !important; }
     }
 
-    .source-list { display: flex; flex-direction: column; gap: 6px; max-height: 280px; overflow-y: auto; }
-    .source-item {
+    /* Left Sidebar */
+    .sidebar {
+      background: var(--bg-panel);
+      backdrop-filter: blur(18px);
+      border-right: 1px solid var(--border-hairline);
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      position: sticky;
+      top: 0;
+      padding: 16px 14px;
+      gap: 14px;
+      overflow-y: auto;
+    }
+    .brand-row {
+      display: flex; align-items: center; gap: 11px; padding: 4px 4px 8px;
+    }
+    .brand-icon {
+      width: 38px; height: 38px; border-radius: 10px; flex-shrink: 0;
+      border: 1px solid rgba(var(--accent-rgb), 0.45);
+      box-shadow: 0 0 18px rgba(var(--accent-rgb), 0.18);
+      overflow: hidden;
+    }
+    .brand-icon img { width: 100%; height: 100%; display: block; }
+    .brand-name { font-size: 14.5px; font-weight: 800; letter-spacing: 0.04em; color: var(--text-primary); }
+    .brand-ver {
+      font-family: var(--font-mono); font-size: 10.5px; color: var(--accent);
+      display: flex; align-items: center; gap: 5px;
+    }
+
+    .cmd-trigger {
       display: flex; align-items: center; justify-content: space-between; gap: 8px;
-      padding: 8px 10px; border-radius: 9px; border: 1px solid var(--border-soft);
-      background: var(--bg-elev); color: var(--text); cursor: pointer; font-size: 12.5px; text-align: left;
+      width: 100%; padding: 8px 11px; border-radius: 10px;
+      background: var(--bg-input); border: 1px solid var(--border-hairline);
+      color: var(--text-muted); font-size: 12.5px; cursor: pointer;
+      transition: border-color 0.15s ease, color 0.15s ease;
     }
-    .source-item:hover { border-color: var(--border); background: var(--card-hover); }
-    .source-item.active { border-color: var(--emerald); background: var(--emerald-dim); color: var(--emerald); }
-    .source-count { font-family: var(--mono); font-size: 11px; color: var(--muted); }
+    .cmd-trigger:hover { border-color: rgba(var(--accent-rgb), 0.5); color: var(--text-primary); }
+    .cmd-trigger .left { display: flex; align-items: center; gap: 7px; }
+    .kbd {
+      font-family: var(--font-mono); font-size: 10.5px; padding: 2px 6px; border-radius: 5px;
+      background: var(--bg-subtle); border: 1px solid var(--border-hairline); color: var(--text-secondary);
+    }
 
-    .cal-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
-    .cal-header span { font-family: var(--mono); font-weight: 700; font-size: 13px; }
-    .icon-btn {
-      background: var(--bg-elev); color: var(--text); border: 1px solid var(--border-soft);
-      border-radius: 8px; padding: 4px 10px; cursor: pointer; font-family: var(--mono); font-size: 12px;
+    .nav-section-label {
+      font-family: var(--font-mono); font-size: 10px; font-weight: 600;
+      text-transform: uppercase; letter-spacing: 0.1em; color: var(--text-muted);
+      padding: 4px 8px 2px; display: flex; align-items: center; justify-content: space-between;
     }
-    .icon-btn:hover { border-color: var(--emerald); color: var(--emerald); }
+    .nav-list { display: flex; flex-direction: column; gap: 3px; }
+    .nav-item {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 8px 10px; border-radius: 9px; border: 1px solid transparent;
+      background: transparent; color: var(--text-secondary);
+      font-size: 13px; font-weight: 500; cursor: pointer; text-align: left; width: 100%;
+      transition: all 0.14s ease;
+    }
+    .nav-item .left { display: flex; align-items: center; gap: 9px; min-width: 0; }
+    .nav-item .left span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .nav-item:hover { background: var(--bg-subtle); color: var(--text-primary); }
+    .nav-item.active {
+      background: var(--bg-card-active);
+      border-color: rgba(var(--accent-rgb), 0.35);
+      color: var(--accent);
+      font-weight: 600;
+    }
+    .nav-badge {
+      font-family: var(--font-mono); font-size: 10.5px; padding: 1px 6px; border-radius: 999px;
+      background: var(--bg-subtle); color: var(--text-muted); flex-shrink: 0;
+    }
+    .nav-item.active .nav-badge {
+      background: rgba(var(--accent-rgb), 0.16); color: var(--accent);
+    }
+
+    .vault-scroll { display: flex; flex-direction: column; gap: 2px; max-height: 240px; overflow-y: auto; }
+    .vault-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+
+    /* Theme Switcher (4 aim-connect schemes) */
+    .sidebar-footer {
+      margin-top: auto; padding-top: 10px; border-top: 1px solid var(--border-hairline);
+    }
+    .theme-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 6px; }
+    .theme-btn {
+      display: flex; flex-direction: column; align-items: center; gap: 4px;
+      padding: 6px 4px; border-radius: 8px; border: 1px solid var(--border-hairline);
+      background: var(--bg-input); color: var(--text-muted); font-size: 10px;
+      font-family: var(--font-mono); cursor: pointer; transition: all 0.14s ease;
+    }
+    .theme-btn:hover { border-color: var(--border-strong); color: var(--text-primary); }
+    .theme-btn.active { border-color: var(--accent); color: var(--accent); background: var(--bg-card-active); }
+    .swatch {
+      width: 16px; height: 16px; border-radius: 50%; border: 1.5px solid rgba(255,255,255,0.2);
+    }
+
+    /* Main Column + Topbar */
+    .main-col { display: flex; flex-direction: column; min-width: 0; }
+    .topbar {
+      height: 58px; position: sticky; top: 0; z-index: 30;
+      background: var(--bg-header); backdrop-filter: blur(14px);
+      border-bottom: 1px solid var(--border-hairline);
+      padding: 0 24px; display: flex; align-items: center; justify-content: space-between; gap: 14px;
+    }
+    .topbar-left { display: flex; align-items: center; gap: 12px; min-width: 0; }
+    .mobile-menu-btn { display: none; }
+    .page-title { font-size: 15px; font-weight: 700; letter-spacing: -0.01em; }
+    .live-beacon {
+      display: inline-flex; align-items: center; gap: 7px;
+      font-family: var(--font-mono); font-size: 11px; color: var(--accent);
+      background: rgba(var(--accent-rgb), 0.1); border: 1px solid rgba(var(--accent-rgb), 0.3);
+      padding: 3px 10px; border-radius: 999px;
+    }
+    .beacon-dot {
+      width: 7px; height: 7px; border-radius: 50%; background: var(--accent); position: relative;
+    }
+    .beacon-dot::after {
+      content: ""; position: absolute; inset: -3px; border-radius: 50%;
+      border: 1.5px solid var(--accent);
+      animation: ldPulse 1.8s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+    }
+    @keyframes ldPulse {
+      0% { transform: scale(0.8); opacity: 0.9; }
+      75% { transform: scale(1.9); opacity: 0.1; }
+      100% { transform: scale(2.1); opacity: 0; }
+    }
+    .topbar-right { display: flex; align-items: center; gap: 8px; }
+
+    /* Buttons */
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      padding: 7px 13px; border-radius: 9px; font-size: 12.5px; font-weight: 600;
+      cursor: pointer; border: 1px solid var(--border-hairline);
+      background: var(--bg-elevated); color: var(--text-primary);
+      transition: all 0.14s ease; font-family: var(--font-sans);
+    }
+    .btn:hover { border-color: var(--border-strong); background: var(--bg-card-hover); }
+    .btn-primary {
+      background: var(--accent); color: var(--accent-fg); border-color: var(--accent);
+      box-shadow: 0 0 18px rgba(var(--accent-rgb), 0.25);
+    }
+    .btn-primary:hover { filter: brightness(1.07); background: var(--accent); }
+    .btn-sm { padding: 4px 9px; font-size: 11.5px; border-radius: 7px; font-family: var(--font-mono); }
+    .btn-ghost-cyan { color: var(--accent-secondary); border-color: rgba(var(--accent-secondary-rgb), 0.32); }
+    .btn-ghost-cyan:hover { background: rgba(var(--accent-secondary-rgb), 0.12); border-color: var(--accent-secondary); }
+    .btn-danger { color: var(--accent-rose); border-color: rgba(251, 113, 133, 0.32); }
+    .btn-danger:hover { background: rgba(251, 113, 133, 0.12); border-color: var(--accent-rose); }
+
+    /* Content Area */
+    .content { padding: 22px 24px 48px; max-width: 1440px; width: 100%; margin: 0 auto; }
+    .view { display: none; animation: fadeIn 0.16s ease; }
+    .view.active { display: block; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: translateY(0); } }
+
+    /* KPI Grid */
+    .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-bottom: 20px; }
+    @media (max-width: 1180px) { .kpi-grid { grid-template-columns: repeat(2, 1fr); } }
+    @media (max-width: 600px) { .kpi-grid { grid-template-columns: 1fr; } }
+
+    .kpi-card { padding: 18px; }
+    .kpi-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+    .kpi-label {
+      font-family: var(--font-mono); font-size: 11px; text-transform: uppercase;
+      letter-spacing: 0.08em; color: var(--text-muted);
+    }
+    .kpi-icon {
+      width: 32px; height: 32px; border-radius: 9px;
+      display: grid; place-items: center;
+      background: rgba(var(--accent-rgb), 0.1); color: var(--accent);
+      border: 1px solid rgba(var(--accent-rgb), 0.25);
+    }
+    .kpi-icon.cyan { background: rgba(var(--accent-secondary-rgb), 0.12); color: var(--accent-secondary); border-color: rgba(var(--accent-secondary-rgb), 0.3); }
+    .kpi-icon.violet { background: rgba(167, 139, 250, 0.12); color: var(--accent-violet); border-color: rgba(167, 139, 250, 0.3); }
+    .kpi-icon.amber { background: rgba(251, 191, 36, 0.12); color: var(--accent-amber); border-color: rgba(251, 191, 36, 0.3); }
+    .kpi-val { font-size: 28px; font-weight: 800; letter-spacing: -0.025em; line-height: 1.1; }
+    .kpi-sub { font-size: 12px; color: var(--text-secondary); margin-top: 6px; font-family: var(--font-mono); }
+    .progress-track {
+      height: 5px; border-radius: 999px; background: var(--bg-subtle); margin-top: 10px; overflow: hidden;
+    }
+    .progress-fill {
+      height: 100%; border-radius: 999px;
+      background: linear-gradient(90deg, var(--accent-secondary), var(--accent));
+      transition: width 0.5s ease;
+    }
+
+    /* Panels & Grids */
+    .split-cockpit { display: grid; grid-template-columns: 1.15fr 1fr; gap: 18px; align-items: start; }
+    .split-timeline { display: grid; grid-template-columns: 310px 1fr; gap: 18px; align-items: start; }
+    .split-schedule { display: grid; grid-template-columns: 390px 1fr; gap: 18px; align-items: start; }
+    @media (max-width: 1060px) { .split-cockpit, .split-timeline, .split-schedule { grid-template-columns: 1fr; } }
+
+    .panel {
+      background: var(--bg-card); border: 1px solid var(--border-hairline);
+      border-radius: 14px; padding: 18px; backdrop-filter: blur(12px);
+    }
+    [data-theme="light"] .panel { box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05); }
+    .panel + .panel { margin-top: 16px; }
+    .panel-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      margin-bottom: 14px; flex-wrap: wrap;
+    }
+    .panel-title {
+      font-size: 12px; font-family: var(--font-mono); font-weight: 700;
+      text-transform: uppercase; letter-spacing: 0.09em; color: var(--accent);
+      display: flex; align-items: center; gap: 7px;
+    }
+    .muted { color: var(--text-muted); font-size: 12.5px; }
+
+    /* Month Grid */
+    .cal-nav { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+    .cal-month-lbl { font-family: var(--font-mono); font-weight: 700; font-size: 13px; }
     .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
-    .cal-dow { text-align: center; font-family: var(--mono); font-size: 10px; color: var(--muted); padding: 4px 0; }
+    .cal-dow { text-align: center; font-family: var(--font-mono); font-size: 10px; color: var(--text-muted); padding: 4px 0; }
     .cal-cell {
-      aspect-ratio: 1; border-radius: 8px; border: 1px solid transparent; background: var(--bg-elev);
+      aspect-ratio: 1; border-radius: 8px; border: 1px solid transparent;
+      background: var(--bg-subtle); color: var(--text-muted);
       display: flex; flex-direction: column; align-items: center; justify-content: center;
-      font-family: var(--mono); font-size: 11.5px; cursor: pointer; color: var(--muted); position: relative;
+      font-family: var(--font-mono); font-size: 11.5px; cursor: pointer; transition: all 0.12s ease;
     }
     .cal-cell.empty { background: transparent; cursor: default; }
-    .cal-cell.has-data { color: var(--text); border-color: rgba(0, 255, 163, 0.25); }
+    .cal-cell.has-data { color: var(--text-primary); border-color: rgba(var(--accent-rgb), 0.25); }
     .cal-cell.has-data::after {
-      content: ""; width: 5px; height: 5px; border-radius: 50%; background: var(--emerald); margin-top: 2px;
+      content: ""; width: 4px; height: 4px; border-radius: 50%; background: var(--accent); margin-top: 2px;
     }
-    .cal-cell.selected { background: var(--emerald); color: #05070a; font-weight: 800; border-color: var(--emerald); }
-    .cal-cell.selected::after { background: #05070a; }
+    .cal-cell:not(.empty):hover { border-color: var(--accent); transform: translateY(-1px); }
+    .cal-cell.selected {
+      background: var(--accent); color: var(--accent-fg); font-weight: 800; border-color: var(--accent);
+      box-shadow: 0 0 14px rgba(var(--accent-rgb), 0.35);
+    }
+    .cal-cell.selected::after { background: var(--accent-fg); }
 
-    .toolbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+    /* Filter Chips & Form Controls */
     .chips { display: flex; gap: 6px; flex-wrap: wrap; }
     .chip {
-      font-family: var(--mono); font-size: 11px; padding: 5px 10px; border-radius: 999px;
-      border: 1px solid var(--border-soft); background: var(--bg-elev); color: var(--muted); cursor: pointer;
+      font-family: var(--font-mono); font-size: 11px; padding: 5px 10px; border-radius: 999px;
+      border: 1px solid var(--border-hairline); background: var(--bg-subtle); color: var(--text-secondary);
+      cursor: pointer; transition: all 0.14s ease;
     }
-    .chip.active { background: var(--emerald-dim); border-color: var(--emerald); color: var(--emerald); }
+    .chip:hover { border-color: var(--border-strong); color: var(--text-primary); }
+    .chip.active { background: var(--bg-card-active); border-color: var(--accent); color: var(--accent); font-weight: 600; }
 
     input, select, textarea {
-      width: 100%; background: var(--bg-elev); color: var(--text); border: 1px solid var(--border-soft);
-      border-radius: 9px; padding: 8px 11px; font-family: var(--sans); font-size: 13px;
+      width: 100%; background: var(--bg-input); color: var(--text-primary);
+      border: 1px solid var(--border-hairline); border-radius: 9px;
+      padding: 8px 11px; font-family: var(--font-sans); font-size: 13px;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
     }
-    input:focus, select:focus, textarea:focus { outline: none; border-color: var(--emerald); }
-    label { display: block; font-size: 11.5px; font-family: var(--mono); color: var(--muted); margin: 10px 0 4px; }
-    .btn-primary {
-      background: var(--emerald); color: #05070a; border: none; border-radius: 9px;
-      padding: 9px 16px; font-weight: 700; font-size: 13px; cursor: pointer;
+    input:focus, select:focus, textarea:focus {
+      outline: none; border-color: var(--accent);
+      box-shadow: 0 0 0 3px rgba(var(--accent-rgb), 0.14);
     }
-    .btn-primary:hover { filter: brightness(1.08); }
-    .btn-danger {
-      background: var(--rose-dim); color: var(--rose); border: 1px solid rgba(251,113,133,0.35);
-      border-radius: 8px; padding: 4px 10px; font-size: 11.5px; font-family: var(--mono); cursor: pointer;
-    }
-    .btn-ghost {
-      background: var(--bg-elev); color: var(--cyan); border: 1px solid rgba(56,189,248,0.3);
-      border-radius: 8px; padding: 4px 10px; font-size: 11.5px; font-family: var(--mono); cursor: pointer;
+    label.field-lbl {
+      display: block; font-family: var(--font-mono); font-size: 10.5px; text-transform: uppercase;
+      letter-spacing: 0.06em; color: var(--text-muted); margin: 11px 0 4px;
     }
 
-    .entry {
-      background: var(--bg-elev); border: 1px solid var(--border-soft); border-radius: 11px;
-      padding: 12px 14px; margin-bottom: 10px; border-left: 3px solid var(--emerald);
+    /* Timeline & Event Cards */
+    .entry-card {
+      background: var(--bg-elevated); border: 1px solid var(--border-hairline);
+      border-radius: 11px; padding: 13px 15px; margin-bottom: 10px;
+      border-left: 3px solid var(--accent); transition: border-color 0.14s ease, transform 0.14s ease;
     }
-    .entry.type-call { border-left-color: var(--emerald); }
-    .entry.type-sms, .entry.type-mms { border-left-color: var(--cyan); }
-    .entry.type-email { border-left-color: var(--violet); }
-    .entry.type-gcal { border-left-color: var(--amber); }
+    .entry-card:hover { border-color: var(--border-strong); }
+    .entry-card.type-call { border-left-color: var(--accent); }
+    .entry-card.type-sms, .entry-card.type-mms { border-left-color: var(--accent-secondary); }
+    .entry-card.type-email { border-left-color: var(--accent-violet); }
+    .entry-card.type-gcal { border-left-color: var(--accent-amber); }
 
-    .entry-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; margin-bottom: 4px; }
+    .entry-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 5px; }
+    .entry-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; }
     .tag {
-      font-family: var(--mono); font-size: 10.5px; font-weight: 700; padding: 2px 7px; border-radius: 6px;
-      text-transform: uppercase;
+      font-family: var(--font-mono); font-size: 10px; font-weight: 700; padding: 2px 7px;
+      border-radius: 6px; text-transform: uppercase; letter-spacing: 0.04em;
     }
-    .tag-call { background: var(--emerald-dim); color: var(--emerald); }
-    .tag-sms, .tag-mms { background: var(--cyan-dim); color: var(--cyan); }
-    .tag-email { background: var(--violet-dim); color: var(--violet); }
-    .tag-gcal { background: var(--amber-dim); color: var(--amber); }
-    .tag-note { background: rgba(148,163,184,0.16); color: var(--muted); }
-    .entry-time { font-family: var(--mono); color: var(--muted); }
-    .entry-actor { font-weight: 600; color: var(--text); }
-    .entry-summary { font-size: 13.5px; color: var(--text); word-break: break-word; }
+    .tag-call { background: rgba(var(--accent-rgb), 0.13); color: var(--accent); }
+    .tag-sms, .tag-mms { background: rgba(var(--accent-secondary-rgb), 0.13); color: var(--accent-secondary); }
+    .tag-email { background: rgba(167, 139, 250, 0.15); color: var(--accent-violet); }
+    .tag-gcal { background: rgba(251, 191, 36, 0.15); color: var(--accent-amber); }
+    .tag-note { background: var(--bg-subtle); color: var(--text-secondary); }
+    .entry-time { font-family: var(--font-mono); font-size: 11.5px; color: var(--text-muted); }
+    .entry-actor { font-weight: 600; color: var(--text-primary); font-size: 12.5px; }
+    .entry-summary { font-size: 13.5px; color: var(--text-primary); word-break: break-word; }
     .entry-details {
-      margin-top: 6px; font-size: 12.5px; color: var(--muted); white-space: pre-wrap;
-      background: rgba(5, 7, 10, 0.45); padding: 8px 10px; border-radius: 8px;
-      max-height: 220px; overflow-y: auto; word-break: break-word;
+      margin-top: 7px; font-size: 12.5px; color: var(--text-secondary); white-space: pre-wrap;
+      background: var(--bg-subtle); padding: 9px 11px; border-radius: 8px;
+      max-height: 200px; overflow-y: auto; word-break: break-word;
+      border: 1px solid var(--border-hairline);
     }
     .media-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
     .media-thumb {
-      max-width: 180px; max-height: 140px; border-radius: 8px; border: 1px solid var(--border-soft);
-      object-fit: cover;
+      max-width: 150px; max-height: 115px; border-radius: 8px;
+      border: 1px solid var(--border-hairline); object-fit: cover; cursor: zoom-in;
+      transition: transform 0.15s ease, border-color 0.15s ease;
     }
+    .media-thumb:hover { transform: scale(1.03); border-color: var(--accent); }
 
-    .reminder-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; margin-top: 6px; }
-    .rem-opt {
-      display: flex; align-items: center; gap: 6px; background: var(--bg-elev);
-      border: 1px solid var(--border-soft); border-radius: 8px; padding: 6px 8px; font-size: 12px; cursor: pointer;
+    /* Reminder Multi-Choice Pills */
+    .rem-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; margin-top: 4px; }
+    .rem-pill {
+      display: flex; align-items: center; gap: 7px; padding: 7px 9px; border-radius: 8px;
+      background: var(--bg-input); border: 1px solid var(--border-hairline);
+      font-size: 12px; font-family: var(--font-mono); color: var(--text-secondary); cursor: pointer;
     }
-    .rem-opt input { width: auto; margin: 0; }
+    .rem-pill:has(input:checked) {
+      border-color: var(--accent); background: var(--bg-card-active); color: var(--accent);
+    }
+    .rem-pill input { width: auto; accent-color: var(--accent); }
 
-    .status-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 16px; }
-    .toast {
-      position: fixed; bottom: 20px; right: 20px; z-index: 60;
-      background: var(--card); border: 1px solid var(--emerald); color: var(--emerald);
-      padding: 10px 16px; border-radius: 10px; font-family: var(--mono); font-size: 12px;
-      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.55); display: none;
-    }
+    /* Control Cards & Manifest */
+    .status-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 16px; margin-bottom: 18px; }
     pre.manifest {
-      background: var(--bg-elev); border: 1px solid var(--border-soft); border-radius: 10px;
-      padding: 12px; font-family: var(--mono); font-size: 11.5px; color: var(--cyan);
-      overflow-x: auto; max-height: 360px;
+      background: var(--bg-input); border: 1px solid var(--border-hairline); border-radius: 10px;
+      padding: 14px; font-family: var(--font-mono); font-size: 11.5px; color: var(--accent-secondary);
+      overflow-x: auto; max-height: 380px;
     }
-    .muted { color: var(--muted); font-size: 12.5px; }
+
+    /* Modals (Command Palette, Edit Event, Lightbox) */
+    .modal-backdrop {
+      position: fixed; inset: 0; z-index: 80;
+      background: rgba(0, 0, 0, 0.72); backdrop-filter: blur(6px);
+      display: none; align-items: flex-start; justify-content: center; padding: 10vh 16px 24px;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal-box {
+      width: 100%; max-width: 560px; background: var(--bg-popover);
+      border: 1px solid var(--border-strong); border-radius: 14px;
+      box-shadow: var(--shadow-float); overflow: hidden;
+    }
+    .cmd-input-wrap {
+      display: flex; align-items: center; gap: 10px; padding: 13px 16px;
+      border-bottom: 1px solid var(--border-hairline);
+    }
+    .cmd-input-wrap input {
+      border: none; background: transparent; padding: 0; font-size: 14px; box-shadow: none;
+    }
+    .cmd-results { max-height: 340px; overflow-y: auto; padding: 8px; }
+    .cmd-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 9px 11px; border-radius: 8px; cursor: pointer; font-size: 13px; color: var(--text-primary);
+    }
+    .cmd-row:hover { background: var(--bg-card-active); color: var(--accent); }
+    .cmd-cat { font-family: var(--font-mono); font-size: 10.5px; color: var(--text-muted); }
+
+    .lightbox-img { max-width: 90vw; max-height: 82vh; border-radius: 12px; border: 1px solid var(--border-strong); }
+
+    .toast {
+      position: fixed; bottom: 20px; right: 20px; z-index: 90;
+      background: var(--bg-popover); border: 1px solid var(--accent); color: var(--accent);
+      padding: 10px 16px; border-radius: 10px; font-family: var(--font-mono); font-size: 12px;
+      box-shadow: var(--shadow-float); display: none;
+    }
+    svg.ic { width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 1.85; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
   </style>
 </head>
 <body>
-  <header class="topbar">
-    <div class="brand">
-      <div class="logo">AIM</div>
-      <div>
-        <div class="brand-title">A.I.M. CALENDAR <span class="badge-live">LIVE EXOCORTEX</span></div>
-        <div class="brand-sub">Standalone Emerald Matrix Dashboard · Ready for aim-connect Plugin Host</div>
-      </div>
-    </div>
-    <div class="telemetry-strip" id="telemetryStrip">
-      <span class="pill emerald">Loading live telemetry...</span>
-    </div>
-  </header>
-
-  <nav class="nav-bar">
-    <div class="tabs">
-      <button class="tab-btn active" data-tab="view-timeline">Timeline &amp; Vaults</button>
-      <button class="tab-btn" data-tab="view-schedule">Schedule &amp; Reminders</button>
-      <button class="tab-btn" data-tab="view-search">Exocortex Search</button>
-      <button class="tab-btn" data-tab="view-control">Control Center &amp; Plugin</button>
-    </div>
-    <button class="icon-btn" id="refreshAllBtn">↻ Refresh Live Data</button>
-  </nav>
-
-  <main>
-    <!-- 1. TIMELINE & VAULTS -->
-    <section id="view-timeline" class="view active">
-      <div class="grid-2">
+  <div class="app-shell">
+    <!-- LEFT SIDEBAR -->
+    <aside class="sidebar" id="sidebar">
+      <div class="brand-row">
+        <div class="brand-icon"><img src="/icon.svg" alt="A.I.M." /></div>
         <div>
-          <div class="card">
-            <h3 class="card-title">Vaults &amp; Clusters <span id="sourceCountBadge"></span></h3>
-            <div class="source-list" id="sourceList"></div>
-          </div>
-          <div class="card">
-            <h3 class="card-title">Month Navigator</h3>
-            <div class="cal-header">
-              <button class="icon-btn" id="prevMonthBtn">&lt;</button>
-              <span id="calMonthLabel">----</span>
-              <button class="icon-btn" id="nextMonthBtn">&gt;</button>
-            </div>
-            <div class="cal-grid" id="calGrid"></div>
-          </div>
-        </div>
-        <div class="card">
-          <div class="toolbar">
-            <div>
-              <h3 class="card-title" style="margin-bottom:4px" id="timelineTitle">Daily Log</h3>
-              <div class="muted" id="timelineSubtitle">Select a date or source vault.</div>
-            </div>
-            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-              <input type="text" id="inlineFilter" placeholder="Filter this day..." style="width:190px" />
-              <div class="chips" id="typeChips">
-                <button class="chip active" data-type="all">All</button>
-                <button class="chip" data-type="call">Calls</button>
-                <button class="chip" data-type="sms">SMS/MMS</button>
-                <button class="chip" data-type="email">Email</button>
-                <button class="chip" data-type="gcal">Calendar</button>
-              </div>
-            </div>
-          </div>
-          <div id="timelineFeed"></div>
+          <div class="brand-name">A.I.M. CALENDAR</div>
+          <div class="brand-ver"><span class="beacon-dot" style="width:6px;height:6px"></span> EXOCORTEX v1.3</div>
         </div>
       </div>
-    </section>
 
-    <!-- 2. LIVE GOOGLE CALENDAR SCHEDULE & REMINDERS -->
-    <section id="view-schedule" class="view">
-      <div class="grid-sched">
-        <div class="card">
-          <h3 class="card-title">Schedule Event / Reminder</h3>
-          <form id="createEventForm">
-            <label for="evAccount">Google Calendar Account</label>
-            <select id="evAccount"></select>
+      <button class="cmd-trigger" id="openCmdBtn">
+        <span class="left">
+          <svg class="ic" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+          Quick jump or search...
+        </span>
+        <span class="kbd">Ctrl K</span>
+      </button>
 
-            <label for="evTitle">Title</label>
-            <input id="evTitle" required placeholder="e.g., Roof Wash — 123 Oak St ($600)" />
-
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
-              <div>
-                <label for="evStart">Start (Local Time)</label>
-                <input id="evStart" type="datetime-local" required />
-              </div>
-              <div>
-                <label for="evDuration">Duration (min)</label>
-                <input id="evDuration" type="number" value="60" min="5" max="1440" />
-              </div>
-            </div>
-
-            <label for="evLocation">Location / Address (optional)</label>
-            <input id="evLocation" placeholder="e.g., 418 Pelican Way #80, Clearwater FL" />
-
-            <label for="evDescription">Notes / Tap-to-Call Phone / Price</label>
-            <textarea id="evDescription" rows="3" placeholder="Customer phone, scope, gate code..."></textarea>
-
-            <label>Alerts &amp; Notices (Multi-Choice)</label>
-            <div class="reminder-grid" id="reminderChoices">
-              <label class="rem-opt"><input type="checkbox" value="5m:popup" /> 5m popup</label>
-              <label class="rem-opt"><input type="checkbox" value="15m:popup" /> 15m popup</label>
-              <label class="rem-opt"><input type="checkbox" value="30m:popup" checked /> 30m popup</label>
-              <label class="rem-opt"><input type="checkbox" value="30m:email" checked /> 30m email</label>
-              <label class="rem-opt"><input type="checkbox" value="2h:popup" /> 2h popup</label>
-              <label class="rem-opt"><input type="checkbox" value="1d:email" /> 1d email</label>
-            </div>
-
-            <div style="margin-top:14px;display:flex;gap:8px">
-              <button type="submit" class="btn-primary">Post Live to Google Calendar</button>
-            </div>
-          </form>
+      <div>
+        <div class="nav-section-label">Workspace</div>
+        <div class="nav-list">
+          <button class="nav-item active" data-view="view-cockpit">
+            <span class="left"><svg class="ic" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg><span>Command Cockpit</span></span>
+          </button>
+          <button class="nav-item" data-view="view-timeline">
+            <span class="left"><svg class="ic" viewBox="0 0 24 24"><path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/></svg><span>Timeline &amp; Vaults</span></span>
+            <span class="nav-badge" id="navNotesBadge">-</span>
+          </button>
+          <button class="nav-item" data-view="view-schedule">
+            <span class="left"><svg class="ic" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg><span>Schedule &amp; Notices</span></span>
+            <span class="nav-badge" id="navGcalBadge">-</span>
+          </button>
+          <button class="nav-item" data-view="view-search">
+            <span class="left"><svg class="ic" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><span>Exocortex Search</span></span>
+          </button>
+          <button class="nav-item" data-view="view-control">
+            <span class="left"><svg class="ic" viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg><span>Control &amp; Plugin</span></span>
+          </button>
         </div>
+      </div>
 
-        <div class="card">
-          <div class="toolbar">
-            <div>
-              <h3 class="card-title" style="margin-bottom:4px">Live Upcoming Schedule</h3>
-              <div class="muted" id="schedSubtitle">Connected via Google Calendar API v3</div>
+      <div style="flex:1;min-height:0;display:flex;flex-direction:column">
+        <div class="nav-section-label">Vaults &amp; Clusters <span id="sidebarVaultCount">0</span></div>
+        <div class="vault-scroll" id="sidebarVaultList"></div>
+      </div>
+
+      <div class="sidebar-footer">
+        <div class="nav-section-label" style="padding-left:2px">aim-connect Theme</div>
+        <div class="theme-grid" id="themeGrid">
+          <button class="theme-btn" data-theme-pick="emerald" title="Emerald Matrix">
+            <span class="swatch" style="background:linear-gradient(135deg,#050505 50%,#00ffa3 50%)"></span>Mint
+          </button>
+          <button class="theme-btn" data-theme-pick="oled" title="OLED Pitch Black">
+            <span class="swatch" style="background:linear-gradient(135deg,#000000 50%,#00b8ff 50%)"></span>OLED
+          </button>
+          <button class="theme-btn" data-theme-pick="light" title="Daylight Pro">
+            <span class="swatch" style="background:linear-gradient(135deg,#f8fafc 50%,#047857 50%)"></span>Light
+          </button>
+          <button class="theme-btn" data-theme-pick="navy" title="Classic A.I.M. Navy">
+            <span class="swatch" style="background:linear-gradient(135deg,#050a14 50%,#ff5722 50%)"></span>Navy
+          </button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- MAIN WORKSPACE -->
+    <div class="main-col">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="btn btn-sm mobile-menu-btn" id="mobileMenuBtn">
+            <svg class="ic" viewBox="0 0 24 24"><line x1="4" x2="20" y1="6" y2="6"/><line x1="4" x2="20" y1="12" y2="12"/><line x1="4" x2="20" y1="18" y2="18"/></svg>
+          </button>
+          <span class="page-title" id="topbarTitle">Command Cockpit</span>
+          <span class="live-beacon"><span class="beacon-dot"></span> LIVE SYNC</span>
+        </div>
+        <div class="topbar-right">
+          <button class="btn" id="refreshBtn" title="Refresh all live telemetry">
+            <svg class="ic" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+            Refresh
+          </button>
+          <button class="btn btn-primary" id="quickScheduleBtn">
+            <svg class="ic" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
+            New Event / Notice
+          </button>
+        </div>
+      </header>
+
+      <div class="content">
+        <!-- 1. COMMAND COCKPIT OVERVIEW -->
+        <section id="view-cockpit" class="view active">
+          <div class="kpi-grid">
+            <div class="ld-mask-glass spotlight kpi-card">
+              <div class="kpi-head">
+                <span class="kpi-label">Work &amp; GCal Events</span>
+                <span class="kpi-icon amber"><svg class="ic" viewBox="0 0 24 24"><path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/></svg></span>
+              </div>
+              <div class="kpi-val" id="kpiGcal">-</div>
+              <div class="kpi-sub" id="kpiGcalSub">Loading calendars...</div>
             </div>
-            <div style="display:flex;gap:8px;align-items:center">
-              <select id="schedDays" style="width:auto">
-                <option value="7">Next 7 days</option>
-                <option value="14" selected>Next 14 days</option>
-                <option value="30">Next 30 days</option>
-                <option value="90">Next 90 days</option>
+
+            <div class="ld-mask-glass spotlight kpi-card">
+              <div class="kpi-head">
+                <span class="kpi-label">Audio Exocortex</span>
+                <span class="kpi-icon"><svg class="ic" viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg></span>
+              </div>
+              <div class="kpi-val" id="kpiAudio">-</div>
+              <div class="kpi-sub" id="kpiAudioSub">Drafted &amp; diarized</div>
+              <div class="progress-track"><div class="progress-fill" id="kpiAudioBar" style="width:0%"></div></div>
+            </div>
+
+            <div class="ld-mask-glass spotlight kpi-card">
+              <div class="kpi-head">
+                <span class="kpi-label">Daily Timeline &amp; Media</span>
+                <span class="kpi-icon cyan"><svg class="ic" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></span>
+              </div>
+              <div class="kpi-val" id="kpiNotes">-</div>
+              <div class="kpi-sub" id="kpiNotesSub">Multimodal notes</div>
+            </div>
+
+            <div class="ld-mask-glass spotlight kpi-card">
+              <div class="kpi-head">
+                <span class="kpi-label">Isolated Vaults &amp; Mail</span>
+                <span class="kpi-icon violet"><svg class="ic" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/></svg></span>
+              </div>
+              <div class="kpi-val" id="kpiVaults">-</div>
+              <div class="kpi-sub" id="kpiVaultsSub">LanceDB + Clusters</div>
+            </div>
+          </div>
+
+          <div class="split-cockpit">
+            <div class="panel">
+              <div class="panel-head">
+                <span class="panel-title">
+                  <svg class="ic" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+                  Upcoming Work Jobs (ops@example.com)
+                </span>
+                <button class="btn btn-sm" onclick="switchView('view-schedule')">Open Full Scheduler →</button>
+              </div>
+              <div id="cockpitScheduleFeed"><div class="muted">Loading live work schedule...</div></div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-head">
+                <span class="panel-title">
+                  <svg class="ic" viewBox="0 0 24 24"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+                  Latest Activity Stream
+                </span>
+                <button class="btn btn-sm" onclick="switchView('view-timeline')">Browse All Days →</button>
+              </div>
+              <div id="cockpitRecentFeed"><div class="muted">Loading latest daily log...</div></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 2. TIMELINE & VAULTS -->
+        <section id="view-timeline" class="view">
+          <div class="split-timeline">
+            <div>
+              <div class="panel">
+                <div class="panel-head" style="margin-bottom:10px">
+                  <span class="panel-title">Month Navigator</span>
+                </div>
+                <div class="cal-nav">
+                  <button class="btn btn-sm" id="prevMonthBtn">&lt;</button>
+                  <span class="cal-month-lbl" id="calMonthLabel">----</span>
+                  <button class="btn btn-sm" id="nextMonthBtn">&gt;</button>
+                </div>
+                <div class="cal-grid" id="calGrid"></div>
+              </div>
+
+              <div class="panel">
+                <div class="panel-head" style="margin-bottom:8px">
+                  <span class="panel-title">Active Vault Info</span>
+                </div>
+                <div id="vaultInfoBox" class="muted">Select a vault in the left sidebar.</div>
+              </div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-head">
+                <div>
+                  <span class="panel-title" id="timelineTitle">Daily Log</span>
+                  <div class="muted" id="timelineSubtitle" style="margin-top:3px">Loading...</div>
+                </div>
+                <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+                  <input id="inlineFilter" placeholder="Filter entries..." style="width:185px" />
+                  <div class="chips" id="typeChips">
+                    <button class="chip active" data-type="all">All</button>
+                    <button class="chip" data-type="call">Calls</button>
+                    <button class="chip" data-type="sms">SMS/MMS</button>
+                    <button class="chip" data-type="email">Email</button>
+                    <button class="chip" data-type="gcal">Calendar</button>
+                  </div>
+                </div>
+              </div>
+              <div id="timelineFeed"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 3. LIVE GOOGLE CALENDAR SCHEDULE & NOTICES -->
+        <section id="view-schedule" class="view">
+          <div class="split-schedule">
+            <div class="ld-mask-glass" style="padding:18px">
+              <div class="panel-head">
+                <span class="panel-title">
+                  <svg class="ic" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
+                  Schedule Event / Reminder
+                </span>
+              </div>
+              <form id="createEventForm">
+                <label class="field-lbl" for="evAccount">Google Calendar Account</label>
+                <select id="evAccount"></select>
+
+                <label class="field-lbl" for="evTitle">Event / Reminder Title</label>
+                <input id="evTitle" required placeholder="e.g., Roof Wash — 123 Oak St ($600)" />
+
+                <div style="display:grid;grid-template-columns:1.3fr 0.7fr;gap:8px">
+                  <div>
+                    <label class="field-lbl" for="evStart">Start (Local Time)</label>
+                    <input id="evStart" type="datetime-local" required />
+                  </div>
+                  <div>
+                    <label class="field-lbl" for="evDuration">Duration (min)</label>
+                    <input id="evDuration" type="number" value="60" min="5" max="1440" />
+                  </div>
+                </div>
+
+                <label class="field-lbl" for="evLocation">Location / Address</label>
+                <input id="evLocation" placeholder="418 Pelican Way #80, Clearwater FL" />
+
+                <label class="field-lbl" for="evDescription">Notes / Tap-to-Call Phone / Price</label>
+                <textarea id="evDescription" rows="3" placeholder="Customer phone, scope, gate code..."></textarea>
+
+                <label class="field-lbl">Alerts &amp; Notices (Multi-Choice)</label>
+                <div class="rem-grid" id="reminderChoices">
+                  <label class="rem-pill"><input type="checkbox" value="5m:popup" /> 5m popup</label>
+                  <label class="rem-pill"><input type="checkbox" value="15m:popup" /> 15m popup</label>
+                  <label class="rem-pill"><input type="checkbox" value="30m:popup" checked /> 30m popup</label>
+                  <label class="rem-pill"><input type="checkbox" value="30m:email" checked /> 30m email</label>
+                  <label class="rem-pill"><input type="checkbox" value="2h:popup" /> 2h popup</label>
+                  <label class="rem-pill"><input type="checkbox" value="1d:email" /> 1d email</label>
+                </div>
+
+                <div style="margin-top:14px">
+                  <button type="submit" class="btn btn-primary" style="width:100%">Post Live to Google Calendar</button>
+                </div>
+              </form>
+            </div>
+
+            <div class="panel">
+              <div class="panel-head">
+                <div>
+                  <span class="panel-title">Live Upcoming Schedule</span>
+                  <div class="muted" id="schedSubtitle" style="margin-top:3px">Google Calendar API v3</div>
+                </div>
+                <div style="display:flex;gap:8px;align-items:center">
+                  <select id="schedDays" style="width:auto">
+                    <option value="7">Next 7 days</option>
+                    <option value="14" selected>Next 14 days</option>
+                    <option value="30">Next 30 days</option>
+                    <option value="90">Next 90 days</option>
+                  </select>
+                  <button class="btn btn-sm" id="reloadSchedBtn">Reload</button>
+                </div>
+              </div>
+              <div id="scheduleFeed"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 4. EXOCORTEX SEARCH -->
+        <section id="view-search" class="view">
+          <div class="ld-mask-glass" style="padding:18px;margin-bottom:16px">
+            <div class="panel-head" style="margin-bottom:10px">
+              <span class="panel-title">
+                <svg class="ic" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+                Multimodal Exocortex Search (LanceDB FTS + Isolated Vaults)
+              </span>
+            </div>
+            <form id="searchForm" style="display:flex;gap:10px;flex-wrap:wrap">
+              <input id="searchInput" placeholder="Search calls, texts, emails, addresses, customer names, prices, jobs..." style="flex:1;min-width:240px" />
+              <select id="searchSource" style="width:260px">
+                <option value="">All Sources (LanceDB + Vaults)</option>
               </select>
-              <button class="icon-btn" id="reloadSchedBtn">↻ Reload</button>
-            </div>
+              <button type="submit" class="btn btn-primary">Search Memory</button>
+            </form>
           </div>
-          <div id="scheduleFeed"></div>
+          <div class="panel">
+            <div class="muted" id="searchMeta" style="margin-bottom:10px">Enter a keyword, address, phone number, or customer name.</div>
+            <div id="searchResults"></div>
+          </div>
+        </section>
+
+        <!-- 5. CONTROL CENTER & PLUGIN -->
+        <section id="view-control" class="view">
+          <div class="status-grid" id="controlCards"></div>
+          <div class="panel">
+            <div class="panel-head">
+              <span class="panel-title">aim-plugin.json (aim-connect Ecosystem Host Contract v1.0)</span>
+              <button class="btn btn-sm" id="copyManifestBtn">Copy JSON</button>
+            </div>
+            <pre class="manifest" id="pluginManifestPre">Loading...</pre>
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <!-- COMMAND PALETTE MODAL (Ctrl+K / Cmd+K) -->
+  <div class="modal-backdrop" id="cmdModal">
+    <div class="modal-box">
+      <div class="cmd-input-wrap">
+        <svg class="ic" style="color:var(--accent)" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+        <input id="cmdInput" placeholder="Jump to view, switch theme (emerald/oled/light/navy), switch vault, or search..." autocomplete="off" />
+        <span class="kbd">ESC</span>
+      </div>
+      <div class="cmd-results" id="cmdResults"></div>
+    </div>
+  </div>
+
+  <!-- EDIT EVENT MODAL -->
+  <div class="modal-backdrop" id="editModal">
+    <div class="modal-box" style="padding:18px">
+      <div class="panel-head">
+        <span class="panel-title">Edit / Reschedule Live Event</span>
+        <button class="btn btn-sm" onclick="closeModal('editModal')">Close</button>
+      </div>
+      <form id="editEventForm">
+        <input type="hidden" id="editEvId" />
+        <label class="field-lbl" for="editTitle">Title</label>
+        <input id="editTitle" required />
+        <label class="field-lbl" for="editLocation">Location</label>
+        <input id="editLocation" />
+        <label class="field-lbl" for="editDesc">Description / Notes</label>
+        <textarea id="editDesc" rows="3"></textarea>
+        <label class="field-lbl" for="editReminders">Reminders (e.g., 30m:popup,30m:email,5m:popup or default)</label>
+        <input id="editReminders" placeholder="30m:popup,30m:email,5m:popup" />
+        <div style="margin-top:14px;display:flex;gap:8px;justify-content:flex-end">
+          <button type="button" class="btn" onclick="closeModal('editModal')">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save Changes</button>
         </div>
-      </div>
-    </section>
+      </form>
+    </div>
+  </div>
 
-    <!-- 3. EXOCORTEX SEARCH -->
-    <section id="view-search" class="view">
-      <div class="card">
-        <h3 class="card-title">Multimodal Exocortex Search (LanceDB FTS + Vaults)</h3>
-        <form id="searchForm" style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px">
-          <input id="searchInput" placeholder="Search calls, texts, emails, addresses, customer names, jobs..." style="flex:1;min-width:240px" />
-          <select id="searchSource" style="width:240px">
-            <option value="">All Sources (LanceDB + Vaults)</option>
-          </select>
-          <button type="submit" class="btn-primary">Search</button>
-        </form>
-        <div class="muted" id="searchMeta" style="margin-bottom:10px"></div>
-        <div id="searchResults"></div>
-      </div>
-    </section>
-
-    <!-- 4. CONTROL CENTER & PLUGIN MANIFEST -->
-    <section id="view-control" class="view">
-      <div class="status-grid" id="controlCards"></div>
-      <div class="card" style="margin-top:16px">
-        <h3 class="card-title">aim-plugin.json (aim-connect Ecosystem Host Contract v1.0)</h3>
-        <pre class="manifest" id="pluginManifestPre">Loading...</pre>
-      </div>
-    </section>
-  </main>
+  <!-- MEDIA LIGHTBOX -->
+  <div class="modal-backdrop" id="lightboxModal" style="align-items:center" onclick="closeModal('lightboxModal')">
+    <img id="lightboxImg" class="lightbox-img" src="" alt="Preview" />
+  </div>
 
   <div class="toast" id="toast"></div>
 
   <script>
-    const state = {
-      sources: [],
-      activeSource: "primary",
-      activeDate: null,
-      activeMonth: null,
-      activeType: "all",
-      entries: [],
-      gcalAccounts: [],
-      selectedAccount: null,
+    // Official aim-connect deterministic palette (agentColors.js DNA)
+    const VAULT_PALETTE = [
+      '#00ffa3', '#00b8ff', '#a78bfa', '#fbbf24', '#22c55e',
+      '#f97316', '#06b6d4', '#ec4899', '#84cc16', '#3b82f6'
+    ];
+    const THEME_META = { emerald: '#050505', oled: '#000000', light: '#f8fafc', navy: '#050a14' };
+    const VIEW_TITLES = {
+      'view-cockpit': 'Command Cockpit',
+      'view-timeline': 'Timeline & Vaults',
+      'view-schedule': 'Schedule & Notices',
+      'view-search': 'Exocortex Search',
+      'view-control': 'Control Center & Plugin',
     };
 
-    function showToast(msg, isErr = false) {
-      const el = document.getElementById("toast");
-      el.textContent = msg;
-      el.style.borderColor = isErr ? "var(--rose)" : "var(--emerald)";
-      el.style.color = isErr ? "var(--rose)" : "var(--emerald)";
-      el.style.display = "block";
-      clearTimeout(el._timer);
-      el._timer = setTimeout(() => { el.style.display = "none"; }, 3600);
+    const state = {
+      sources: [],
+      activeSource: 'primary',
+      activeDate: null,
+      activeMonth: null,
+      activeType: 'all',
+      entries: [],
+      gcalAccounts: [],
+      liveEvents: [],
+      pluginJson: '',
+    };
+
+    function hashColor(key) {
+      let h = 3724;
+      for (let i = 0; i < key.length; i++) h = ((h * 33) + key.charCodeAt(i)) >>> 0;
+      return VAULT_PALETTE[h % VAULT_PALETTE.length];
     }
 
     function esc(s) {
-      return String(s || "").replace(/[&<>"']/g, m => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[m]));
+      return String(s || '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+    }
+
+    function showToast(msg, isErr = false) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.style.borderColor = isErr ? 'var(--accent-rose)' : 'var(--accent)';
+      el.style.color = isErr ? 'var(--accent-rose)' : 'var(--accent)';
+      el.style.display = 'block';
+      clearTimeout(el._t);
+      el._t = setTimeout(() => { el.style.display = 'none'; }, 3600);
     }
 
     async function api(path, opts = {}) {
@@ -414,340 +995,521 @@
       return data;
     }
 
-    // Tabs
-    document.querySelectorAll(".tab-btn").forEach(btn => {
-      btn.addEventListener("click", () => {
-        document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
-        document.querySelectorAll(".view").forEach(v => v.classList.remove("active"));
-        btn.classList.add("active");
-        document.getElementById(btn.dataset.tab).classList.add("active");
-        if (btn.dataset.tab === "view-schedule" && state.gcalAccounts.length) loadSchedule();
+    // 4-Theme Switcher (synced with aim-connect's `aim-ui-theme` localStorage key)
+    function applyTheme(theme) {
+      const valid = THEME_META[theme] ? theme : 'emerald';
+      document.documentElement.setAttribute('data-theme', valid);
+      document.getElementById('meta-theme-color').setAttribute('content', THEME_META[valid]);
+      try { localStorage.setItem('aim-ui-theme', valid); } catch {}
+      document.querySelectorAll('.theme-btn').forEach(b => b.classList.toggle('active', b.dataset.themePick === valid));
+    }
+    applyTheme((() => { try { return localStorage.getItem('aim-ui-theme') || 'emerald'; } catch { return 'emerald'; } })());
+    document.querySelectorAll('.theme-btn').forEach(b => b.addEventListener('click', () => applyTheme(b.dataset.themePick)));
+
+    // Spotlight hover tracking
+    document.addEventListener('mousemove', (e) => {
+      document.querySelectorAll('.spotlight').forEach(card => {
+        const r = card.getBoundingClientRect();
+        card.style.setProperty('--mx', `${e.clientX - r.left}px`);
+        card.style.setProperty('--my', `${e.clientY - r.top}px`);
       });
     });
 
-    async function loadOverviewAndControl() {
-      const [ov, plugin] = await Promise.all([api("/api/overview"), api("/api/plugin")]);
+    // View Switching
+    window.switchView = (viewId) => {
+      document.querySelectorAll('.nav-item[data-view]').forEach(b => b.classList.toggle('active', b.dataset.view === viewId));
+      document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === viewId));
+      document.getElementById('topbarTitle').textContent = VIEW_TITLES[viewId] || 'A.I.M. Calendar';
+      document.getElementById('sidebar').classList.remove('open');
+      if (viewId === 'view-schedule' && state.gcalAccounts.length) loadSchedule();
+    };
+    document.querySelectorAll('.nav-item[data-view]').forEach(b => b.addEventListener('click', () => switchView(b.dataset.view)));
+    document.getElementById('mobileMenuBtn').addEventListener('click', () => document.getElementById('sidebar').classList.toggle('open'));
+    document.getElementById('quickScheduleBtn').addEventListener('click', () => {
+      switchView('view-schedule');
+      document.getElementById('evTitle').focus();
+    });
+
+    window.closeModal = (id) => document.getElementById(id).classList.remove('open');
+    window.openLightbox = (url) => {
+      document.getElementById('lightboxImg').src = url;
+      document.getElementById('lightboxModal').classList.add('open');
+    };
+
+    // Overview & Control
+    async function loadOverview() {
+      const [ov, plugin] = await Promise.all([api('/api/overview'), api('/api/plugin')]);
       const c = ov.counts || {};
-      document.getElementById("telemetryStrip").innerHTML = `
-        <span class="pill emerald">Notes: ${c.daily_notes || 0}</span>
-        <span class="pill cyan">Audio: ${c.draft_transcripts || 0}/${c.talker_audio || 0} drafted · ${c.diarized_transcripts || 0} diarized</span>
-        <span class="pill violet">GCal: ${c.gcal_active_events || 0} events (${c.gcal_calendars || 0} cals)</span>
-        <span class="pill">Vaults: ${c.sources_total || 0}</span>
-      `;
+      const drafts = c.draft_transcripts || 0;
+      const totalAud = Math.max(1, c.talker_audio || 1);
+      const pct = Math.min(100, Math.round((drafts / totalAud) * 100));
+
+      document.getElementById('kpiGcal').textContent = (c.gcal_active_events || 0).toLocaleString();
+      document.getElementById('kpiGcalSub').textContent = `${c.gcal_calendars || 0} synced Google Calendars`;
+      document.getElementById('kpiAudio').textContent = `${pct}%`;
+      document.getElementById('kpiAudioSub').textContent = `${drafts.toLocaleString()}/${(c.talker_audio || 0).toLocaleString()} drafted · ${(c.diarized_transcripts || 0).toLocaleString()} diarized`;
+      document.getElementById('kpiAudioBar').style.width = `${pct}%`;
+      document.getElementById('kpiNotes').textContent = (c.daily_notes || 0).toLocaleString();
+      document.getElementById('kpiNotesSub').textContent = `${(c.media_files || 0).toLocaleString()} MMS/email attachments`;
+      document.getElementById('kpiVaults').textContent = `${c.sources_total || 0}`;
+      document.getElementById('kpiVaultsSub').textContent = `${c.mailboxes || 0} mailboxes · ${c.clusters || 0} cluster · LanceDB ${c.lancedb_ready ? 'ON' : 'OFF'}`;
+
+      document.getElementById('navNotesBadge').textContent = c.daily_notes || 0;
+      document.getElementById('navGcalBadge').textContent = c.gcal_active_events || 0;
 
       const mods = (ov.onboarding && ov.onboarding.modules) || {};
       const avenues = (ov.onboarding && ov.onboarding.avenues) || {};
       const cards = [];
       for (const [id, m] of Object.entries(mods)) {
         cards.push(`
-          <div class="card">
-            <h3 class="card-title">${esc(id)} module <span class="pill ${m.state === 'ready' ? 'emerald' : ''}">${esc(m.state)}</span></h3>
+          <div class="ld-mask-glass spotlight" style="padding:16px">
+            <div class="panel-head" style="margin-bottom:8px">
+              <span class="panel-title">${esc(id)} wizard</span>
+              <span class="tag ${m.state === 'ready' ? 'tag-call' : 'tag-gcal'}">${esc(m.state)}</span>
+            </div>
             <div style="font-size:13.5px;margin-bottom:8px">${esc(m.summary)}</div>
-            <div class="muted">Run <code>python3 core/onboard.py ${esc(id)}</code> in terminal to manage accounts.</div>
+            <div class="muted" style="font-family:var(--font-mono);font-size:11px">CLI: python3 core/onboard.py ${esc(id)}</div>
           </div>
         `);
       }
       for (const [id, a] of Object.entries(avenues)) {
         cards.push(`
-          <div class="card">
-            <h3 class="card-title">${esc(id.replace(/_/g, ' '))} <span class="pill ${a.state === 'ready' ? 'cyan' : ''}">${esc(a.state)}</span></h3>
+          <div class="panel spotlight">
+            <div class="panel-head" style="margin-bottom:8px">
+              <span class="panel-title">${esc(id.replace(/_/g, ' '))}</span>
+              <span class="tag ${a.state === 'ready' ? 'tag-sms' : 'tag-note'}">${esc(a.state)}</span>
+            </div>
             <div style="font-size:13.5px">${esc(a.summary)}</div>
           </div>
         `);
       }
-      document.getElementById("controlCards").innerHTML = cards.join("");
-      document.getElementById("pluginManifestPre").textContent = JSON.stringify(plugin, null, 2);
+      document.getElementById('controlCards').innerHTML = cards.join('');
+      state.pluginJson = JSON.stringify(plugin, null, 2);
+      document.getElementById('pluginManifestPre').textContent = state.pluginJson;
     }
 
+    document.getElementById('copyManifestBtn').addEventListener('click', () => {
+      navigator.clipboard.writeText(state.pluginJson).then(() => showToast('Copied aim-plugin.json to clipboard'));
+    });
+
+    // Vaults / Sources
     async function loadSources() {
-      const data = await api("/api/sources");
+      const data = await api('/api/sources');
       state.sources = data.sources || [];
-      document.getElementById("sourceCountBadge").textContent = `${state.sources.length}`;
+      document.getElementById('sidebarVaultCount').textContent = state.sources.length;
 
-      const listEl = document.getElementById("sourceList");
-      listEl.innerHTML = state.sources.map(s => `
-        <button class="source-item ${s.id === state.activeSource ? 'active' : ''}" data-source="${esc(s.id)}">
-          <span>${esc(s.label)}</span>
-          <span class="source-count">${s.note_count}d</span>
-        </button>
-      `).join("");
+      const listEl = document.getElementById('sidebarVaultList');
+      listEl.innerHTML = state.sources.map(s => {
+        const dotColor = hashColor(s.id);
+        return `
+          <button class="nav-item ${s.id === state.activeSource ? 'active' : ''}" data-source="${esc(s.id)}" title="${esc(s.label)}">
+            <span class="left">
+              <span class="vault-dot" style="background:${dotColor}"></span>
+              <span>${esc(s.label.replace(/^Primary Business Exocortex.*/, 'Primary Exocortex'))}</span>
+            </span>
+            <span class="nav-badge">${s.note_count}d</span>
+          </button>
+        `;
+      }).join('');
 
-      listEl.querySelectorAll(".source-item").forEach(btn => {
-        btn.addEventListener("click", () => {
+      listEl.querySelectorAll('[data-source]').forEach(btn => {
+        btn.addEventListener('click', () => {
           state.activeSource = btn.dataset.source;
           state.activeDate = null;
           state.activeMonth = null;
-          listEl.querySelectorAll(".source-item").forEach(b => b.classList.toggle("active", b === btn));
+          listEl.querySelectorAll('[data-source]').forEach(b => b.classList.toggle('active', b === btn));
+          switchView('view-timeline');
           loadTimeline();
         });
       });
 
-      const sel = document.getElementById("searchSource");
-      const currentVal = sel.value;
+      const sel = document.getElementById('searchSource');
+      const cur = sel.value;
       sel.innerHTML = `<option value="">All Sources (LanceDB + Vaults)</option>` +
-        state.sources.map(s => `<option value="${esc(s.id)}">${esc(s.label)}</option>`).join("");
-      sel.value = currentVal;
+        state.sources.map(s => `<option value="${esc(s.id)}">${esc(s.label)}</option>`).join('');
+      sel.value = cur;
     }
 
+    // Timeline
     async function loadTimeline() {
       const qs = new URLSearchParams({ source: state.activeSource });
-      if (state.activeDate) qs.set("date", state.activeDate);
-      if (state.activeMonth) qs.set("month", state.activeMonth);
+      if (state.activeDate) qs.set('date', state.activeDate);
+      if (state.activeMonth) qs.set('month', state.activeMonth);
       const data = await api(`/api/timeline?${qs.toString()}`);
       state.activeDate = data.date;
       state.activeMonth = data.month;
       state.entries = data.entries || [];
 
-      document.getElementById("timelineTitle").textContent = `${(data.source && data.source.label) || state.activeSource} — ${data.date}`;
-      document.getElementById("timelineSubtitle").textContent = `${state.entries.length} entries on ${data.date} · ${data.total_dates || 0} total days in vault`;
+      const s = data.source || {};
+      document.getElementById('timelineTitle').textContent = `${s.label || state.activeSource} — ${data.date}`;
+      document.getElementById('timelineSubtitle').textContent = `${state.entries.length} entries on ${data.date} · ${data.total_dates || 0} days indexed`;
+      document.getElementById('vaultInfoBox').innerHTML = `
+        <div style="font-family:var(--font-mono);font-size:11.5px;display:flex;flex-direction:column;gap:5px">
+          <div><span class="muted">ID:</span> ${esc(s.id)}</div>
+          <div><span class="muted">Kind:</span> ${esc(s.kind)}</div>
+          <div><span class="muted">Horizon:</span> ${esc(s.earliest_date || '-')} → ${esc(s.latest_date || '-')}</div>
+          <div><span class="muted">Total Days:</span> ${s.note_count || 0}</div>
+        </div>
+      `;
 
       renderMonthGrid(data.month, data.month_days || {}, data.date);
       renderTimelineFeed();
+      renderCockpitRecent();
+    }
+
+    function renderCockpitRecent() {
+      const el = document.getElementById('cockpitRecentFeed');
+      const slice = state.entries.slice(-6).reverse();
+      if (!slice.length) {
+        el.innerHTML = `<div class="muted">No entries on ${esc(state.activeDate || 'latest day')}.</div>`;
+        return;
+      }
+      el.innerHTML = slice.map(e => `
+        <div class="entry-card type-${esc(e.type)}" style="cursor:pointer" onclick="switchView('view-timeline')">
+          <div class="entry-top">
+            <div class="entry-meta">
+              <span class="tag tag-${esc(e.type)}">${esc(e.kind)}</span>
+              ${e.time ? `<span class="entry-time">${esc(e.time)}</span>` : ''}
+              ${e.actor ? `<span class="entry-actor">${esc(e.actor)}</span>` : ''}
+            </div>
+          </div>
+          <div class="entry-summary">${esc(e.summary.slice(0, 180))}</div>
+        </div>
+      `).join('');
     }
 
     function renderMonthGrid(monthStr, monthDays, selectedDate) {
-      document.getElementById("calMonthLabel").textContent = monthStr;
-      const [y, m] = monthStr.split("-").map(Number);
+      document.getElementById('calMonthLabel').textContent = monthStr;
+      const [y, m] = monthStr.split('-').map(Number);
       const firstDow = new Date(y, m - 1, 1).getDay();
       const daysInMonth = new Date(y, m, 0).getDate();
-      const dows = ["Su","Mo","Tu","We","Th","Fr","Sa"];
-      let html = dows.map(d => `<div class="cal-dow">${d}</div>`).join("");
+      const dows = ['Su','Mo','Tu','We','Th','Fr','Sa'];
+      let html = dows.map(d => `<div class="cal-dow">${d}</div>`).join('');
       for (let i = 0; i < firstDow; i++) html += `<div class="cal-cell empty"></div>`;
       for (let d = 1; d <= daysInMonth; d++) {
-        const ds = `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+        const ds = `${y}-${String(m).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
         const cnt = monthDays[ds] || 0;
-        const cls = ["cal-cell", cnt ? "has-data" : "", ds === selectedDate ? "selected" : ""].join(" ");
+        const cls = ['cal-cell', cnt ? 'has-data' : '', ds === selectedDate ? 'selected' : ''].join(' ');
         html += `<button class="${cls}" data-date="${ds}" title="${cnt ? cnt + ' entries' : 'No entries'}">${d}</button>`;
       }
-      const grid = document.getElementById("calGrid");
+      const grid = document.getElementById('calGrid');
       grid.innerHTML = html;
-      grid.querySelectorAll(".cal-cell[data-date]").forEach(btn => {
-        btn.addEventListener("click", () => {
-          state.activeDate = btn.dataset.date;
-          loadTimeline();
-        });
+      grid.querySelectorAll('.cal-cell[data-date]').forEach(btn => {
+        btn.addEventListener('click', () => { state.activeDate = btn.dataset.date; loadTimeline(); });
       });
     }
 
     function shiftMonth(delta) {
       if (!state.activeMonth) return;
-      const [y, m] = state.activeMonth.split("-").map(Number);
+      const [y, m] = state.activeMonth.split('-').map(Number);
       const dt = new Date(y, m - 1 + delta, 1);
-      state.activeMonth = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}`;
+      state.activeMonth = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}`;
       loadTimeline();
     }
-    document.getElementById("prevMonthBtn").addEventListener("click", () => shiftMonth(-1));
-    document.getElementById("nextMonthBtn").addEventListener("click", () => shiftMonth(1));
+    document.getElementById('prevMonthBtn').addEventListener('click', () => shiftMonth(-1));
+    document.getElementById('nextMonthBtn').addEventListener('click', () => shiftMonth(1));
 
     function renderTimelineFeed() {
-      const q = (document.getElementById("inlineFilter").value || "").trim().toLowerCase();
+      const q = (document.getElementById('inlineFilter').value || '').trim().toLowerCase();
       const filtered = state.entries.filter(e => {
-        if (state.activeType !== "all") {
-          if (state.activeType === "sms" && !["sms", "mms"].includes(e.type)) return false;
-          if (state.activeType !== "sms" && e.type !== state.activeType) return false;
+        if (state.activeType !== 'all') {
+          if (state.activeType === 'sms' && !['sms','mms'].includes(e.type)) return false;
+          if (state.activeType !== 'sms' && e.type !== state.activeType) return false;
         }
         if (q && !`${e.actor} ${e.summary} ${e.details}`.toLowerCase().includes(q)) return false;
         return true;
       });
-      const el = document.getElementById("timelineFeed");
+      const el = document.getElementById('timelineFeed');
       if (!filtered.length) {
-        el.innerHTML = `<div class="muted" style="padding:16px 0">No matching entries on ${esc(state.activeDate)}.</div>`;
+        el.innerHTML = `<div class="muted" style="padding:18px 0">No matching entries on ${esc(state.activeDate)}.</div>`;
         return;
       }
       el.innerHTML = filtered.map(e => `
-        <div class="entry type-${esc(e.type)}">
-          <div class="entry-head">
-            <span class="tag tag-${esc(e.type)}">${esc(e.kind)}</span>
-            ${e.time ? `<span class="entry-time">${esc(e.time)}</span>` : ""}
-            ${e.actor ? `<span class="entry-actor">${esc(e.actor)}</span>` : ""}
+        <div class="entry-card type-${esc(e.type)}">
+          <div class="entry-top">
+            <div class="entry-meta">
+              <span class="tag tag-${esc(e.type)}">${esc(e.kind)}</span>
+              ${e.time ? `<span class="entry-time">${esc(e.time)}</span>` : ''}
+              ${e.actor ? `<span class="entry-actor">${esc(e.actor)}</span>` : ''}
+            </div>
           </div>
           <div class="entry-summary">${esc(e.summary)}</div>
-          ${e.details ? `<div class="entry-details">${esc(e.details)}</div>` : ""}
-          ${(e.media && e.media.length) ? `<div class="media-row">${e.media.map(u => `<a href="${esc(u)}" target="_blank"><img class="media-thumb" src="${esc(u)}" loading="lazy" alt="attachment"/></a>`).join("")}</div>` : ""}
+          ${e.details ? `<div class="entry-details">${esc(e.details)}</div>` : ''}
+          ${(e.media && e.media.length) ? `<div class="media-row">${e.media.map(u => `<img class="media-thumb" src="${esc(u)}" loading="lazy" onclick="openLightbox('${esc(u)}')" alt="attachment"/>`).join('')}</div>` : ''}
         </div>
-      `).join("");
+      `).join('');
     }
-
-    document.getElementById("inlineFilter").addEventListener("input", renderTimelineFeed);
-    document.querySelectorAll("#typeChips .chip").forEach(ch => {
-      ch.addEventListener("click", () => {
-        document.querySelectorAll("#typeChips .chip").forEach(c => c.classList.remove("active"));
-        ch.classList.add("active");
+    document.getElementById('inlineFilter').addEventListener('input', renderTimelineFeed);
+    document.querySelectorAll('#typeChips .chip').forEach(ch => {
+      ch.addEventListener('click', () => {
+        document.querySelectorAll('#typeChips .chip').forEach(c => c.classList.remove('active'));
+        ch.classList.add('active');
         state.activeType = ch.dataset.type;
         renderTimelineFeed();
       });
     });
 
-    // Google Calendar Schedule & Reminders
+    // Live Google Calendar Schedule & Reminders
     async function loadGCalAccounts() {
-      const data = await api("/api/gcal/accounts");
+      const data = await api('/api/gcal/accounts');
       state.gcalAccounts = data.accounts || [];
-      const sel = document.getElementById("evAccount");
+      const sel = document.getElementById('evAccount');
       if (!state.gcalAccounts.length) {
         sel.innerHTML = `<option value="">No Google Calendar connected</option>`;
         return;
       }
-      sel.innerHTML = state.gcalAccounts.map(a =>
-        `<option value="${esc(a.user)}">${esc(a.user)} (Slot ${a.slot})</option>`
-      ).join("");
-      // Default to ops_work if present
-      const preferred = state.gcalAccounts.find(a => a.user.toLowerCase().includes("ops_work@gmail")) || state.gcalAccounts[0];
+      sel.innerHTML = state.gcalAccounts.map(a => `<option value="${esc(a.user)}">${esc(a.user)} (Slot ${a.slot})</option>`).join('');
+      const preferred = state.gcalAccounts.find(a => a.user.toLowerCase().includes('ops_work@gmail')) || state.gcalAccounts[0];
       sel.value = preferred.user;
-      state.selectedAccount = preferred.user;
-
-      // Default start input to next morning 9:00 AM
       const now = new Date();
-      const pad = n => String(n).padStart(2, "0");
-      document.getElementById("evStart").value = `${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())}T09:00`;
+      const pad = n => String(n).padStart(2, '0');
+      document.getElementById('evStart').value = `${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())}T09:00`;
+    }
+
+    function renderEventCards(evs, targetId, maxCount = 50) {
+      const feed = document.getElementById(targetId);
+      const list = evs.slice(0, maxCount);
+      if (!list.length) {
+        feed.innerHTML = `<div class="muted">No upcoming events in this window.</div>`;
+        return;
+      }
+      feed.innerHTML = list.map(ev => {
+        const start = (ev.start && (ev.start.dateTime || ev.start.date)) || '';
+        const rems = (ev.reminders && ev.reminders.overrides)
+          ? ev.reminders.overrides.map(r => `${r.minutes}m ${r.method}`).join(', ')
+          : (ev.reminders && ev.reminders.useDefault ? 'default' : 'none');
+        return `
+          <div class="entry-card type-gcal">
+            <div class="entry-top">
+              <div class="entry-meta">
+                <span class="tag tag-gcal">${esc(start.slice(0, 16).replace('T', ' '))}</span>
+                <span class="entry-actor">${esc(ev.summary || '(No Title)')}</span>
+              </div>
+              <div style="display:flex;gap:5px">
+                <button class="btn btn-sm btn-ghost-cyan" onclick="openEditEvent('${esc(ev.id)}')">Edit</button>
+                <button class="btn btn-sm" onclick="addEmailNotice('${esc(ev.id)}')">+Email</button>
+                <button class="btn btn-sm btn-danger" onclick="removeEvent('${esc(ev.id)}', '${esc(ev.summary || '')}')">Del</button>
+              </div>
+            </div>
+            ${ev.location ? `<div class="muted" style="margin-top:2px">Location: ${esc(ev.location)}</div>` : ''}
+            <div class="muted" style="font-family:var(--font-mono);font-size:11px;margin-top:2px">Alerts: ${esc(rems)}</div>
+            ${ev.description ? `<div class="entry-details">${esc(ev.description)}</div>` : ''}
+          </div>
+        `;
+      }).join('');
     }
 
     async function loadSchedule() {
-      const acct = document.getElementById("evAccount").value;
-      const days = document.getElementById("schedDays").value || "14";
-      const feed = document.getElementById("scheduleFeed");
-      if (!acct) {
-        feed.innerHTML = `<div class="muted">Run <code>python3 core/onboard.py gcal</code> to connect Google Calendar.</div>`;
-        return;
-      }
-      feed.innerHTML = `<div class="muted">Loading live events from ${esc(acct)}...</div>`;
+      const acct = document.getElementById('evAccount').value;
+      const days = document.getElementById('schedDays').value || '14';
+      if (!acct) return;
       try {
         const data = await api(`/api/gcal/events?account=${encodeURIComponent(acct)}&days=${encodeURIComponent(days)}`);
-        document.getElementById("schedSubtitle").textContent = `${data.account} · ${data.calendar_id} (${data.timezone})`;
-        const evs = data.events || [];
-        if (!evs.length) {
-          feed.innerHTML = `<div class="muted">No upcoming events in the next ${days} days.</div>`;
-          return;
-        }
-        feed.innerHTML = evs.map(ev => {
-          const start = (ev.start && (ev.start.dateTime || ev.start.date)) || "";
-          const rems = (ev.reminders && ev.reminders.overrides)
-            ? ev.reminders.overrides.map(r => `${r.minutes}m ${r.method}`).join(", ")
-            : (ev.reminders && ev.reminders.useDefault ? "default" : "none");
-          return `
-            <div class="entry type-gcal">
-              <div class="entry-head" style="justify-content:space-between">
-                <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-                  <span class="tag tag-gcal">${esc(start.slice(0, 16).replace("T", " "))}</span>
-                  <span class="entry-actor">${esc(ev.summary || "(No Title)")}</span>
-                </div>
-                <div style="display:flex;gap:6px">
-                  <button class="btn-ghost" onclick="addEmailNotice('${esc(ev.id)}')">+30m Email</button>
-                  <button class="btn-danger" onclick="removeEvent('${esc(ev.id)}', '${esc(ev.summary || '')}')">Delete</button>
-                </div>
-              </div>
-              ${ev.location ? `<div class="muted">📍 ${esc(ev.location)}</div>` : ""}
-              <div class="muted" style="font-family:var(--mono);font-size:11px">🔔 Alerts: ${esc(rems)}</div>
-              ${ev.description ? `<div class="entry-details">${esc(ev.description)}</div>` : ""}
-            </div>
-          `;
-        }).join("");
+        state.liveEvents = data.events || [];
+        document.getElementById('schedSubtitle').textContent = `${data.account} · ${data.calendar_id} (${data.timezone})`;
+        renderEventCards(state.liveEvents, 'scheduleFeed', 50);
+        renderEventCards(state.liveEvents, 'cockpitScheduleFeed', 6);
       } catch (err) {
-        feed.innerHTML = `<div class="muted" style="color:var(--rose)">Error: ${esc(err.message)}</div>`;
+        document.getElementById('scheduleFeed').innerHTML = `<div class="muted" style="color:var(--accent-rose)">${esc(err.message)}</div>`;
       }
     }
 
-    window.addEmailNotice = async (evId) => {
-      const acct = document.getElementById("evAccount").value;
+    window.openEditEvent = (evId) => {
+      const ev = state.liveEvents.find(x => x.id === evId);
+      if (!ev) return;
+      document.getElementById('editEvId').value = ev.id;
+      document.getElementById('editTitle').value = ev.summary || '';
+      document.getElementById('editLocation').value = ev.location || '';
+      document.getElementById('editDesc').value = ev.description || '';
+      const rems = (ev.reminders && ev.reminders.overrides)
+        ? ev.reminders.overrides.map(r => `${r.minutes}m:${r.method}`).join(',')
+        : '30m:popup,30m:email';
+      document.getElementById('editReminders').value = rems;
+      document.getElementById('editModal').classList.add('open');
+    };
+
+    document.getElementById('editEventForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const evId = document.getElementById('editEvId').value;
+      const acct = document.getElementById('evAccount').value;
       try {
         await api(`/api/gcal/events/${encodeURIComponent(evId)}`, {
-          method: "PATCH",
-          headers: {"Content-Type": "application/json"},
-          body: JSON.stringify({ account: acct, reminders: "30m:popup,30m:email,5m:popup" }),
+          method: 'PATCH',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({
+            account: acct,
+            title: document.getElementById('editTitle').value.trim(),
+            location: document.getElementById('editLocation').value.trim(),
+            description: document.getElementById('editDesc').value.trim(),
+            reminders: document.getElementById('editReminders').value.trim() || undefined,
+          }),
         });
-        showToast("Updated alerts (30m popup + 30m email + 5m popup)");
+        closeModal('editModal');
+        showToast('Updated event live on Google Calendar!');
+        loadSchedule();
+      } catch (err) { showToast(err.message, true); }
+    });
+
+    window.addEmailNotice = async (evId) => {
+      const acct = document.getElementById('evAccount').value;
+      try {
+        await api(`/api/gcal/events/${encodeURIComponent(evId)}`, {
+          method: 'PATCH',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({ account: acct, reminders: '30m:popup,30m:email,5m:popup' }),
+        });
+        showToast('Alerts updated (30m popup + 30m email + 5m popup)');
         loadSchedule();
       } catch (err) { showToast(err.message, true); }
     };
 
     window.removeEvent = async (evId, title) => {
       if (!confirm(`Delete "${title || evId}" from Google Calendar?`)) return;
-      const acct = document.getElementById("evAccount").value;
+      const acct = document.getElementById('evAccount').value;
       try {
-        await api(`/api/gcal/events/${encodeURIComponent(evId)}?account=${encodeURIComponent(acct)}`, { method: "DELETE" });
-        showToast("Event deleted from Google Calendar.");
+        await api(`/api/gcal/events/${encodeURIComponent(evId)}?account=${encodeURIComponent(acct)}`, { method: 'DELETE' });
+        showToast('Deleted event from Google Calendar');
         loadSchedule();
       } catch (err) { showToast(err.message, true); }
     };
 
-    document.getElementById("evAccount").addEventListener("change", loadSchedule);
-    document.getElementById("schedDays").addEventListener("change", loadSchedule);
-    document.getElementById("reloadSchedBtn").addEventListener("click", loadSchedule);
+    document.getElementById('evAccount').addEventListener('change', loadSchedule);
+    document.getElementById('schedDays').addEventListener('change', loadSchedule);
+    document.getElementById('reloadSchedBtn').addEventListener('click', loadSchedule);
 
-    document.getElementById("createEventForm").addEventListener("submit", async (e) => {
+    document.getElementById('createEventForm').addEventListener('submit', async (e) => {
       e.preventDefault();
-      const rems = Array.from(document.querySelectorAll("#reminderChoices input:checked")).map(i => i.value);
+      const rems = Array.from(document.querySelectorAll('#reminderChoices input:checked')).map(i => i.value);
       const payload = {
-        account: document.getElementById("evAccount").value,
-        title: document.getElementById("evTitle").value.trim(),
-        start: document.getElementById("evStart").value,
-        duration_minutes: Number(document.getElementById("evDuration").value || 60),
-        location: document.getElementById("evLocation").value.trim(),
-        description: document.getElementById("evDescription").value.trim(),
-        reminders: rems.length ? rems.join(",") : "default",
+        account: document.getElementById('evAccount').value,
+        title: document.getElementById('evTitle').value.trim(),
+        start: document.getElementById('evStart').value,
+        duration_minutes: Number(document.getElementById('evDuration').value || 60),
+        location: document.getElementById('evLocation').value.trim(),
+        description: document.getElementById('evDescription').value.trim(),
+        reminders: rems.length ? rems.join(',') : 'default',
       };
       try {
-        await api("/api/gcal/events", {
-          method: "POST",
-          headers: {"Content-Type": "application/json"},
+        await api('/api/gcal/events', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
           body: JSON.stringify(payload),
         });
-        showToast(`Scheduled "${payload.title}" live on Google Calendar!`);
-        document.getElementById("evTitle").value = "";
-        document.getElementById("evLocation").value = "";
-        document.getElementById("evDescription").value = "";
+        showToast(`Scheduled "${payload.title}" live!`);
+        document.getElementById('evTitle').value = '';
+        document.getElementById('evLocation').value = '';
+        document.getElementById('evDescription').value = '';
         loadSchedule();
       } catch (err) { showToast(err.message, true); }
     });
 
     // Search
-    document.getElementById("searchForm").addEventListener("submit", async (e) => {
+    document.getElementById('searchForm').addEventListener('submit', async (e) => {
       e.preventDefault();
-      const q = document.getElementById("searchInput").value.trim();
+      const q = document.getElementById('searchInput').value.trim();
       if (!q) return;
-      const src = document.getElementById("searchSource").value;
-      const resEl = document.getElementById("searchResults");
-      resEl.innerHTML = `<div class="muted">Searching Exocortex...</div>`;
+      const src = document.getElementById('searchSource').value;
+      document.getElementById('searchResults').innerHTML = `<div class="muted">Searching Exocortex...</div>`;
       try {
-        const qs = new URLSearchParams({ q, limit: "30" });
-        if (src) qs.set("source", src);
+        const qs = new URLSearchParams({ q, limit: '30' });
+        if (src) qs.set('source', src);
         const data = await api(`/api/search?${qs.toString()}`);
-        document.getElementById("searchMeta").textContent = `${data.count || 0} matches via ${data.engine}`;
+        document.getElementById('searchMeta').textContent = `${data.count || 0} matches via ${data.engine}`;
         if (!data.results || !data.results.length) {
-          resEl.innerHTML = `<div class="muted">No results found for "${esc(q)}".</div>`;
+          document.getElementById('searchResults').innerHTML = `<div class="muted">No matches for "${esc(q)}".</div>`;
           return;
         }
-        resEl.innerHTML = data.results.map(r => `
-          <div class="entry type-${esc(r.type)}" style="cursor:pointer" onclick="jumpToResult('${esc(r.source)}','${esc(r.date)}')">
-            <div class="entry-head">
-              <span class="tag tag-${esc(r.type)}">${esc(r.source)}</span>
-              <span class="entry-time">${esc(r.date || r.session_id)}</span>
+        document.getElementById('searchResults').innerHTML = data.results.map(r => `
+          <div class="entry-card type-${esc(r.type)}" style="cursor:pointer" onclick="jumpToResult('${esc(r.source)}','${esc(r.date)}')">
+            <div class="entry-top">
+              <div class="entry-meta">
+                <span class="tag tag-${esc(r.type)}">${esc(r.source)}</span>
+                <span class="entry-time">${esc(r.date || r.session_id)}</span>
+              </div>
             </div>
             <div class="entry-summary">${esc(r.snippet)}</div>
           </div>
-        `).join("");
-      } catch (err) { resEl.innerHTML = `<div class="muted" style="color:var(--rose)">${esc(err.message)}</div>`; }
+        `).join('');
+      } catch (err) { document.getElementById('searchResults').innerHTML = `<div class="muted" style="color:var(--accent-rose)">${esc(err.message)}</div>`; }
     });
 
     window.jumpToResult = (source, date) => {
-      const targetSource = state.sources.some(s => s.id === source) ? source : "primary";
-      state.activeSource = targetSource;
+      state.activeSource = state.sources.some(s => s.id === source) ? source : 'primary';
       if (date && /^\d{4}-\d{2}-\d{2}$/.test(date)) {
         state.activeDate = date;
         state.activeMonth = date.slice(0, 7);
       }
-      document.querySelector('.tab-btn[data-tab="view-timeline"]').click();
+      switchView('view-timeline');
       loadSources().then(() => loadTimeline());
     };
 
+    // Ctrl+K / Cmd+K Command Palette
+    function buildCmdItems(filterText = '') {
+      const q = filterText.trim().toLowerCase();
+      const items = [
+        { label: 'Go to Command Cockpit', cat: 'View', run: () => switchView('view-cockpit') },
+        { label: 'Go to Timeline & Vaults', cat: 'View', run: () => switchView('view-timeline') },
+        { label: 'Go to Schedule & Notices', cat: 'View', run: () => switchView('view-schedule') },
+        { label: 'Go to Exocortex Search', cat: 'View', run: () => { switchView('view-search'); document.getElementById('searchInput').focus(); } },
+        { label: 'Go to Control Center & Plugin', cat: 'View', run: () => switchView('view-control') },
+        { label: 'Theme: Emerald Matrix (Obsidian + Mint)', cat: 'Theme', run: () => applyTheme('emerald') },
+        { label: 'Theme: OLED Pitch Black', cat: 'Theme', run: () => applyTheme('oled') },
+        { label: 'Theme: Daylight Pro (Light)', cat: 'Theme', run: () => applyTheme('light') },
+        { label: 'Theme: Classic A.I.M. Navy', cat: 'Theme', run: () => applyTheme('navy') },
+        ...state.sources.map(s => ({
+          label: `Open Vault: ${s.label}`,
+          cat: `${s.note_count}d`,
+          run: () => { state.activeSource = s.id; state.activeDate = null; state.activeMonth = null; switchView('view-timeline'); loadSources().then(() => loadTimeline()); }
+        })),
+      ];
+      if (q) {
+        items.unshift({
+          label: `Search Exocortex for "${filterText}"`,
+          cat: 'Search',
+          run: () => {
+            switchView('view-search');
+            document.getElementById('searchInput').value = filterText;
+            document.getElementById('searchForm').dispatchEvent(new Event('submit'));
+          }
+        });
+      }
+      const matched = items.filter(i => !q || i.label.toLowerCase().includes(q) || i.cat.toLowerCase().includes(q)).slice(0, 14);
+      const box = document.getElementById('cmdResults');
+      box.innerHTML = matched.map((it, idx) => `
+        <div class="cmd-row" data-cmd-idx="${idx}">
+          <span>${esc(it.label)}</span>
+          <span class="cmd-cat">${esc(it.cat)}</span>
+        </div>
+      `).join('');
+      box.querySelectorAll('.cmd-row').forEach((row, idx) => {
+        row.addEventListener('click', () => { closeModal('cmdModal'); matched[idx].run(); });
+      });
+    }
+
+    function openCmdPalette() {
+      document.getElementById('cmdModal').classList.add('open');
+      const inp = document.getElementById('cmdInput');
+      inp.value = '';
+      buildCmdItems('');
+      inp.focus();
+    }
+    document.getElementById('openCmdBtn').addEventListener('click', openCmdPalette);
+    document.getElementById('cmdInput').addEventListener('input', e => buildCmdItems(e.target.value));
+    document.getElementById('cmdModal').addEventListener('click', e => { if (e.target.id === 'cmdModal') closeModal('cmdModal'); });
+    document.addEventListener('keydown', e => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openCmdPalette(); }
+      if (e.key === 'Escape') { closeModal('cmdModal'); closeModal('editModal'); closeModal('lightboxModal'); }
+    });
+
     async function boot() {
       try {
-        await Promise.all([loadOverviewAndControl(), loadSources(), loadGCalAccounts()]);
-        await loadTimeline();
+        await Promise.all([loadOverview(), loadSources(), loadGCalAccounts()]);
+        await Promise.all([loadTimeline(), loadSchedule()]);
       } catch (err) {
         showToast(`Load error: ${err.message}`, true);
       }
     }
-    document.getElementById("refreshAllBtn").addEventListener("click", boot);
+    document.getElementById('refreshBtn').addEventListener('click', boot);
     boot();
   </script>
 </body>
