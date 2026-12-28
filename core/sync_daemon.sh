@@ -34,25 +34,33 @@ GDRIVE_ADFREE_SMS_PATH="${GDRIVE_ADFREE_SMS_PATH:-${GDRIVE_REMOTE}Ad-Free SMS Ba
 LOCAL_AUDIO_DIR="${LOCAL_AUDIO_DIR:-${REPO_ROOT}/TalkerACR/All}"
 LOCAL_SMS_DIR="${LOCAL_SMS_DIR:-${REPO_ROOT}/conversations/sms_raw}"
 LOCAL_MEDIA_DIR="${LOCAL_MEDIA_DIR:-${REPO_ROOT}/conversations/media}"
+LOCAL_DELTA_INBOX_DIR="${AIM_DELTA_INBOX_DIR:-${REPO_ROOT}/conversations/delta_inbox}"
 LOG_FILE="${LOG_FILE:-${REPO_ROOT}/sync_daemon.log}"
 LOCK_FILE="${LOCK_FILE:-/tmp/aim_sync_daemon.lock}"
 
 USE_LOCAL_MOCK="${USE_LOCAL_MOCK:-0}"
 OVERRIDE_SMS_INGEST_SCRIPT="${OVERRIDE_SMS_INGEST_SCRIPT:-}"
 OVERRIDE_EMAIL_INGEST_SCRIPT="${OVERRIDE_EMAIL_INGEST_SCRIPT:-}"
+OVERRIDE_DELTA_PIPELINE_SCRIPT="${OVERRIDE_DELTA_PIPELINE_SCRIPT:-}"
 
-# Python Engine Detection (supporting worktrees)
-PYTHON_BIN="${REPO_ROOT}/joshua_os/venv/bin/python3"
-if [ ! -x "$PYTHON_BIN" ]; then
-    GIT_COMMON="$(git -C "$REPO_ROOT" rev-parse --git-common-dir 2>/dev/null || true)"
-    if [ -n "$GIT_COMMON" ]; then
-        MAIN_ROOT="$(dirname "$GIT_COMMON")"
-        if [ -x "$MAIN_ROOT/joshua_os/venv/bin/python3" ]; then
-            PYTHON_BIN="$MAIN_ROOT/joshua_os/venv/bin/python3"
-        fi
-    fi
+# Python Engine Detection (prioritize project .venv for ML/LanceDB, supporting worktrees)
+PYTHON_BIN=""
+GIT_COMMON="$(git -C "$REPO_ROOT" rev-parse --git-common-dir 2>/dev/null || true)"
+MAIN_ROOT=""
+if [ -n "$GIT_COMMON" ]; then
+    MAIN_ROOT="$(dirname "$GIT_COMMON")"
 fi
-if [ ! -x "$PYTHON_BIN" ]; then
+for cand in \
+    "${REPO_ROOT}/.venv/bin/python3" \
+    "${MAIN_ROOT:+${MAIN_ROOT}/.venv/bin/python3}" \
+    "${REPO_ROOT}/joshua_os/venv/bin/python3" \
+    "${MAIN_ROOT:+${MAIN_ROOT}/joshua_os/venv/bin/python3}"; do
+    if [ -n "$cand" ] && [ -x "$cand" ]; then
+        PYTHON_BIN="$cand"
+        break
+    fi
+done
+if [ -z "$PYTHON_BIN" ]; then
     PYTHON_BIN="$(which python3 || echo "python3")"
 fi
 
@@ -279,10 +287,58 @@ sync_emails() {
     echo "$ingested"
 }
 
+consume_delta_pending() {
+    local marker_file="${LOCAL_DELTA_INBOX_DIR}/.pending_pipeline.json"
+    local lock_file="${LOCAL_DELTA_INBOX_DIR}/.pending_pipeline.lock"
+
+    if [ ! -f "$marker_file" ]; then
+        echo "0 0"
+        return 0
+    fi
+
+    local clear_flag="1"
+    if [ "$DRY_RUN" = "1" ] || [ "$RUN_PIPELINE" = "0" ]; then
+        clear_flag="0"
+    fi
+
+    local counts
+    counts="$("$PYTHON_BIN" -c '
+import fcntl, json, os, sys
+marker, lock_p, clear_s = sys.argv[1], sys.argv[2], sys.argv[3]
+os.makedirs(os.path.dirname(marker), exist_ok=True)
+with open(lock_p, "a+", encoding="utf-8") as lf:
+    fcntl.flock(lf.fileno(), fcntl.LOCK_EX)
+    try:
+        sms_c, audio_c = 0, 0
+        if os.path.isfile(marker):
+            with open(marker, "r", encoding="utf-8") as mf:
+                data = json.load(mf)
+            sms_c = int(data.get("sms_records") or 0)
+            audio_c = int(data.get("audio_files") or 0)
+            if clear_s == "1" and (sms_c > 0 or audio_c > 0):
+                data["sms_records"] = 0
+                data["audio_files"] = 0
+                data["bundles"] = 0
+                tmp = marker + ".tmp"
+                with open(tmp, "w", encoding="utf-8") as tf:
+                    json.dump(data, tf, indent=2, sort_keys=True)
+                    tf.flush()
+                    os.fsync(tf.fileno())
+                os.replace(tmp, marker)
+        print(f"{sms_c} {audio_c}")
+    finally:
+        fcntl.flock(lf.fileno(), fcntl.LOCK_UN)
+' "$marker_file" "$lock_file" "$clear_flag" 2>> "$LOG_FILE" || echo "0 0")"
+
+    echo "$counts"
+}
+
 trigger_downstream_pipelines() {
     local new_sms_count="$1"
     local new_audio_count="$2"
     local new_email_count="${3:-0}"
+    local delta_sms_count="${4:-0}"
+    local delta_audio_count="${5:-0}"
 
     if [ "$RUN_PIPELINE" = "0" ]; then
         log "[PIPELINE] Pipeline execution disabled (--no-pipeline)."
@@ -294,7 +350,7 @@ trigger_downstream_pipelines() {
         return 0
     fi
 
-    # 1. SMS / Call Ingestion Trigger
+    # 1. SMS / Call Ingestion Trigger (Google Drive XMLs)
     if [ "$new_sms_count" -gt 0 ] || [ "$FORCE_PIPELINE" = "1" ]; then
         log "[PIPELINE] Triggering SMS/Call ingestion pipeline..."
         if [ -n "$OVERRIDE_SMS_INGEST_SCRIPT" ] && [ -f "$OVERRIDE_SMS_INGEST_SCRIPT" ]; then
@@ -313,7 +369,14 @@ trigger_downstream_pipelines() {
     fi
 
     # 1b. Shared Multimodal Translation, LanceDB Vectorization & Calendar Intelligence
-    if ( [ -z "$OVERRIDE_SMS_INGEST_SCRIPT" ] ) && ( [ "$new_sms_count" -gt 0 ] || [ "$new_email_count" -gt 0 ] || [ "$FORCE_PIPELINE" = "1" ] ); then
+    if [ -n "$OVERRIDE_DELTA_PIPELINE_SCRIPT" ] && [ -f "$OVERRIDE_DELTA_PIPELINE_SCRIPT" ]; then
+        if [ "$delta_sms_count" -gt 0 ] || [ "$delta_audio_count" -gt 0 ]; then
+            log "[PIPELINE] Running override delta pipeline script: $OVERRIDE_DELTA_PIPELINE_SCRIPT"
+            "$PYTHON_BIN" "$OVERRIDE_DELTA_PIPELINE_SCRIPT" "$delta_sms_count" "$delta_audio_count" >> "$LOG_FILE" 2>&1 || {
+                log "[ERROR] Override delta pipeline script failed."
+            }
+        fi
+    elif ( [ -z "$OVERRIDE_SMS_INGEST_SCRIPT" ] ) && ( [ "$new_sms_count" -gt 0 ] || [ "$delta_sms_count" -gt 0 ] || [ "$new_email_count" -gt 0 ] || [ "$FORCE_PIPELINE" = "1" ] ); then
         if [ -f "${REPO_ROOT}/core/translate_media.py" ]; then
             log "[PIPELINE] Running core/translate_media.py (locomo-v2 visual translation)..."
             (cd "$REPO_ROOT" && "$PYTHON_BIN" "core/translate_media.py" --recent 7 --limit "${AIM_MEDIA_TRANSLATE_LIMIT:-20}" >> "$LOG_FILE" 2>&1) || {
@@ -335,9 +398,10 @@ trigger_downstream_pipelines() {
     fi
 
     # 2. Full Audio Ingestion, Classification, Diarization & Cartridge Pipeline Trigger
-    if [ "$new_audio_count" -gt 0 ] || [ "$FORCE_PIPELINE" = "1" ]; then
+    local total_new_audio=$(( new_audio_count + delta_audio_count ))
+    if [ "$total_new_audio" -gt 0 ] || [ "$FORCE_PIPELINE" = "1" ]; then
         if [ "$RUN_DIARIZE" = "1" ] && [ -f "${REPO_ROOT}/core/batch_diarize.py" ]; then
-            log "[PIPELINE] New audio files detected. Launching full detached audio pipeline session 'aim_diarize' via tmux..."
+            log "[PIPELINE] New audio files detected (+${total_new_audio}). Launching full detached audio pipeline session 'aim_diarize' via tmux..."
             if command -v tmux >/dev/null 2>&1; then
                 if tmux has-session -t aim_diarize 2>/dev/null; then
                     log "[INFO] Tmux session 'aim_diarize' is already running. Not launching a duplicate."
@@ -350,7 +414,7 @@ trigger_downstream_pipelines() {
                 log "[WARN] Tmux not installed; cannot launch detached audio diarization safely."
             fi
         else
-            log "[PIPELINE] New audio files downloaded. (Run with --run-diarize to auto-spawn full audio pipeline)."
+            log "[PIPELINE] New audio files acquired (+${total_new_audio}). (Run with --run-diarize to auto-spawn full audio pipeline)."
         fi
     fi
 }
@@ -380,6 +444,16 @@ run_cycle() {
     audio_diff="$(sync_source "$GDRIVE_AUDIO_PATH" "$LOCAL_AUDIO_DIR" "Audio/TalkerACR" | tail -n 1)"
     new_audio=$(( new_audio + audio_diff ))
 
+    # Consume locally received HTTP/Tailscale Delta Sync v1 prod bundles (if any)
+    local delta_sms=0
+    local delta_audio=0
+    local delta_pair
+    delta_pair="$(consume_delta_pending | tail -n 1)"
+    read -r delta_sms delta_audio <<< "${delta_pair:-0 0}"
+    if [ "${delta_sms:-0}" -gt 0 ] || [ "${delta_audio:-0}" -gt 0 ]; then
+        log "[DELTA] Consumed pending prod delta sync activity: +${delta_sms} XML records, +${delta_audio} TalkerACR audio files."
+    fi
+
     # Sync Email IMAP sources (if configured in .env)
     local new_emails=0
     local email_diff
@@ -387,9 +461,9 @@ run_cycle() {
     new_emails=$(( new_emails + email_diff ))
 
     # Trigger downstream pipelines if new data was detected
-    trigger_downstream_pipelines "$new_sms" "$new_audio" "$new_emails"
+    trigger_downstream_pipelines "$new_sms" "$new_audio" "$new_emails" "${delta_sms:-0}" "${delta_audio:-0}"
 
-    log "[CYCLE COMPLETE] Sync summary: SMS files: +$new_sms | Audio files: +$new_audio | Emails: +$new_emails"
+    log "[CYCLE COMPLETE] Sync summary: SMS files: +$new_sms | Audio files: +$new_audio | Delta: +${delta_sms:-0} recs / +${delta_audio:-0} audio | Emails: +$new_emails"
 }
 
 # ------------------------------------------------------------------------------
@@ -419,7 +493,7 @@ Wants=network-online.target
 [Service]
 Type=oneshot
 WorkingDirectory=$target_root
-ExecStart=/bin/bash $target_root/core/sync_daemon.sh --once
+ExecStart=/bin/bash $target_root/core/sync_daemon.sh --once --run-diarize
 StandardOutput=journal
 StandardError=journal
 

@@ -35,6 +35,15 @@ from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Dict, Optional, Set, Tuple
 
+try:
+    import fcntl
+except ImportError:  # pragma: no cover (non-POSIX fallback)
+    fcntl = None
+
+_INGEST_LOCK = threading.Lock()
+PENDING_PIPELINE_FILENAME = ".pending_pipeline.json"
+PENDING_PIPELINE_LOCK_FILENAME = ".pending_pipeline.lock"
+
 _REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if _REPO_ROOT not in sys.path:
     sys.path.insert(0, _REPO_ROOT)
@@ -97,6 +106,7 @@ class ReceiverConfig:
     prod_devices: Set[str] = field(default_factory=set)
     max_bundle_bytes: int = DEFAULT_MAX_BUNDLE_MB * 1024 * 1024
     auto_ingest: bool = True
+    cleanup_prod_staging: bool = True
 
     @classmethod
     def from_env(cls, env: Optional[Dict[str, str]] = None) -> "ReceiverConfig":
@@ -120,6 +130,7 @@ class ReceiverConfig:
             prod_devices=_parse_csv_set(env.get("AIM_PROD_DEVICES")),
             max_bundle_bytes=max_mb * 1024 * 1024,
             auto_ingest=(env.get("AIM_RECEIVER_AUTO_INGEST", "1").strip() not in ("0", "false", "FALSE", "no")),
+            cleanup_prod_staging=(env.get("AIM_CLEANUP_PROD_STAGING", "1").strip() not in ("0", "false", "FALSE", "no")),
         )
 
 
@@ -228,68 +239,142 @@ def validate_zip_bundle(zip_path: str, expected_device: str, expected_bundle: st
         return manifest, None
 
 
+def record_pending_pipeline_activity(
+    inbox_dir: str,
+    *,
+    device_id: str,
+    bundle_id: str,
+    sms_records: int,
+    audio_files: int,
+) -> Dict[str, object]:
+    """
+    Atomically increments pending downstream pipeline counters in
+    `<inbox_dir>/.pending_pipeline.json` using an inter-process flock so
+    `core/sync_daemon.sh` can safely consume and clear them without losing updates.
+    """
+    os.makedirs(inbox_dir, exist_ok=True)
+    marker_path = os.path.join(inbox_dir, PENDING_PIPELINE_FILENAME)
+    lock_path = os.path.join(inbox_dir, PENDING_PIPELINE_LOCK_FILENAME)
+
+    with open(lock_path, "a+", encoding="utf-8") as lock_f:
+        if fcntl is not None:
+            fcntl.flock(lock_f.fileno(), fcntl.LOCK_EX)
+        try:
+            current: Dict[str, object] = {
+                "sms_records": 0,
+                "audio_files": 0,
+                "bundles": 0,
+            }
+            if os.path.isfile(marker_path):
+                try:
+                    with open(marker_path, "r", encoding="utf-8") as mf:
+                        loaded = json.load(mf)
+                        if isinstance(loaded, dict):
+                            current.update(loaded)
+                except Exception:
+                    pass
+
+            current["sms_records"] = int(current.get("sms_records") or 0) + int(sms_records)
+            current["audio_files"] = int(current.get("audio_files") or 0) + int(audio_files)
+            current["bundles"] = int(current.get("bundles") or 0) + 1
+            current["last_device_id"] = device_id
+            current["last_bundle_id"] = bundle_id
+            current["updated_at"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+            tmp_path = f"{marker_path}.tmp"
+            with open(tmp_path, "w", encoding="utf-8") as tf:
+                json.dump(current, tf, indent=2, sort_keys=True)
+                tf.flush()
+                os.fsync(tf.fileno())
+            os.replace(tmp_path, marker_path)
+            _fsync_dir(inbox_dir)
+            return current
+        finally:
+            if fcntl is not None:
+                fcntl.flock(lock_f.fileno(), fcntl.LOCK_UN)
+
+
 def process_delta_bundle(zip_path: str, device_id: str, config: ReceiverConfig) -> Dict[str, object]:
     """
-    Extracts and processes a verified delta bundle.
+    Extracts and processes a verified delta bundle (serialized behind `_INGEST_LOCK`
+    so multi-chunk burst uploads never race on Daily Notes or TalkerACR copies).
     - If `device_id` is in `config.prod_devices`, ingests SMS/MMS/Calls into production
-      `config.notes_dir` + `config.media_dir` and copies TalkerACR `.amr`/`.props/*.json`
-      into `config.audio_dir`.
+      `config.notes_dir` + `config.media_dir`, copies TalkerACR `.amr`/`.props/*.json`
+      into `config.audio_dir`, records pending pipeline counters for `sync_daemon.sh`,
+      and optionally cleans up the extracted staging directory to avoid 2x disk usage.
     - Otherwise (dev/test devices), unpacks strictly into `config.staging_dir/<device_id>/`
       so development pushes never contaminate production Daily Notes or TalkerACR audio.
     """
     is_prod = device_id in config.prod_devices
     bundle_name = os.path.splitext(os.path.basename(zip_path))[0]
     extract_root = os.path.join(config.staging_dir, device_id, bundle_name)
-    os.makedirs(extract_root, exist_ok=True)
 
-    with zipfile.ZipFile(zip_path, "r") as zf:
-        zf.extractall(extract_root)
+    with _INGEST_LOCK:
+        os.makedirs(extract_root, exist_ok=True)
+        with zipfile.ZipFile(zip_path, "r") as zf:
+            zf.extractall(extract_root)
 
-    if not is_prod:
+        if not is_prod:
+            return {
+                "target": "staging",
+                "device_id": device_id,
+                "extract_root": extract_root,
+                "xml_ingested": 0,
+                "audio_copied": 0,
+                "staging_cleaned": False,
+            }
+
+        xml_ingested = 0
+        for rel_xml in ("sms/sms_delta.xml", "calls/calls_delta.xml"):
+            xml_full = os.path.join(extract_root, rel_xml)
+            if os.path.isfile(xml_full):
+                xml_ingested += parse_large_xml(
+                    xml_full,
+                    output_dir=config.notes_dir,
+                    media_dir=config.media_dir,
+                    bundle_root=extract_root,
+                )
+        if xml_ingested > 0:
+            sort_daily_notes(output_dir=config.notes_dir)
+
+        audio_copied = 0
+        src_audio_root = os.path.join(extract_root, "audio", "TalkerACR", "All")
+        if os.path.isdir(src_audio_root):
+            os.makedirs(config.audio_dir, exist_ok=True)
+            for root_dir, _, files in os.walk(src_audio_root):
+                rel_sub = os.path.relpath(root_dir, src_audio_root)
+                dest_sub = config.audio_dir if rel_sub == "." else os.path.join(config.audio_dir, rel_sub)
+                os.makedirs(dest_sub, exist_ok=True)
+                for fname in files:
+                    src_f = os.path.join(root_dir, fname)
+                    dst_f = os.path.join(dest_sub, fname)
+                    if not os.path.exists(dst_f):
+                        shutil.copy2(src_f, dst_f)
+                        if fname.lower().endswith(".amr"):
+                            audio_copied += 1
+
+        if xml_ingested > 0 or audio_copied > 0:
+            record_pending_pipeline_activity(
+                config.inbox_dir,
+                device_id=device_id,
+                bundle_id=bundle_name,
+                sms_records=xml_ingested,
+                audio_files=audio_copied,
+            )
+
+        staging_cleaned = False
+        if config.cleanup_prod_staging and os.path.isdir(extract_root):
+            shutil.rmtree(extract_root, ignore_errors=True)
+            staging_cleaned = not os.path.exists(extract_root)
+
         return {
-            "target": "staging",
+            "target": "production",
             "device_id": device_id,
             "extract_root": extract_root,
-            "xml_ingested": 0,
-            "audio_copied": 0,
+            "xml_ingested": xml_ingested,
+            "audio_copied": audio_copied,
+            "staging_cleaned": staging_cleaned,
         }
-
-    xml_ingested = 0
-    for rel_xml in ("sms/sms_delta.xml", "calls/calls_delta.xml"):
-        xml_full = os.path.join(extract_root, rel_xml)
-        if os.path.isfile(xml_full):
-            xml_ingested += parse_large_xml(
-                xml_full,
-                output_dir=config.notes_dir,
-                media_dir=config.media_dir,
-                bundle_root=extract_root,
-            )
-    if xml_ingested > 0:
-        sort_daily_notes(output_dir=config.notes_dir)
-
-    audio_copied = 0
-    src_audio_root = os.path.join(extract_root, "audio", "TalkerACR", "All")
-    if os.path.isdir(src_audio_root):
-        os.makedirs(config.audio_dir, exist_ok=True)
-        for root_dir, _, files in os.walk(src_audio_root):
-            rel_sub = os.path.relpath(root_dir, src_audio_root)
-            dest_sub = config.audio_dir if rel_sub == "." else os.path.join(config.audio_dir, rel_sub)
-            os.makedirs(dest_sub, exist_ok=True)
-            for fname in files:
-                src_f = os.path.join(root_dir, fname)
-                dst_f = os.path.join(dest_sub, fname)
-                if not os.path.exists(dst_f):
-                    shutil.copy2(src_f, dst_f)
-                    if fname.lower().endswith(".amr"):
-                        audio_copied += 1
-
-    return {
-        "target": "production",
-        "device_id": device_id,
-        "extract_root": extract_root,
-        "xml_ingested": xml_ingested,
-        "audio_copied": audio_copied,
-    }
 
 
 def _extract_auth_token(headers) -> str:

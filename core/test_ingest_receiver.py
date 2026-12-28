@@ -406,6 +406,75 @@ class TestIngestReceiver(unittest.TestCase):
         self.assertTrue(os.path.isfile(os.path.join(self.audio_dir, "phone_20261226-090000__17275550101.amr")))
         self.assertTrue(os.path.isfile(os.path.join(self.audio_dir, ".props", "phone_20261226-090000__17275550101.json")))
 
+        # Verify prod staging dir auto-cleaned while inbox ZIP remains durable
+        self.assertTrue(res_prod["staging_cleaned"])
+        self.assertFalse(os.path.exists(res_prod["extract_root"]))
+        self.assertTrue(os.path.isfile(prod_path))
+        # Dev staging dir stays intact for inspection
+        self.assertTrue(os.path.isdir(res_dev["extract_root"]))
+
+        # Verify .pending_pipeline.json recorded prod activity (and NOT dev activity)
+        marker_path = os.path.join(self.inbox_dir, ".pending_pipeline.json")
+        self.assertTrue(os.path.isfile(marker_path))
+        with open(marker_path, "r", encoding="utf-8") as mf:
+            marker = json.load(mf)
+        self.assertEqual(marker["bundles"], 1)
+        self.assertEqual(marker["sms_records"], 3)
+        self.assertEqual(marker["audio_files"], 1)
+        self.assertEqual(marker["last_device_id"], "prod-primary")
+
+    def test_concurrent_prod_burst_uploads_serialized_safely(self):
+        """6 parallel prod-primary bundles targeting the same Daily Note lose zero messages."""
+        bundle_paths = []
+        os.makedirs(os.path.join(self.inbox_dir, "prod-primary"), exist_ok=True)
+        for idx in range(6):
+            bid = f"delta_prod-primary_burst_{idx}"
+            buf = io.BytesIO()
+            with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+                zf.writestr(
+                    "manifest.json",
+                    json.dumps({"schema_version": "1.0", "device_id": "prod-primary", "bundle_id": bid}),
+                )
+                ts_ms = 1798286400000 + idx * 60000
+                sms_xml = (
+                    "<?xml version='1.0' encoding='UTF-8' ?>\n"
+                    f"<smses count=\"1\"><sms protocol=\"0\" address=\"+1555019010{idx}\" "
+                    f"date=\"{ts_ms}\" type=\"1\" body=\"BurstMessage_{idx}\" contact_name=\"User{idx}\" /></smses>\n"
+                )
+                zf.writestr("sms/sms_delta.xml", sms_xml)
+            zpath = os.path.join(self.inbox_dir, "prod-primary", f"{bid}.zip")
+            with open(zpath, "wb") as f:
+                f.write(buf.getvalue())
+            bundle_paths.append(zpath)
+
+        errors = []
+
+        def _worker(p):
+            try:
+                process_delta_bundle(p, "prod-primary", self.config)
+            except Exception as exc:
+                errors.append(exc)
+
+        threads = [threading.Thread(target=_worker, args=(p,)) for p in bundle_paths]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+
+        self.assertEqual(errors, [])
+        note_files = os.listdir(self.notes_dir)
+        self.assertEqual(len(note_files), 1)
+        with open(os.path.join(self.notes_dir, note_files[0]), "r", encoding="utf-8") as f:
+            note_text = f.read()
+        for idx in range(6):
+            self.assertIn(f"BurstMessage_{idx}", note_text)
+
+        marker_path = os.path.join(self.inbox_dir, ".pending_pipeline.json")
+        with open(marker_path, "r", encoding="utf-8") as mf:
+            marker = json.load(mf)
+        self.assertEqual(marker["bundles"], 6)
+        self.assertEqual(marker["sms_records"], 6)
+
     def test_direct_cli_execution_without_pythonpath(self):
         script_path = os.path.abspath(os.path.join(os.path.dirname(__file__), "ingest_receiver.py"))
         clean_env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}

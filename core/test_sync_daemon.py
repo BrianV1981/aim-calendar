@@ -303,6 +303,52 @@ class TestSyncDaemon(unittest.TestCase):
             log_content = f.read()
         self.assertIn("Emails: +3", log_content)
 
+    def test_delta_pending_marker_triggers_downstream_and_clears(self):
+        """Pending prod delta sync marker triggers downstream pipeline and atomically resets to 0."""
+        import json
+
+        delta_inbox = os.path.join(self.temp_dir, "delta_inbox")
+        os.makedirs(delta_inbox, exist_ok=True)
+        marker_path = os.path.join(delta_inbox, ".pending_pipeline.json")
+        with open(marker_path, "w", encoding="utf-8") as f:
+            json.dump({"sms_records": 12, "audio_files": 2, "bundles": 3}, f)
+
+        out_capture = os.path.join(self.temp_dir, "delta_triggered.txt")
+        mock_delta_script = os.path.join(self.temp_dir, "mock_delta_pipe.py")
+        with open(mock_delta_script, "w", encoding="utf-8") as f:
+            f.write(f"import sys\nwith open({out_capture!r}, 'w') as out: out.write(' '.join(sys.argv[1:]))\n")
+
+        env = os.environ.copy()
+        env["GDRIVE_SMS_PATH"] = self.mock_sms_remote
+        env["GDRIVE_AUDIO_PATH"] = self.mock_audio_remote
+        env["LOCAL_SMS_DIR"] = self.mock_sms_local
+        env["LOCAL_AUDIO_DIR"] = self.mock_audio_local
+        env["AIM_DELTA_INBOX_DIR"] = delta_inbox
+        env["LOG_FILE"] = self.mock_log
+        env["LOCK_FILE"] = self.mock_lock
+        env["USE_LOCAL_MOCK"] = "1"
+        env["OVERRIDE_DELTA_PIPELINE_SCRIPT"] = mock_delta_script
+
+        # 1. Dry run must NOT consume/clear marker
+        r_dry = subprocess.run(["bash", SYNC_SCRIPT, "--once", "--dry-run"], capture_output=True, text=True, env=env)
+        self.assertEqual(r_dry.returncode, 0, r_dry.stderr)
+        self.assertFalse(os.path.exists(out_capture))
+        with open(marker_path, "r", encoding="utf-8") as f:
+            self.assertEqual(json.load(f)["sms_records"], 12)
+
+        # 2. Live cycle consumes marker, triggers downstream script, and resets counts to 0
+        r_live = subprocess.run(["bash", SYNC_SCRIPT, "--once"], capture_output=True, text=True, env=env)
+        self.assertEqual(r_live.returncode, 0, r_live.stderr)
+        self.assertTrue(os.path.exists(out_capture))
+        with open(out_capture, "r", encoding="utf-8") as f:
+            self.assertEqual(f.read().strip(), "12 2")
+        with open(marker_path, "r", encoding="utf-8") as f:
+            cleared = json.load(f)
+        self.assertEqual(cleared["sms_records"], 0)
+        self.assertEqual(cleared["audio_files"], 0)
+        with open(self.mock_log, "r", encoding="utf-8") as f:
+            self.assertIn("Delta: +12 recs / +2 audio", f.read())
+
 
 if __name__ == "__main__":
     unittest.main()
