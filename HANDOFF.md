@@ -1,8 +1,8 @@
 # A.I.M. Calendar — Engineering Handoff
 
-> **Updated:** 2026-12-28T08:19:00-05:00
+> **Updated:** 2026-12-28T15:30:00-05:00
 > **Updated by:** Agent (Session ID: 06f49540-753b-409b-bdec-32ec46f4d4f1)
-> **Priority Mission:** Resume & Complete Remaining `341` Golden Call Diarizations (`batch_diarize.py` → `build_cartridge.py` → `ingest_sms.py` → `ingest_to_lancedb.py`), Fix `gcal_client.py` UTC-to-Local Display / Double-Bullet / `syncToken` `+951` Re-Fetch, and Optionally Install `aim-calendar-ui.service` / Wire Scheduled `bwrap` Cron for `offline-assistant` (Now on `aim-vessel` v0.1.0)
+> **Priority Mission:** Verify Completion of Safe Supervised `aim_diarize` (`~209` Golden Calls Remaining), Fix `core/gcal_client.py` (`+951` `syncToken` Collision, UTC Display & Double-Bullet) + Optional Email Blocklist, and Plan Scoped MCP Backend (Muse) / Shadow-Mode Briefing Runner for `offline-assistant` (`aim-vessel`)
 > **Operator:** Brian Vasquez (`@BrianV1981`)
 
 ---
@@ -23,6 +23,7 @@
 | 36f873c3 | **Standalone SaaS Emerald Matrix Web UI & `aim-plugin.json` v1 (`#40`–`#41`, `1994a74`, `1887f6a`):** Built zero-dependency stdlib server `core/web_ui.py` (`127.0.0.1:8766`, live in `tmux` session `aim_calendar_ui`), `aim-plugin.json` v1 manifest (ready for `aim-connect` host mounting), and SaaS-tier `core/web/index.html` adopting `aim-connect`'s 4 official semantic themes (`emerald`/`oled`/`light`/`navy`), official SVG `icon.svg`/`favicon.svg`, AIM-Analyst `.ld-mask-glass` refractive frames, Spotlight KPI cards, `Ctrl+K` Command Palette, Timeline/Month Navigator/Lightbox, and live Google Calendar scheduler/editor. Verified **`106/106`** unit tests on `main`, `0` open issues. | ✅ RESOLVED |
 | 36f873c3 | **v1.4.0 Canonical User's Guide, Interactive Web Onboarding Wizard & Offline Co-Agent Bootstrap (`#42`, `d63c18d`):** Authored `docs/USER_GUIDE.md` wired identically into `core/onboard.py` (`--guide`, `--guide-section`, `--guide --json`, menu `g`) and `core/web_ui.py` (`GET /api/docs/user-guide` + in-app **User's Guide** tab); added `POST /api/onboard/<module>/test|apply` (shared `core/wizards/` contract with `set_routing`, `oauth_browser`, `sync_history`), interactive Web UI **Onboarding & Control** tab, optional `core/web_ui.py --install-systemd`, and updated `README.md`/`CHANGELOG.md`/`VERSION`/`aim-plugin.json` (`108/108` tests on `main`, `:8766` UI restarted on `v1.4.0`). Bootstrapped decoupled private offline co-agent `/path/to/offline-assistant/` (`5cca816`, zero remote + `pre-push` block, `bwrap` sandbox verified blocking host `.env`, working two-tier Auto-Handoff → Auto-Wiki consolidator). | ✅ RESOLVED |
 | 06f49540 | **GCal LanceDB Indexing, Option B Email Backfill Closure, Public `aim-vessel` v0.1.0 Launch & `offline-assistant` Alignment:** Ran `core/gcal_client.py sync --index-lancedb` across all 3 accounts (`0` errors, live Ollama vector search verified); verified `aim_email_sync` completed cleanly at `06:48 EST` (`65,943` raw `.eml` archived, `20,965` `cluster:business` chunks indexed, `talker_cartridge.lance` = `231,288` fragments, `aim-sync.timer` auto-restarted and running 15-min cycles) and `aim_diarize` finished `classify_calls.py` (`12,188` Golden) + `+275` diarizations (`11,897` total; `341` Golden remaining after `07:33 EST` early exit). Audited `aim-analyst` + `aim-connect` (`300k`/`500k` Baton-Relay verified), scaffolded & published **[BrianV1981/aim-vessel](https://github.com/BrianV1981/aim-vessel)** (`v0.1.0`, `7f9c426`, `6/6` tests + `bwrap` smoke), linked it in `BrianV1981/aim-ecosystem` (`638cea4`), and dogfooded it on private offline `/path/to/offline-assistant/` (`067fcdb`: `VESSEL.md`, `profile.md`, `config/vessel.json`, `conversations.db`, `scripts/concierge_toolpack.py`, `3/3` tests + `bwrap` verified). | ✅ RESOLVED |
+| 06f49540 | **Host-Level OOM Shield (`#43`, `853982e`), A.I.M. Recorder Schema v2/v2.1 (`#44` `ecc019d`, `#46` `ca3b62b`), GitHub Actions CI (`#45`, `31b3d86`) & Live Audio A/B Validation:** Hardened `core/batch_diarize.py` + `core/sync_daemon.sh` with self-applied `oom_score_adj=900`, `/proc/meminfo` `MemAvailable` gate, `--max-files`/`--max-rss-mb` recycling (`exit 42`), and `--supervised` `systemd-run --user --scope` `MemoryMax`/`MemorySwapMax` caps (resumed diarization at `6000M`/`cpu-threads=2`/`max-files=15` — holding `~2.1–2.5 GiB` RSS, `11,979 / 12,188` done). Shipped `.m4a`/`.ogg`/`.flac` + Schema v2/v2.1 (`location` geotags, `notes`, sorted `[MM:SS]` `bookmarks[]`, and path-guarded `.props/media/*.jpg` inline bookmark photo embedding) + GitHub Actions CI (**`117/117` tests**, CI Run `52378651996` GREEN in 35s). Built live A/B Audio Studio (`http://127.0.0.1:8768/`, `aim_audio_compare`) validating 4 real `aim-recorder` v0.2.0 `.m4a` files from `dev-phone`, sent tuning feedback A-Mail (`20261228T183917234696Z_9c2411e7`) to `aim-recorder`, closed `aim-ecosystem#5` reply to `aim-joshua`, audited email bulk noise (`57.6%` promo; confirmed `brianv1981` NOT pulled), and pinpointed `GCal: +951` `syncToken` collision (`en.usa#holiday` `317 × 3`). | ✅ RESOLVED |
 
 ---
 
@@ -43,56 +44,57 @@ A.I.M. Calendar (Actual Intelligent Memory Calendar) is an Enterprise Exocortex 
 
 ---
 
-## 2. YOUR MISSION: FINISH REMAINING 341 GOLDEN DIARIZATIONS, POLISH GCAL SYNC & OPTIONAL UI/CONCIERGE AUTOMATION
-`aim-calendar` `main` (`d63c18d`, **`v1.4.0`**) has **`108/108`** unit tests passing, **`0`** open issues, **`aim-sync.timer` & `aim-receiver.service` both `active`**, **`231,288`** LanceDB fragments (including `primary`, `cluster:business`, and all `6` populated `gcal:*` namespaces), `aim_calendar_ui` live on `http://127.0.0.1:8766`, public `BrianV1981/aim-vessel` (`v0.1.0`, `7f9c426`) published, and private offline `/path/to/offline-assistant/` (`067fcdb`) aligned onto `aim-vessel`.
+## 2. YOUR MISSION: VERIFY DIARIZATION CLOSURE, FIX GCAL SYNC POLISH & ADVANCE CONCIERGE / MCP
+`aim-calendar` `main` (`ca3b62b`, **`v1.4.0+`**, **`117/117` tests**, GitHub Actions CI **GREEN**, **`0`** open issues) has `aim-sync.timer` & `aim-receiver.service` (`:8765`) both `active`, `aim_calendar_ui` live on `http://127.0.0.1:8766`, `aim_audio_compare` live on `http://127.0.0.1:8768`, and OOM-guarded `aim_diarize` actively finishing the last **`~209`** Golden calls (`11,979 / 12,188` done).
 
 ### Execution Queue (in order)
-#### 1️⃣ Resume & Complete Remaining `341` Golden Call Diarizations (`aim_diarize`)
-**Problem:** `aim_diarize` completed `15,761 / 15,761` drafts (`batch_ingest.py`) and `15,761 / 15,761` call classifications (`classify_calls.py` → `12,188` `status: golden`) and diarized `+275` calls (`11,622` → `11,897`), then exited silently at `07:33:28 EST` (`[10650/15761]`, `phone_20261212-115205__17279460566.amr`) right as `aim-sync.service` ran concurrently. `341` Golden calls remain undiarized, and the trailing `build_cartridge.py` → `ingest_sms.py` → `ingest_to_lancedb.py` → `calendar_sync.py --recent 7` chain did not run yet.
-**Fix:** Launch a detached `tmux` session `aim_diarize` running `core/batch_diarize.py` → `core/build_cartridge.py` → `core/ingest_sms.py` → `core/ingest_to_lancedb.py` → `core/calendar_sync.py --recent 7` (with `--chunk-seconds 600 --cpu-threads 4`, idempotent skip of the `11,897` already-diarized files). Consider pausing `aim-sync.timer` only if WSL2 RAM spikes near 15 GB.
-**Key files:** `/path/to/aim-calendar/core/batch_diarize.py`, `/path/to/aim-calendar/core/build_cartridge.py`, `/path/to/aim-calendar/sync_daemon.log`
+#### 1️⃣ Verify Completion of Safe Supervised `aim_diarize` Catch-Up (`~209` Calls Left)
+**Problem:** `aim_diarize` (`tmux`, running `run_diarize_safe.sh` with `--supervised --cgroup-memory-max 6000M --cgroup-swap-max 512M --cpu-threads 2 --max-files 15 --max-rss-mb 4500 --min-available-mb 2000 --oom-score-adj 900`) is actively working through the final `~209` Golden calls (`11,979 / 12,188`) and will automatically chain `build_cartridge.py` → `ingest_sms.py` → `ingest_to_lancedb.py` → `calendar_sync.py --recent 7`.
+**Fix:** Check `tmux has-session -t aim_diarize`, `conversations_diarized/` count (`12,188` target), and `diarize_safe.log` / `sync_daemon.log` to confirm all 5 steps finished cleanly. (Optionally shut down `aim_audio_compare` on `:8768` once Operator is done listening.)
+**Key files:** `/path/to/aim-calendar/core/batch_diarize.py`, `/path/to/.gemini/antigravity-cli/brain/06f49540-753b-409b-bdec-32ec46f4d4f1/scratch/diarize_safe.log`, `/path/to/aim-calendar/sync_daemon.log`
 
-#### 2️⃣ Fix `core/gcal_client.py` UTC-to-Local Display, Cluster-Merge Double-Bullet & `+951` Re-Fetch
-**Problem:** Three small polish issues observed in `core/gcal_client.py`:
-1. `format_gcal_event_for_daily_note()` displays UTC `Z` `dateTime` strings without `.astimezone()` local conversion.
-2. `append_to_daily_files` prepends `- ` when merging into clusters, which can double-bullet `- - **[`.
-3. Every 15-min `aim-sync.timer` cycle currently reports `GCal: +951` events updated — inspect why one or more calendars are re-fetching instead of returning `0` delta via `syncToken` (likely shared calendar IDs across Slots 1–3 such as `en.usa#holiday` or `family*` overwriting each other's `syncToken` in the manifest).
-**Fix:** With Operator approval, open a clean worktree (`./aim fix <issue>`), add TDD tests covering local timezone formatting, single-bullet cluster merge, and per-account/per-calendar `syncToken` persistence, and promote after verification.
-**Key files:** `/path/to/aim-calendar/core/gcal_client.py`, `/path/to/aim-calendar/core/test_gcal_client.py`
+#### 2️⃣ Fix `core/gcal_client.py` (`+951` `syncToken` Collision, UTC Display & Double-Bullet) + Schema v2 Local Time
+**Problem:** Four small, crisp polish items identified empirically:
+1. **Root cause of `GCal: +951` every 15 min:** `en.usa#holiday@group.v.calendar.google.com` (`317` events) is enabled on all 3 accounts, and `.gcal_manifest.json` keys `syncToken` only by `cal_id` (not `account::cal_id`), causing `410 Gone` resets (`317 × 3 = 951`) every cycle.
+2. `format_gcal_event_for_daily_note()` displays UTC `Z` `dateTime` strings without `.astimezone()` local conversion.
+3. `append_to_daily_files` prepends `- ` when merging GCal into clusters (can double-bullet `- - **[`).
+4. In `core/batch_ingest.py`, prefer Schema v2 `started_at_iso` converted to local time over UTC filename timestamps (`165850` UTC vs `115855` EST).
+**Fix:** With Operator approval, open a clean worktree (`./aim fix <issue>`), fix all 4 with TDD tests, verify CI green, and promote. Optionally tighten `core/ingest_email.py` blocklist (`alignable.com`, `meetup.com`, `nextdoor.com`) if Operator wants cleaner email notes.
+**Key files:** `/path/to/aim-calendar/core/gcal_client.py`, `/path/to/aim-calendar/core/batch_ingest.py`, `/path/to/aim-calendar/core/ingest_email.py`
 
-#### 3️⃣ Optional `aim-calendar-ui.service`, `aim-connect` Mounting & Scheduled `offline-assistant` (`aim-vessel`) Cadence
-**Problem:** `core/web_ui.py` (`v1.4.0`) supports `--install-systemd` (`aim-calendar-ui.service`) and is currently running in `tmux` (`aim_calendar_ui`). Private offline `/path/to/offline-assistant/` (`067fcdb`) now dogfoods `aim-vessel` v0.1.0 (`VESSEL.md`, `profile.md`, `conversations.db`, `scripts/concierge_toolpack.py`, verified in `bwrap`), ready for a periodic `bwrap` triage timer, interactive chat/SSE loop (next `aim-vessel` milestone), or dedicated assistant email address when Operator chooses.
-**Fix:** With Operator confirmation, optionally run `.venv/bin/python3 core/web_ui.py --install-systemd`, wire a 30-min `bwrap` systemd timer for `offline-assistant`, build the optional SSE chat loop / LanceDB bridge in `BrianV1981/aim-vessel`, or mount `aim-calendar` in `aim-connect` via `aim-plugin.json`.
-**Key files:** `/path/to/aim-calendar/core/web_ui.py`, `/path/to/aim-calendar/aim-plugin.json`, `/path/to/offline-assistant/scripts/concierge_toolpack.py`, `/path/to/aim-vessel/README.md`
+#### 3️⃣ Scoped MCP Backend (Muse) / Shadow-Mode Concierge Runner & Optional `aim-calendar-ui.service`
+**Problem:** Operator is evaluating how Alex should interface with `offline-assistant` (`aim-vessel` v0.1.0) and `aim-calendar` — especially a hardened **Streamable HTTP MCP server (`:8767`, modeled on `~/aim-mcp`)** for **Muse** (read/draft/internal-reminder-only, hard-pinned to WORK vaults, zero Tier-2 external sends) paired with a **Shadow-Mode Morning Briefing runner** inside `bwrap`. Also optional: `core/web_ui.py --install-systemd` (`aim-calendar-ui.service`) and mounting `aim-calendar` into `aim-connect` via `aim-plugin.json`.
+**Fix:** Confirm with Operator whether Muse calls MCP locally from device (Tailscale private mesh) or from Muse cloud (Cloudflare Tunnel + Bearer token), then build whichever combination Operator prioritizes.
+**Key files:** `/path/to/aim-mcp/README.md`, `/path/to/offline-assistant/scripts/concierge_toolpack.py`, `/path/to/aim-vessel/README.md`, `/path/to/aim-calendar/core/web_ui.py`
 
 ---
 
 ## 3. DETAILED ANALYSIS / BREAKDOWN
-Current verified data horizons & runtime state as of `2026-12-28 08:19 EST`:
-1. **Live Services & `tmux` Sessions:**
-   * `aim-receiver.service`: `active (running)`, `enabled`, PID `677`, bound to `0.0.0.0:8765`, LAN IP `192.168.4.20`.
-   * `aim-sync.timer`: `active (waiting)` since `06:48:54 EST` (auto-restarted by `aim_email_sync` Step 4; completed 6 clean 15-min cycles through `08:05:28 EST`).
-   * `aim_calendar_ui` (`tmux`): `active` (PID `392676`), serving **`v1.4.0`** SaaS Emerald Matrix UI at `http://127.0.0.1:8766` (`GET /api/health` → `{"status": "ok", "version": "1.4.0"}`).
-   * `aim_email_sync` & `aim_gcal_index`: **COMPLETE** (sessions exited cleanly with `0` errors).
-   * `aim_diarize`: **EXITED EARLY** at `07:33:28 EST` on `[10650/15761]` after finishing `100%` drafts + `100%` `classify_calls.py` + `+275` diarizations (`341` Golden calls remaining).
-2. **Audio & Transcripts:** `TalkerACR/All/`: **`15,761`** `.amr` + `.props/*.json`; `conversations/`: **`15,761`** (`100%`) drafts (`12,188` `status: golden`); `conversations_diarized/`: **`11,897`** Golden transcripts (`341` remaining).
+Current verified data horizons & runtime state as of `2026-12-28 15:30 EST`:
+1. **Live Services, CI & `tmux` Sessions:**
+   * **GitHub Actions CI (`.github/workflows/ci.yml`):** **GREEN** on `main @ ca3b62b` (Run `52378651996`, `117/117` pytest + `bash -n core/sync_daemon.sh` in 35s), `0` open issues, `0` unread A-Mail.
+   * `aim-receiver.service`: `active (running)` on `0.0.0.0:8765`, restarted on `ca3b62b` (`.amr`/`.m4a`/`.ogg`/`.flac` + `.props/media/*`).
+   * `aim-sync.timer`: `active (waiting)`, running 15-min background cycles cleanly.
+   * `aim_calendar_ui` (`tmux`): `active`, serving **`v1.4.0`** SaaS Emerald Matrix UI at `http://127.0.0.1:8766` (restarted on `ca3b62b`).
+   * `aim_audio_compare` (`tmux`): `active`, serving A/B Audio & Diarization Studio at `http://127.0.0.1:8768` (`HTTP 200`, comparing `aim-recorder` v0.2.0 `.m4a` vs `loudnorm -18 LUFS` vs TalkerACR `.amr`).
+   * `aim_diarize` (`tmux`): `active`, running OOM-guarded `--supervised` catch-up (`MemoryMax=6000M`, `MemorySwapMax=512M`, `cpu-threads=2`, `max-files=15`, `oom-score-adj=900`, steady `~2.1–2.5 GiB` RSS, `7.1 GiB` host RAM available).
+2. **Audio & Transcripts:** `TalkerACR/All/`: `15,780` recordings; `conversations/`: `12,188` `status: golden`; `conversations_diarized/`: **`11,979`** Golden transcripts (`~209` remaining). `dev-phone` received `4` real `aim-recorder` v0.2.0 `.m4a` + Schema v2 `.props` files (`delta_dev-phone_20261228T174857Z.zip`); Operator validated voice memos `#1` clarity and `-18 LUFS`-normalized cellular calls beating TalkerACR (`369` vs `327` words Call #1).
 3. **Daily Notes, Email Vaults & Clusters (`11` Total Vaults in UI):**
-   * `primary` (`conversations/daily_notes/`): **`2,253`** Daily Notes (`47,879` LanceDB chunks) + `11,521+` media files.
-   * `cluster:business` (`conversations/clusters/business/daily_notes/`): **`2,297`** Daily Notes (`20,965` LanceDB chunks; `AIM_EMAIL_CLUSTERS_JSON='{"business":["team_work","ops_work"]}'`).
-   * `mailbox:team_work`: **`1,811`** Daily Notes (**`25,396`** raw `.eml` archived); `mailbox:ops_work`: **`1,939`** Daily Notes (**`40,547`** raw `.eml` archived) — **`65,943` raw `.eml` total**.
-   * Personal Gmail OAuth token (`conversations/.oauth_tokens/google_brianv1981_gmail.com.json`) is preserved on disk and kept OUT of `.env` email sync per Operator instruction.
-4. **LanceDB (`talker_cartridge.lance`):** **`231,288`** total rows (`71,404` `daily_note` chunks: `47,879` primary, `20,965` `cluster:business`, `1,096` `gcal:ops_example.com`, `1,052` `gcal:external_cal_gmail.com`, `310` `Holidays`, `83` `team_work`, `17` `brianv1981`, `2` `Facebook`; live Ollama `nomic-embed-text:latest` vector search verified). Agent handbook DB (`joshua_os/memory_lance`): healthy (`./aim doctor` all `[OK]`, `99` fragments).
-5. **Google Calendars (`3` Live OAuth Accounts, `7` Calendars — ALL Strictly Isolated-Only):** All `6` populated calendars indexed into LanceDB; `ops@example.com` (`1,448+` work jobs, full read/write), `external@example.com` (External Partner, preserved isolated), `team@work.example.com`, `owner@example.com`. Note: investigate why each 15-min cycle logs `GCal: +951` (likely shared calendar IDs across Slots 1–3 colliding in manifest `syncToken`).
+   * `primary` (`conversations/daily_notes/`): `2,253+` Daily Notes (`47,879` LanceDB chunks) + `11,521+` media files.
+   * `cluster:business` (`conversations/clusters/business/daily_notes/`): `2,297` Daily Notes (`20,965` LanceDB chunks; `23,233` ingested email entries out of `65,943` raw `.eml` — `57.6%` raw promo noise, `65%` already filtered out; minor `Alignable`/`Meetup`/`Nextdoor` leaks remain if Operator wants to tighten).
+   * `mailbox:team_work`: `1,811` Daily Notes (`25,396` raw `.eml`); `mailbox:ops_work`: `1,939` Daily Notes (`40,547` raw `.eml`). `owner@example.com` confirmed **NOT** synced.
+4. **LanceDB (`talker_cartridge.lance`):** **`231,288`** total rows (`71,404` `daily_note` chunks across `primary`, `cluster:business`, and all `6` populated `gcal:*` namespaces; live Ollama `nomic-embed-text:latest` vector search verified). Agent handbook DB (`joshua_os/memory_lance`): `131+` fragments, `./aim doctor` all `[OK]`.
+5. **Google Calendars (`3` Live OAuth Accounts, `7` Calendars — ALL Strictly Isolated-Only):** All `6` populated calendars indexed into LanceDB; `ops@example.com` (`1,448+` work jobs, full read/write), `external@example.com` (External Partner, preserved isolated), `team@work.example.com`, `owner@example.com`. Confirmed `GCal: +951` per-cycle re-fetch = `en.usa#holiday` (`317` events × `3` slots colliding on `cal_id` in `.gcal_manifest.json`).
 6. **Public `aim-vessel` & Private Offline `offline-assistant`:**
-   * **[BrianV1981/aim-vessel](https://github.com/BrianV1981/aim-vessel)** (`v0.1.0`, `7f9c426`, `/path/to/aim-vessel`): Public harness-agnostic autopilot runtime (`300k` warn / `500k` cliff Baton-Relay `conversations.db`, `VesselMemory`, Two-Tier `ToolRegistry` + `inbound_email` firewall, `6/6` tests + `bwrap` smoke passed), linked in `BrianV1981/aim-ecosystem` (`638cea4`).
-   * **`/path/to/offline-assistant/`** (`067fcdb`, **ZERO GitHub remote + `pre-push` block**): Aligned onto `aim-vessel` v0.1.0 (`VESSEL.md`, `profile.md`, `config/vessel.json`, `conversations.db`, `scripts/concierge_toolpack.py`, `3/3` tests + live `bwrap` check passed).
-7. **Delta Sync Vault (`conversations/delta_inbox/`):** `prod-primary/` (`10` ZIPs, `767 MB`, staging auto-cleaned); `dev-phone/` (`33` ZIPs, `1.3 GB` — **INTENTIONALLY PRESERVED**).
+   * **[BrianV1981/aim-vessel](https://github.com/BrianV1981/aim-vessel)** (`v0.1.0`, `7f9c426`, `/path/to/aim-vessel`): Public harness-agnostic autopilot runtime (`300k`/`500k` Baton-Relay `conversations.db`, `VesselMemory`, Two-Tier `ToolRegistry` + `inbound_email` firewall, `6/6` tests + `bwrap` smoke), linked in `BrianV1981/aim-ecosystem` (`638cea4`).
+   * **`/path/to/offline-assistant/`** (`067fcdb`, **ZERO GitHub remote + `pre-push` block**): Aligned onto `aim-vessel` v0.1.0 (`3/3` tests + live `bwrap` check passed).
+7. **Delta Sync Vault (`conversations/delta_inbox/`):** `prod-primary/` (`22+` ZIPs, staging auto-cleaned); `dev-phone/` (`36` ZIPs, `1.3 GB` — **INTENTIONALLY PRESERVED**).
 
 ---
 
 ## 4. IMPLEMENTATION STRATEGY
 1. **Maintain GitOps Integrity:** Application code/tracked docs MUST use `./aim fix <issue>` and `./aim promote` (`AGENTS.md` §8); `memory-wiki/` and `HANDOFF.md` push directly to `origin/main` (`AGENTS.md` §9).
-2. **Preserve Test Suite Health:** Always run `/path/to/aim-calendar/.venv/bin/python3 -u -m unittest discover -s core -p "test_*.py"` (**`108/108`** currently passing) before promoting any branch.
+2. **Preserve Test Suite & CI Health:** Always run `/path/to/aim-calendar/.venv/bin/python3 -u -m unittest discover -s core -p "test_*.py"` (**`117/117`** currently passing) before promoting any branch, and verify `.github/workflows/ci.yml` passes green on `main` (`TZ=America/New_York`).
 3. **Keep Ecosystem Modular (`aim-connect` = Host Shell, `aim-calendar` = Sovereign Plugin):** Continue evolving `core/web_ui.py` + `aim-plugin.json` standalone-first while staying 100% aligned with `aim-connect`'s 4-theme tokens (`aim-ui-theme`) and onboarding contract (`core/onboard.py --schema --json`).
 4. **A-Mail Cross-OS Protocol (`AGENTS.md` §8c):** Always omit `--wake` when messaging Windows 11 `agy-desktop-sidecar` agents (`aim-mobile-backup`, `aim-sms`) and require `--operator-approved` for new outbound dispatches.
 
@@ -146,6 +148,6 @@ Current verified data horizons & runtime state as of `2026-12-28 08:19 EST`:
 ---
 
 ## 9. IMMEDIATE NEXT STEPS
-1. Resume the remaining `341` Golden call diarizations in a detached `tmux` session (`aim_diarize`): `PYTHONPATH=/path/to/aim-calendar .venv/bin/python3 -u core/batch_diarize.py && .venv/bin/python3 -u core/build_cartridge.py && .venv/bin/python3 -u core/ingest_sms.py && .venv/bin/python3 -u core/ingest_to_lancedb.py && .venv/bin/python3 -u core/calendar_sync.py --recent 7`.
-2. In a clean worktree (`./aim fix <issue>`), fix `core/gcal_client.py` UTC-to-local formatting, cluster-merge double-bullet (`- - **[`), and the `+951` per-cycle `syncToken` re-fetch (shared calendar IDs across Slots 1–3).
-3. Ask the Operator whether to install `aim-calendar-ui.service` (`.venv/bin/python3 core/web_ui.py --install-systemd`), wire a 30-min `bwrap` triage timer + interactive SSE chat loop for `aim-vessel`/`offline-assistant`, or begin `aim-connect` plugin mounting via `aim-plugin.json`.
+1. Check `tmux has-session -t aim_diarize`, `conversations_diarized/` count (`12,188` target), and `/path/to/.gemini/antigravity-cli/brain/06f49540-753b-409b-bdec-32ec46f4d4f1/scratch/diarize_safe.log` to confirm the OOM-guarded diarization catch-up + cartridge/LanceDB refresh finished cleanly.
+2. With Operator approval, open a clean worktree (`./aim fix <issue>`) to fix `core/gcal_client.py` (`account::cal_id` `syncToken` key fixing `+951` re-fetch, UTC→local display, double-bullet cluster merge) + `core/batch_ingest.py` Schema v2 local-time preference from `started_at_iso`.
+3. Ask the Operator which next build track to prioritize: (a) scoped MCP server (`:8767`, modeled on `~/aim-mcp`) for Alex's **Muse** client + Shadow-Mode Morning Briefing runner on `offline-assistant`, (b) tightening `core/ingest_email.py` bulk noise blocklist (`Alignable`/`Meetup`/`Nextdoor`), or (c) installing `aim-calendar-ui.service` (`--install-systemd`) / mounting `aim-calendar` into `aim-connect`.
