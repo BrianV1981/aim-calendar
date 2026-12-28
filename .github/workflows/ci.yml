@@ -36,4 +36,5 @@ jobs:
       - name: Run full test suite (pytest)
         env:
           PYTHONPATH: .
+          TZ: America/New_York
         run: python -m pytest -v core/
