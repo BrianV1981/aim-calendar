@@ -1,8 +1,8 @@
 # A.I.M. Calendar — Engineering Handoff
 
-> **Updated:** 2026-12-28T03:09:00-05:00
+> **Updated:** 2026-12-28T04:05:00-05:00
 > **Updated by:** Agent (Session ID: 36f873c3-5152-4eb2-abf3-bd582e71794a)
-> **Priority Mission:** Verify Completion of Live `aim_diarize` (`classify_calls` → `batch_diarize` on `701` New Calls) & `aim_email_sync` Backfill (Confirm `aim-sync.timer` Re-Enabled), Index Work Google Calendar (`1,448` Jobs) into LanceDB, Optionally Install `aim-ui.service`, and Refine Standalone UI / `aim-connect` Plugin Integration
+> **Priority Mission:** Verify Completion of Live `aim_diarize` & `aim_email_sync` Backfills (Confirm `aim-sync.timer` Re-Enabled), Index Google Calendar History into LanceDB, Optionally Enable `aim-calendar-ui.service`, and Wire Scheduled `bwrap` Cron / Dedicated Email for Private Offline Co-Agent `/path/to/offline-assistant`
 > **Operator:** Brian Vasquez (`@BrianV1981`)
 
 ---
@@ -21,6 +21,7 @@
 | 36f873c3 | **Option B Per-Mailbox Isolation, Composable Clusters & `.eml` Hydration (`#34`, `64cf3b8`):** Upgraded `core/ingest_email.py` with atomic per-mailbox vaults (`conversations/mailboxes/<acct>/`), opt-in primary merge (`AIM_EMAIL_MERGE_ACCOUNTS`), composable named clusters (`AIM_EMAIL_CLUSTERS_JSON` → `conversations/clusters/<cluster>/`), 250-msg checkpointing, and `--hydrate-from-archive`; added `--namespace` to `core/ingest_to_lancedb.py` and automatic cluster indexing/calendar sync to `core/sync_daemon.sh`. Connected 2 business OAuth mailboxes (`team_work` & `ops_work` → `business` cluster; personal Gmail token preserved/isolated) and hydrated/archived `46,453+` raw `.eml` files. | ✅ RESOLVED |
 | 36f873c3 | **Multi-Account Bi-Directional Google Calendar (`#35`–`#39`, `e1b539d` → `f2eed88`):** Built `core/gcal_client.py` (paginated history + `syncToken` delta sync + `410` reset + live CRUD & popup/email reminders) and Module #2 `core/wizards/gcal_wizard.py` (`python3 core/onboard.py gcal`) with multi-slot `AIM_GCAL_N_*`, known-account picker, primary-first sorting, multi-choice isolation/cluster & IANA timezone pickers (`EST/CST/PST` normalization), and `sync_daemon.sh`/`calendar_sync.py` wiring. Connected 3 isolated Google Calendar accounts (`7` calendars, `3,053` active events, incl. `1,448` work jobs) and verified live write + email/popup reminders. | ✅ RESOLVED |
 | 36f873c3 | **Standalone SaaS Emerald Matrix Web UI & `aim-plugin.json` v1 (`#40`–`#41`, `1994a74`, `1887f6a`):** Built zero-dependency stdlib server `core/web_ui.py` (`127.0.0.1:8766`, live in `tmux` session `aim_calendar_ui`), `aim-plugin.json` v1 manifest (ready for `aim-connect` host mounting), and SaaS-tier `core/web/index.html` adopting `aim-connect`'s 4 official semantic themes (`emerald`/`oled`/`light`/`navy`), official SVG `icon.svg`/`favicon.svg`, AIM-Analyst `.ld-mask-glass` refractive frames, Spotlight KPI cards, `Ctrl+K` Command Palette, Timeline/Month Navigator/Lightbox, and live Google Calendar scheduler/editor. Verified **`106/106`** unit tests on `main`, `0` open issues. | ✅ RESOLVED |
+| 36f873c3 | **v1.4.0 Canonical User's Guide, Interactive Web Onboarding Wizard & Offline Co-Agent Bootstrap (`#42`, `d63c18d`):** Authored `docs/USER_GUIDE.md` wired identically into `core/onboard.py` (`--guide`, `--guide-section`, `--guide --json`, menu `g`) and `core/web_ui.py` (`GET /api/docs/user-guide` + in-app **User's Guide** tab); added `POST /api/onboard/<module>/test|apply` (shared `core/wizards/` contract with `set_routing`, `oauth_browser`, `sync_history`), interactive Web UI **Onboarding & Control** tab, optional `core/web_ui.py --install-systemd`, and updated `README.md`/`CHANGELOG.md`/`VERSION`/`aim-plugin.json` (`108/108` tests on `main`, `:8766` UI restarted on `v1.4.0`). Bootstrapped decoupled private offline co-agent `/path/to/offline-assistant/` (`5cca816`, zero remote + `pre-push` block, `bwrap` sandbox verified blocking host `.env`, working two-tier Auto-Handoff → Auto-Wiki consolidator). | ✅ RESOLVED |
 
 ---
 
@@ -41,8 +42,8 @@ A.I.M. Calendar (Actual Intelligent Memory Calendar) is an Enterprise Exocortex 
 
 ---
 
-## 2. YOUR MISSION: CLOSE OUT LIVE BACKFILLS, INDEX GCAL HISTORY & POLISH STANDALONE UI / PLUGIN ECOSYSTEM
-`aim-calendar` `main` (`1887f6a`) has **`106/106`** unit tests passing, **`0`** open issues, and three live background `tmux` sessions (`aim_diarize`, `aim_email_sync`, `aim_calendar_ui` on `http://127.0.0.1:8766`).
+## 2. YOUR MISSION: CLOSE OUT LIVE BACKFILLS, INDEX GCAL HISTORY & WIRE SANDBOXED CO-AGENT CADENCE
+`aim-calendar` `main` (`d63c18d`, **`v1.4.0`**) has **`108/108`** unit tests passing, **`0`** open issues, three live background `tmux` sessions (`aim_diarize`, `aim_email_sync`, `aim_calendar_ui` on `http://127.0.0.1:8766`), and a freshly bootstrapped private offline co-agent at `/path/to/offline-assistant/` (`5cca816`).
 
 ### Execution Queue (in order)
 #### 1️⃣ Verify `aim_diarize` & `aim_email_sync` Completion + Confirm `aim-sync.timer` Re-Enabled
@@ -57,21 +58,21 @@ A.I.M. Calendar (Actual Intelligent Memory Calendar) is an Enterprise Exocortex 
 **Fix:** Run `/path/to/aim-calendar/.venv/bin/python3 core/gcal_client.py sync --index-lancedb` (or index `conversations/gcal/ops_example.com/daily_notes/` under `--namespace gcal:ops_example.com`) and, with Operator approval, fix UTC-to-local display & double-bullet formatting in a clean worktree.
 **Key files:** `/path/to/aim-calendar/core/gcal_client.py`, `/path/to/aim-calendar/core/ingest_to_lancedb.py`
 
-#### 3️⃣ Gather Operator Feedback on Standalone SaaS UI (`:8766`) & Optional `aim-ui.service`
-**Problem:** `core/web_ui.py` (`1887f6a`) is running in detached `tmux` (`aim_calendar_ui`) on `http://127.0.0.1:8766` and survives until reboot, not yet installed as a systemd user unit.
-**Fix:** Incorporate any UI polish requests from Operator, optionally add an `aim-ui.service` systemd user unit (`--host 127.0.0.1 --port 8766`), and prepare `aim-connect` plugin mounting using `aim-plugin.json`.
-**Key files:** `/path/to/aim-calendar/core/web_ui.py`, `/path/to/aim-calendar/core/web/index.html`, `/path/to/aim-calendar/aim-plugin.json`
+#### 3️⃣ Optional `aim-calendar-ui.service`, `aim-connect` Mounting & Co-Agent Scheduled Cadence
+**Problem:** `core/web_ui.py` (`v1.4.0`, `d63c18d`) now supports `--install-systemd` (`aim-calendar-ui.service`) and is live in `tmux` (`aim_calendar_ui`). The private offline concierge co-agent at `/path/to/offline-assistant/` is verified inside `bwrap` (`scripts/launch_bwrap.sh`), ready for a periodic systemd timer / dedicated assistant email address when Operator chooses.
+**Fix:** With Operator confirmation, optionally run `.venv/bin/python3 core/web_ui.py --install-systemd`, wire a 30-min `bwrap` triage/auto-handoff timer + dedicated assistant email for `offline-assistant`, and mount `aim-calendar` in `aim-connect` via `aim-plugin.json`.
+**Key files:** `/path/to/aim-calendar/core/web_ui.py`, `/path/to/aim-calendar/aim-plugin.json`, `/path/to/offline-assistant/AGENTS.md`
 
 ---
 
 ## 3. DETAILED ANALYSIS / BREAKDOWN
-Current verified data horizons & runtime state as of `2026-12-28 03:09 EST`:
+Current verified data horizons & runtime state as of `2026-12-28 04:05 EST`:
 1. **Live Services & `tmux` Sessions:**
    * `aim-receiver.service`: `active (running)`, `enabled`, bound to `0.0.0.0:8765`, LAN IP `192.168.4.20`.
    * `aim-sync.timer`: intentionally `inactive` while `aim_email_sync` finishes initial Option B backfill (auto-restarted by `run_email_option_b.sh` upon completion).
-   * `aim_calendar_ui` (`tmux`): `active`, serving SaaS Emerald Matrix UI at `http://127.0.0.1:8766` (`GET /`, `/icon.svg`, `/favicon.svg`, `/api/health` all `200 OK`).
+   * `aim_calendar_ui` (`tmux`): `active` (PID `392676`), serving **`v1.4.0`** SaaS Emerald Matrix UI + User's Guide + Interactive Onboarding Wizard at `http://127.0.0.1:8766` (`GET /`, `/api/health`, `/api/docs/user-guide` all `200 OK`).
    * `aim_diarize` (`tmux`): `active`, finished `15,761 / 15,761` (`100%`) drafts with `0` OOMs; currently running `core/classify_calls.py` (PID `273255`) → `batch_diarize.py` → `build_cartridge.py` → `ingest_sms.py` → `ingest_to_lancedb.py` → `calendar_sync.py`.
-   * `aim_email_sync` (`tmux`): `active`, running `core/ingest_email.py --checkpoint-every 250` (PID `206209`).
+   * `aim_email_sync` (`tmux`): `active`, running `core/ingest_email.py --checkpoint-every 250` (PID `206209`; **`53,844`** raw `.eml` files archived so far across business vaults).
 2. **Audio & Transcripts:** `TalkerACR/All/`: **`15,761`** `.amr` + `.props/*.json`; `conversations/`: **`15,761`** (`100%`) drafts; `conversations_diarized/`: `11,622` historical Golden + `701` new `prod-primary` calls currently moving through `classify_calls.py` → `batch_diarize.py`.
 3. **Daily Notes, Email Vaults & Clusters (`11` Total Vaults in UI):**
    * `primary` (`conversations/daily_notes/`): **`2,245`** Daily Notes + **`11,521`** media files.
@@ -88,7 +89,7 @@ Current verified data horizons & runtime state as of `2026-12-28 03:09 EST`:
 
 ## 4. IMPLEMENTATION STRATEGY
 1. **Maintain GitOps Integrity:** Application code/tracked docs MUST use `./aim fix <issue>` and `./aim promote` (`AGENTS.md` §8); `memory-wiki/` and `HANDOFF.md` push directly to `origin/main` (`AGENTS.md` §9).
-2. **Preserve Test Suite Health:** Always run `/path/to/aim-calendar/.venv/bin/python3 -u -m unittest discover -s core -p "test_*.py"` (**`106/106`** currently passing) before promoting any branch.
+2. **Preserve Test Suite Health:** Always run `/path/to/aim-calendar/.venv/bin/python3 -u -m unittest discover -s core -p "test_*.py"` (**`108/108`** currently passing) before promoting any branch.
 3. **Keep Ecosystem Modular (`aim-connect` = Host Shell, `aim-calendar` = Sovereign Plugin):** Continue evolving `core/web_ui.py` + `aim-plugin.json` standalone-first while staying 100% aligned with `aim-connect`'s 4-theme tokens (`aim-ui-theme`) and onboarding contract (`core/onboard.py --schema --json`).
 4. **A-Mail Cross-OS Protocol (`AGENTS.md` §8c):** Always omit `--wake` when messaging Windows 11 `agy-desktop-sidecar` agents (`aim-mobile-backup`, `aim-sms`) and require `--operator-approved` for new outbound dispatches.
 
@@ -109,7 +110,8 @@ Current verified data horizons & runtime state as of `2026-12-28 03:09 EST`:
 ---
 
 ## 6. KEY PATHS
-*   **Standalone SaaS Web UI & Plugin Manifest:** `/path/to/aim-calendar/core/web_ui.py`, `/path/to/aim-calendar/core/web/index.html`, `/path/to/aim-calendar/core/web/icon.svg`, `/path/to/aim-calendar/aim-plugin.json`
+*   **Standalone SaaS Web UI, User's Guide & Plugin Manifest:** `/path/to/aim-calendar/core/web_ui.py`, `/path/to/aim-calendar/core/web/index.html`, `/path/to/aim-calendar/docs/USER_GUIDE.md`, `/path/to/aim-calendar/aim-plugin.json`
+*   **Decoupled Private Offline Concierge Co-Agent (NO GitHub remote):** `/path/to/offline-assistant/` (`AGENTS.md`, `config/persona.json`, `scripts/auto_handoff_wiki.py`, `scripts/launch_bwrap.sh`)
 *   **Bi-Directional Google Calendar Engine & Wizard:** `/path/to/aim-calendar/core/gcal_client.py`, `/path/to/aim-calendar/core/wizards/gcal_wizard.py`, `/path/to/aim-calendar/conversations/gcal/`
 *   **Modular Onboarding CLI & Wizards:** `/path/to/aim-calendar/core/onboard.py`, `/path/to/aim-calendar/core/wizards/` (`base.py`, `env_store.py`, `email_wizard.py`, `gcal_wizard.py`, `oauth_flow.py`), `/path/to/aim-calendar/docs/ONBOARDING_WIZARD_CONTRACT.md`
 *   **Option B IMAP Email & Cluster Vaults:** `/path/to/aim-calendar/core/ingest_email.py`, `/path/to/aim-calendar/conversations/mailboxes/`, `/path/to/aim-calendar/conversations/clusters/`, `/path/to/aim-calendar/conversations/.oauth_tokens/`
@@ -142,4 +144,4 @@ Current verified data horizons & runtime state as of `2026-12-28 03:09 EST`:
 ## 9. IMMEDIATE NEXT STEPS
 1. Check `tmux ls`, `sync_daemon.log`, `conversations_diarized/` count, and `systemctl --user is-active aim-sync.timer` to verify `aim_diarize` and `aim_email_sync` completed cleanly and `aim-sync.timer` is active.
 2. Run `/path/to/aim-calendar/.venv/bin/python3 core/gcal_client.py sync --index-lancedb` to index all synced Google Calendar vaults (`1,448` work jobs + others) into LanceDB.
-3. Ask the Operator for feedback on the live SaaS UI (`http://127.0.0.1:8766`) and whether to install `aim-ui.service` or begin `aim-connect` plugin integration via `aim-plugin.json`.
+3. Ask the Operator whether to install `aim-calendar-ui.service` (`.venv/bin/python3 core/web_ui.py --install-systemd`), activate scheduled `bwrap` triage + a dedicated email address for `/path/to/offline-assistant/`, or begin `aim-connect` plugin mounting via `aim-plugin.json`.

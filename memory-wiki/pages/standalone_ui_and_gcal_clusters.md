@@ -1,6 +1,6 @@
 # Option B Composable Clusters, Bi-Directional Google Calendar & Standalone SaaS Web UI
 
-> **Shipped:** 2026-12-28 (`#32`–`#41`, `f02e3b0` → `1887f6a`, `106/106` unit tests)
+> **Shipped:** 2026-12-28 (`#32`–`#42`, `f02e3b0` → `d63c18d`, `108/108` unit tests, `v1.4.0`)
 
 ## 1. Option B Per-Mailbox Isolation & Composable Clusters (`#34`, `64cf3b8`)
 To prevent personal and business email timelines from irreversibly colliding while still supporting multi-mailbox "Brains & Calendars", `core/ingest_email.py` uses **Option B (Atomic Vaults + Composable Clusters)**:
@@ -33,3 +33,10 @@ To prevent personal and business email timelines from irreversibly colliding whi
 ## 4. Pipeline Hardening (`#32`–`#33`, `f02e3b0`, `ce194de`)
 * **Import & Daemon Hardening (`#32`):** Bootstrapped `_REPO_ROOT` `sys.path` in `core/translate_media.py` and `core/calendar_sync.py`; exported `PYTHONPATH` and added unbuffered `-u` flags to `core/sync_daemon.sh`.
 * **OOM-Safe Draft Transcription (`#33`):** Updated `core/batch_ingest.py` to reuse `core/batch_diarize.py`'s 10-minute ffmpeg WAV chunking, RFC-4867 AMR duration + WAV EOF guards, `release_memory()` (`gc.collect()` + `malloc_trim(0)`), smallest-first ordering, and `cpu_threads=4` cap — eliminating exit-137 OOM kills on 4–6 hour `.amr` recordings.
+
+## 5. Canonical User's Guide, Interactive Web Wizard & Decoupled Offline Co-Agent Boundary (`#42`, `d63c18d`, `v1.4.0`)
+* **Single-Source-of-Truth User's Guide (`docs/USER_GUIDE.md`):** Emphasizes `aim-calendar`'s **headless-first** background architecture (UI is optional polish) and wires the exact same structured guide into:
+  * **CLI Dashboard (`core/onboard.py`):** `--guide`, `--guide-section <num|keyword>`, `--guide --json`, and interactive menu option `g`.
+  * **Web UI (`core/web_ui.py` + `core/web/index.html`):** `GET /api/docs/user-guide` + interactive **User's Guide** tab with sticky TOC and copyable bash blocks.
+* **Interactive Web Onboarding Wizard (CLI Preserved as Primary):** Added `POST /api/onboard/<module>/test` and `POST /api/onboard/<module>/apply` backed directly by `core/wizards/` (`EmailWizard` `action="set_routing"` for Option B clusters/isolation; `GCalWizard` `action="oauth_browser"` + `action="sync_history"`), plus optional `core/web_ui.py --install-systemd` (`aim-calendar-ui.service`) and `aim-plugin.json` `v1.4.0`.
+* **Decoupled Private Offline Executive Assistant Architecture (`/path/to/offline-assistant/`):** To preserve `aim-calendar`'s open-source PII hygiene while enabling an autonomous scheduling/triage concierge, business SOPs and client memory live in a **100% offline local git repository** (no remote + `pre-push` hook block) wrapped in `bubblewrap` (`bwrap`). It consumes `aim-calendar` read-only over loopback (`127.0.0.1:8766`, scoped strictly to business sources) and implements a **two-tier autonomous memory loop** (`scripts/auto_handoff_wiki.py`: Short-Term Auto-Handoff `HANDOFF.md` → automatic Long-Term `memory-wiki/` consolidation + offline local git commit).
