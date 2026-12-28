@@ -5,13 +5,23 @@ import wave
 from types import SimpleNamespace
 
 from core.batch_diarize import (
+    EXIT_CODE_LOW_MEMORY,
+    EXIT_CODE_RECYCLE,
+    apply_oom_victim_priority,
+    build_worker_command,
     cleanup_stale_temp_wavs,
     compute_chunk_windows,
     diarize_and_transcribe_file,
     format_diarized_markdown,
     get_amr_exact_duration_seconds,
+    get_available_memory_mb,
+    get_process_rss_mb,
     get_wav_duration_seconds,
+    parse_args,
+    run_supervised,
     select_and_order_amr_files,
+    should_recycle_worker,
+    wait_for_available_memory,
 )
 
 
@@ -235,6 +245,75 @@ class TestBatchDiarizeOOMSafeguards(unittest.TestCase):
             self.assertEqual(len(pipeline_calls), 1)
             self.assertIn("[SPEAKER_01] [1.00s -> 2.00s] Main call.", text)
             self.assertIn("[Unknown] [600.00s -> 600.40s] Bye.", text)
+
+    def test_host_memory_parsers_and_oom_score_writer(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            meminfo = os.path.join(tmpdir, "meminfo")
+            with open(meminfo, "w", encoding="utf-8") as f:
+                f.write("MemTotal:       16384000 kB\nMemAvailable:    6291456 kB\n")
+            self.assertAlmostEqual(get_available_memory_mb(meminfo), 6144.0, places=2)
+
+            status = os.path.join(tmpdir, "status")
+            with open(status, "w", encoding="utf-8") as f:
+                f.write("Name:\tpython3\nVmRSS:\t 3145728 kB\n")
+            self.assertAlmostEqual(get_process_rss_mb(status), 3072.0, places=2)
+
+            oom_adj = os.path.join(tmpdir, "oom_score_adj")
+            self.assertTrue(apply_oom_victim_priority(900, proc_path=oom_adj))
+            with open(oom_adj, "r", encoding="utf-8") as f:
+                self.assertEqual(f.read().strip(), "900")
+
+    def test_wait_for_available_memory_backs_off_then_proceeds_or_pauses(self):
+        readings = iter([1800.0, 2100.0, 3200.0])
+        sleeps = []
+        ok = wait_for_available_memory(
+            2500.0,
+            wait_seconds=5.0,
+            max_retries=4,
+            avail_fn=lambda: next(readings),
+            sleep_fn=sleeps.append,
+        )
+        self.assertTrue(ok)
+        self.assertEqual(sleeps, [5.0, 5.0])
+
+        sleeps2 = []
+        blocked = wait_for_available_memory(
+            2500.0,
+            wait_seconds=2.0,
+            max_retries=2,
+            avail_fn=lambda: 1200.0,
+            sleep_fn=sleeps2.append,
+        )
+        self.assertFalse(blocked)
+        self.assertEqual(sleeps2, [2.0, 2.0])
+
+    def test_should_recycle_worker_on_file_count_or_rss_ceiling(self):
+        self.assertEqual(should_recycle_worker(5, max_files=20, max_rss_mb=3600, rss_fn=lambda: 2200.0)[0], False)
+        rec_files, reason_files = should_recycle_worker(20, max_files=20, max_rss_mb=3600, rss_fn=lambda: 2200.0)
+        self.assertTrue(rec_files)
+        self.assertIn("--max-files 20", reason_files)
+
+        rec_rss, reason_rss = should_recycle_worker(3, max_files=20, max_rss_mb=3600, rss_fn=lambda: 3750.0)
+        self.assertTrue(rec_rss)
+        self.assertIn("--max-rss-mb 3600", reason_rss)
+
+    def test_build_worker_command_wraps_with_systemd_run_and_supervised_loop_recycles(self):
+        args = parse_args(["--supervised", "--cgroup-memory-max", "4500M", "--cgroup-swap-max", "256M"])
+        cmd = build_worker_command(args, python_executable="/venv/python3", script_path="/app/core/batch_diarize.py", systemd_run_path="/usr/bin/systemd-run")
+        self.assertEqual(cmd[:7], ["/usr/bin/systemd-run", "--user", "--scope", "-p", "MemoryMax=4500M", "-p", "MemorySwapMax=256M"])
+        self.assertIn("--max-files", cmd)
+        self.assertNotIn("--supervised", cmd)
+
+        # Simulate: batch 1 recycles (42), batch 2 low RAM (43), batch 3 completes (0)
+        codes = iter([EXIT_CODE_RECYCLE, EXIT_CODE_LOW_MEMORY, 0])
+        sleeps = []
+        rc = run_supervised(
+            args,
+            run_fn=lambda c, check=False: SimpleNamespace(returncode=next(codes)),
+            sleep_fn=sleeps.append,
+        )
+        self.assertEqual(rc, 0)
+        self.assertEqual(sleeps, [2.0, 30.0])
 
 
 if __name__ == "__main__":

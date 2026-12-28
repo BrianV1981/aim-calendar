@@ -1,9 +1,12 @@
 import os
 import re
 import gc
+import sys
 import glob
+import time
 import wave
 import ctypes
+import shutil
 import argparse
 import traceback
 import subprocess
@@ -17,6 +20,16 @@ ERROR_LOG = "diarize_errors.log"
 MODEL_SIZE = "large-v3"
 DEFAULT_CHUNK_SECONDS = 600  # 10-minute chunks keep Pyannote + Whisper RAM bounded
 DEFAULT_CPU_THREADS = 4      # Caps PyTorch / CTranslate2 per-thread memory arenas
+DEFAULT_OOM_SCORE_ADJ = 900  # Ensures Linux kills only the diarizer if RAM runs dry
+DEFAULT_MIN_AVAILABLE_MB = 2500.0  # Host MemAvailable floor before starting next file
+DEFAULT_MAX_RSS_MB = 3600.0  # Worker RSS ceiling triggering clean C++ arena recycle
+DEFAULT_SUPERVISED_MAX_FILES = 20  # Recycle worker every N files in --supervised mode
+DEFAULT_MEM_WAIT_SECONDS = 15.0
+DEFAULT_MEM_WAIT_MAX_RETRIES = 20
+DEFAULT_CGROUP_MEMORY_MAX = "4500M"
+DEFAULT_CGROUP_SWAP_MAX = "256M"
+EXIT_CODE_RECYCLE = 42       # Planned recycle so OS reclaims PyTorch/CTranslate2 arenas
+EXIT_CODE_LOW_MEMORY = 43    # Host MemAvailable stayed below floor after retries
 AMR_BYTES_PER_SEC_ESTIMATE = 1600.0
 MIN_CHUNK_AUDIO_SECONDS = 0.1
 MIN_DIARIZE_CHUNK_SECONDS = 1.0
@@ -55,6 +68,164 @@ def release_memory():
         libc.malloc_trim(0)
     except Exception:
         pass
+
+
+def apply_oom_victim_priority(score=DEFAULT_OOM_SCORE_ADJ, proc_path="/proc/self/oom_score_adj"):
+    """
+    Raises this process's Linux OOM score (0..1000) so that if the host runs out
+    of memory, the kernel sacrifices ONLY this worker rather than tmux or sibling agents.
+    Unprivileged users may always increase their own oom_score_adj.
+    """
+    if score is None:
+        return False
+    clamped = max(0, min(1000, int(score)))
+    try:
+        with open(proc_path, "w", encoding="utf-8") as f:
+            f.write(str(clamped))
+        return True
+    except OSError:
+        return False
+
+
+def get_available_memory_mb(meminfo_path="/proc/meminfo"):
+    """Returns host MemAvailable in MiB from /proc/meminfo, or None if unavailable."""
+    try:
+        with open(meminfo_path, "r", encoding="utf-8") as f:
+            for line in f:
+                if line.startswith("MemAvailable:"):
+                    parts = line.split()
+                    if len(parts) >= 2:
+                        return int(parts[1]) / 1024.0
+    except (OSError, ValueError):
+        return None
+    return None
+
+
+def get_process_rss_mb(status_path="/proc/self/status"):
+    """Returns current process VmRSS in MiB from /proc/self/status, or None if unavailable."""
+    try:
+        with open(status_path, "r", encoding="utf-8") as f:
+            for line in f:
+                if line.startswith("VmRSS:"):
+                    parts = line.split()
+                    if len(parts) >= 2:
+                        return int(parts[1]) / 1024.0
+    except (OSError, ValueError):
+        return None
+    return None
+
+
+def wait_for_available_memory(
+    min_available_mb=DEFAULT_MIN_AVAILABLE_MB,
+    *,
+    wait_seconds=DEFAULT_MEM_WAIT_SECONDS,
+    max_retries=DEFAULT_MEM_WAIT_MAX_RETRIES,
+    avail_fn=get_available_memory_mb,
+    sleep_fn=time.sleep,
+):
+    """
+    Pre-flight RAM gate before starting a file. If host MemAvailable is below
+    `min_available_mb`, trims memory and backs off cleanly instead of triggering OOM.
+    Returns True when safe to proceed, or False if memory stays below the floor.
+    """
+    if not min_available_mb or min_available_mb <= 0:
+        return True
+
+    for attempt in range(max(0, int(max_retries)) + 1):
+        avail = avail_fn()
+        if avail is None or avail >= min_available_mb:
+            return True
+        release_memory()
+        if attempt >= max_retries:
+            print(
+                f"[OOM-GUARD] Host MemAvailable ({avail:.0f} MiB) stayed below "
+                f"--min-available-mb ({min_available_mb:.0f} MiB) after {max_retries} wait(s); pausing worker cleanly."
+            )
+            return False
+        print(
+            f"[OOM-GUARD] Low host RAM ({avail:.0f} MiB < {min_available_mb:.0f} MiB); "
+            f"backing off {wait_seconds:.0f}s ({attempt + 1}/{max_retries})..."
+        )
+        sleep_fn(wait_seconds)
+    return False
+
+
+def should_recycle_worker(
+    processed_count,
+    *,
+    max_files=0,
+    max_rss_mb=DEFAULT_MAX_RSS_MB,
+    rss_fn=get_process_rss_mb,
+):
+    """
+    Decides whether the worker should exit cleanly (EXIT_CODE_RECYCLE) so a fresh
+    process can continue without PyTorch/CTranslate2 C++ heap fragmentation creep.
+    Returns (should_recycle: bool, reason: str).
+    """
+    if max_files and max_files > 0 and processed_count >= max_files:
+        return True, f"processed {processed_count} files (--max-files {max_files})"
+    if max_rss_mb and max_rss_mb > 0:
+        rss = rss_fn()
+        if rss is not None and rss >= max_rss_mb:
+            return True, f"worker RSS {rss:.0f} MiB >= --max-rss-mb {max_rss_mb:.0f} MiB"
+    return False, ""
+
+
+def build_worker_command(
+    args,
+    *,
+    python_executable=None,
+    script_path=None,
+    systemd_run_path=None,
+    max_files_per_worker=DEFAULT_SUPERVISED_MAX_FILES,
+):
+    """Builds the isolated worker command used by --supervised mode."""
+    py = python_executable or sys.executable
+    script = script_path or os.path.abspath(__file__)
+    worker_cmd = [
+        py,
+        "-u",
+        script,
+        "--source-dir",
+        args.source_dir,
+        "--output-dir",
+        args.output_dir,
+        "--original-md-dir",
+        args.original_md_dir,
+        "--chunk-seconds",
+        str(args.chunk_seconds),
+        "--cpu-threads",
+        str(args.cpu_threads),
+        "--max-mb",
+        str(args.max_mb),
+        "--min-available-mb",
+        str(args.min_available_mb),
+        "--max-rss-mb",
+        str(args.max_rss_mb),
+        "--max-files",
+        str(args.max_files if args.max_files > 0 else max_files_per_worker),
+        "--oom-score-adj",
+        str(args.oom_score_adj),
+        "--mem-wait-seconds",
+        str(args.mem_wait_seconds),
+        "--mem-wait-max-retries",
+        str(args.mem_wait_max_retries),
+    ]
+    if args.no_sort_by_size:
+        worker_cmd.append("--no-sort-by-size")
+    if args.skip_file:
+        worker_cmd += ["--skip-file", args.skip_file]
+
+    cgroup_mem = (getattr(args, "cgroup_memory_max", "") or "").strip()
+    cgroup_swap = (getattr(args, "cgroup_swap_max", "") or "").strip()
+    sd_run = systemd_run_path if systemd_run_path is not None else shutil.which("systemd-run")
+    if cgroup_mem and cgroup_mem.lower() != "none" and sd_run:
+        prefix = [sd_run, "--user", "--scope", "-p", f"MemoryMax={cgroup_mem}"]
+        if cgroup_swap and cgroup_swap.lower() != "none":
+            prefix += ["-p", f"MemorySwapMax={cgroup_swap}"]
+        prefix.append("--")
+        return prefix + worker_cmd
+    return worker_cmd
 
 
 def setup_directories(output_dir=OUTPUT_DIR):
@@ -333,7 +504,23 @@ def process_all_files(
     max_mb=0.0,
     sort_by_size=True,
     skip_file=None,
+    min_available_mb=DEFAULT_MIN_AVAILABLE_MB,
+    max_rss_mb=DEFAULT_MAX_RSS_MB,
+    max_files=0,
+    oom_score_adj=DEFAULT_OOM_SCORE_ADJ,
+    mem_wait_seconds=DEFAULT_MEM_WAIT_SECONDS,
+    mem_wait_max_retries=DEFAULT_MEM_WAIT_MAX_RETRIES,
 ):
+    if apply_oom_victim_priority(oom_score_adj):
+        print(f"[OOM-GUARD] Set /proc/self/oom_score_adj={oom_score_adj} (host fleet protected).")
+
+    if not wait_for_available_memory(
+        min_available_mb,
+        wait_seconds=mem_wait_seconds,
+        max_retries=mem_wait_max_retries,
+    ):
+        return EXIT_CODE_LOW_MEMORY
+
     hf_token = resolve_hf_token()
     if not hf_token:
         raise RuntimeError("HF_TOKEN environment variable (or ~/.cache/huggingface/token) is required for Pyannote diarization.")
@@ -372,7 +559,7 @@ def process_all_files(
         )
     except Exception as e:
         print(f"Failed to load Pyannote: {e}")
-        return
+        return 1
 
     amr_files = select_and_order_amr_files(source_dir, sort_by_size=sort_by_size)
     total_files = len(amr_files)
@@ -381,6 +568,7 @@ def process_all_files(
     processed_count = 0
     skipped_count = 0
     error_count = 0
+    exit_code = 0
 
     for index, amr_file in enumerate(amr_files, 1):
         base_name = os.path.splitext(amr_file)[0]
@@ -418,6 +606,14 @@ def process_all_files(
                 skipped_count += 1
                 continue
 
+        if not wait_for_available_memory(
+            min_available_mb,
+            wait_seconds=mem_wait_seconds,
+            max_retries=mem_wait_max_retries,
+        ):
+            exit_code = EXIT_CODE_LOW_MEMORY
+            break
+
         size_kb = os.path.getsize(amr_path) / 1024.0
         print(f"[{index}/{total_files}] Diarizing and Transcribing {amr_file} ({size_kb:.1f} KB)...")
 
@@ -436,7 +632,9 @@ def process_all_files(
 
             os.replace(tmp_md_path, final_md_path)
             processed_count += 1
-            print(f"  -> Saved to {final_md_path}")
+            rss_now = get_process_rss_mb()
+            rss_tag = f" (RSS {rss_now:.0f} MiB)" if rss_now is not None else ""
+            print(f"  -> Saved to {final_md_path}{rss_tag}")
 
         except Exception as e:
             error_msg = traceback.format_exc()
@@ -451,13 +649,65 @@ def process_all_files(
                     pass
             release_memory()
 
-    print("\n=== BATCH PROCESSING COMPLETE ===")
+        recycle, reason = should_recycle_worker(
+            processed_count,
+            max_files=max_files,
+            max_rss_mb=max_rss_mb,
+        )
+        if recycle:
+            print(f"[OOM-GUARD] Recycling worker cleanly ({reason}) so Linux reclaims C++ memory arenas.")
+            exit_code = EXIT_CODE_RECYCLE
+            break
+
+    print("\n=== BATCH PROCESSING COMPLETE ===" if exit_code == 0 else "\n=== BATCH WORKER PAUSED / RECYCLING ===")
     print(f"Total processed newly: {processed_count}")
     print(f"Skipped (already done / non-golden): {skipped_count}")
     print(f"Errors (see {ERROR_LOG}): {error_count}")
+    return exit_code
 
 
-def parse_args():
+def run_supervised(args, *, run_fn=subprocess.run, sleep_fn=time.sleep, max_consecutive_failures=5):
+    """
+    Lightweight supervisor loop (~20 MiB RSS) that launches fresh OOM-capped worker
+    subprocesses until all Golden calls are diarized cleanly.
+    """
+    cmd = build_worker_command(args)
+    print(f"[SUPERVISOR] Starting OOM-guarded diarization loop: {' '.join(cmd)}")
+    cycle = 0
+    consecutive_failures = 0
+
+    while True:
+        cycle += 1
+        print(f"\n[SUPERVISOR] --- Worker Cycle #{cycle} ---")
+        res = run_fn(cmd, check=False)
+        rc = int(res.returncode)
+
+        if rc == 0:
+            print(f"[SUPERVISOR] All pending Golden calls complete after {cycle} worker cycle(s).")
+            return 0
+        if rc == EXIT_CODE_RECYCLE:
+            consecutive_failures = 0
+            print("[SUPERVISOR] Planned worker recycle complete; cooling down 2s before next batch...")
+            sleep_fn(2.0)
+            continue
+        if rc == EXIT_CODE_LOW_MEMORY:
+            consecutive_failures += 1
+            if consecutive_failures >= max_consecutive_failures:
+                print(f"[SUPERVISOR] Host RAM remained tight across {consecutive_failures} consecutive cycles; exiting cleanly.")
+                return EXIT_CODE_LOW_MEMORY
+            print(f"[SUPERVISOR] Worker paused for low host RAM; waiting 30s before retry ({consecutive_failures}/{max_consecutive_failures})...")
+            sleep_fn(30.0)
+            continue
+
+        consecutive_failures += 1
+        print(f"[SUPERVISOR] Worker exited unexpectedly with status {rc} ({consecutive_failures}/{max_consecutive_failures}).")
+        if consecutive_failures >= max_consecutive_failures:
+            print("[SUPERVISOR] Aborting after repeated worker failures.")
+            return rc
+        sleep_fn(15.0)
+
+
+def parse_args(argv=None):
     parser = argparse.ArgumentParser(description="OOM-safe batch speaker diarization and Whisper large-v3 transcription.")
     parser.add_argument("--source-dir", default=SOURCE_DIR, help="Directory containing TalkerACR .amr files.")
     parser.add_argument("--output-dir", default=OUTPUT_DIR, help="Directory for diarized Markdown output.")
@@ -467,12 +717,23 @@ def parse_args():
     parser.add_argument("--max-mb", type=float, default=0.0, help="Optional max AMR file size in MB (0 = process all with chunking).")
     parser.add_argument("--no-sort-by-size", action="store_true", help="Disable smallest-first ordering.")
     parser.add_argument("--skip-file", default=None, help="Optional file listing quarantined AMR filenames to skip.")
-    return parser.parse_args()
+    parser.add_argument("--min-available-mb", type=float, default=DEFAULT_MIN_AVAILABLE_MB, help="Pause/back off if host MemAvailable falls below this MiB floor (0 disables).")
+    parser.add_argument("--max-rss-mb", type=float, default=DEFAULT_MAX_RSS_MB, help="Recycle worker cleanly once VmRSS reaches this MiB ceiling (0 disables).")
+    parser.add_argument("--max-files", type=int, default=0, help="Max newly diarized files per worker process before clean recycle (0 = unlimited; supervised defaults to 20).")
+    parser.add_argument("--oom-score-adj", type=int, default=DEFAULT_OOM_SCORE_ADJ, help="Linux /proc/self/oom_score_adj value (0..1000) so OOM kills only this worker.")
+    parser.add_argument("--mem-wait-seconds", type=float, default=DEFAULT_MEM_WAIT_SECONDS, help="Seconds to wait per low-RAM backoff check.")
+    parser.add_argument("--mem-wait-max-retries", type=int, default=DEFAULT_MEM_WAIT_MAX_RETRIES, help="Max low-RAM backoff retries before exiting with code 43.")
+    parser.add_argument("--supervised", action="store_true", help="Run inside a lightweight supervisor loop that recycles workers cleanly and applies systemd-run cgroup caps.")
+    parser.add_argument("--cgroup-memory-max", default=DEFAULT_CGROUP_MEMORY_MAX, help="systemd-run MemoryMax cap for supervised workers (e.g. '4500M', or 'none' to disable).")
+    parser.add_argument("--cgroup-swap-max", default=DEFAULT_CGROUP_SWAP_MAX, help="systemd-run MemorySwapMax cap for supervised workers (e.g. '256M', or 'none' to disable).")
+    return parser.parse_args(argv)
 
 
 if __name__ == "__main__":
     args = parse_args()
-    process_all_files(
+    if args.supervised:
+        raise SystemExit(run_supervised(args))
+    rc = process_all_files(
         source_dir=args.source_dir,
         output_dir=args.output_dir,
         original_md_dir=args.original_md_dir,
@@ -481,4 +742,11 @@ if __name__ == "__main__":
         max_mb=args.max_mb,
         sort_by_size=not args.no_sort_by_size,
         skip_file=args.skip_file,
+        min_available_mb=args.min_available_mb,
+        max_rss_mb=args.max_rss_mb,
+        max_files=args.max_files,
+        oom_score_adj=args.oom_score_adj,
+        mem_wait_seconds=args.mem_wait_seconds,
+        mem_wait_max_retries=args.mem_wait_max_retries,
     )
+    raise SystemExit(rc)
