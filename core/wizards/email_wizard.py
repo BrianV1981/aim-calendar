@@ -17,6 +17,7 @@ Supports:
 
 import getpass
 import imaplib
+import json
 import os
 import socket
 import ssl
@@ -377,7 +378,7 @@ class EmailWizard(WizardModule):
             "description": self.description,
             "category": self.category,
             "presets": EMAIL_PRESETS,
-            "actions": ["oauth_browser", "add", "update", "remove", "set_archive_raw", "dry_run"],
+            "actions": ["oauth_browser", "add", "update", "remove", "set_archive_raw", "set_routing", "dry_run"],
             "fields": [
                 {
                     "name": "preset",
@@ -543,6 +544,51 @@ class EmailWizard(WizardModule):
                 "ok": True,
                 "action": action,
                 "archive_raw": enabled,
+                "status": self.status(env_store),
+            }
+
+        if action == "set_routing":
+            updates: Dict[str, str] = {}
+            if "merge_accounts" in payload:
+                raw_merge = payload.get("merge_accounts")
+                if isinstance(raw_merge, list):
+                    merge_csv = ",".join(str(x).strip() for x in raw_merge if str(x).strip())
+                else:
+                    merge_csv = str(raw_merge or "").strip()
+                updates["AIM_EMAIL_MERGE_ACCOUNTS"] = merge_csv
+            if "clusters" in payload:
+                raw_clusters = payload.get("clusters")
+                if isinstance(raw_clusters, str):
+                    raw_clusters = raw_clusters.strip()
+                    parsed_clusters = json.loads(raw_clusters) if raw_clusters else {}
+                elif isinstance(raw_clusters, dict):
+                    parsed_clusters = raw_clusters
+                else:
+                    return {"ok": False, "action": action, "error": "Field 'clusters' must be a JSON object or JSON string."}
+                if not isinstance(parsed_clusters, dict):
+                    return {"ok": False, "action": action, "error": "Field 'clusters' must map cluster names to account lists."}
+                clean_clusters: Dict[str, List[str]] = {}
+                for cname, members in parsed_clusters.items():
+                    c_key = str(cname).strip()
+                    if not c_key:
+                        continue
+                    if isinstance(members, str):
+                        m_list = [x.strip() for x in members.split(",") if x.strip()]
+                    elif isinstance(members, list):
+                        m_list = [str(x).strip() for x in members if str(x).strip()]
+                    else:
+                        continue
+                    if m_list:
+                        clean_clusters[c_key] = m_list
+                updates["AIM_EMAIL_CLUSTERS_JSON"] = json.dumps(clean_clusters, separators=(",", ":"))
+            if "archive_raw" in payload and payload["archive_raw"] is not None:
+                updates["AIM_EMAIL_ARCHIVE_RAW"] = "1" if bool(payload["archive_raw"]) else "0"
+            if updates:
+                env_store.set_values(updates, section_header="A.I.M. Calendar Email Settings")
+            return {
+                "ok": True,
+                "action": action,
+                "updated_keys": sorted(updates.keys()),
                 "status": self.status(env_store),
             }
 

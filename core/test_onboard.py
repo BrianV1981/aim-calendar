@@ -667,6 +667,55 @@ class TestOAuthBrowserFlowAndXOAUTH2(unittest.TestCase):
         self.assertIn("[DRY-RUN OK]", joined)
         self.assertNotIn("ya29.ui-tok", joined)
 
+    def test_user_guide_cli_and_email_routing_action(self):
+        # 1. Structured loader & --guide --json
+        guide = onboard.load_user_guide()
+        self.assertTrue(guide["ok"])
+        self.assertGreaterEqual(len(guide["sections"]), 6)
+
+        json_out = []
+        rc = onboard.main(["--guide", "--json"], output_fn=json_out.append)
+        self.assertEqual(rc, 0)
+        parsed = json.loads("\n".join(json_out))
+        self.assertTrue(parsed["ok"])
+        self.assertIn("Headless-First", parsed["markdown"])
+
+        # 2. Specific section lookup
+        sec_out = []
+        rc = onboard.main(["--guide-section", "1"], output_fn=sec_out.append)
+        self.assertEqual(rc, 0)
+        self.assertIn("Headless-First Exocortex", "\n".join(sec_out))
+
+        # 3. Interactive CLI dashboard 'g' -> section 2 -> back -> exit
+        hub_inputs = iter(["g", "2", "0", "0"])
+        hub_out = []
+        rc = onboard.main(
+            ["--env-file", self.env_path],
+            input_fn=lambda p: next(hub_inputs),
+            output_fn=hub_out.append,
+        )
+        self.assertEqual(rc, 0)
+        joined = "\n".join(hub_out)
+        self.assertIn("Operator & User's Guide", joined)
+        self.assertIn("Quick Installation & Environment Setup", joined)
+
+        # 4. EmailWizard set_routing action (clusters + merge + archive_raw)
+        wiz = EmailWizard()
+        res = wiz.apply(
+            {
+                "action": "set_routing",
+                "archive_raw": True,
+                "merge_accounts": ["team_work", "ops_work"],
+                "clusters": {"business": ["team_work", "ops_work"]},
+            },
+            self.store,
+        )
+        self.assertTrue(res["ok"])
+        env = self.store.load()
+        self.assertEqual(env["AIM_EMAIL_ARCHIVE_RAW"], "1")
+        self.assertEqual(env["AIM_EMAIL_MERGE_ACCOUNTS"], "team_work,ops_work")
+        self.assertEqual(json.loads(env["AIM_EMAIL_CLUSTERS_JSON"]), {"business": ["team_work", "ops_work"]})
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,19 +1,22 @@
 # A.I.M. Calendar
 
 [![MIT License](https://img.shields.io/badge/License-MIT-00FFA3.svg?style=flat-square&labelColor=050505)](LICENSE)
-[![Version](https://img.shields.io/badge/Release-v1.3.0-00FFA3.svg?style=flat-square&labelColor=050505)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Release-v1.4.0-00FFA3.svg?style=flat-square&labelColor=050505)](CHANGELOG.md)
+[![User Guide](https://img.shields.io/badge/DOCS-Operator_%26_User's_Guide-00B8FF?style=flat-square&labelColor=050505)](docs/USER_GUIDE.md)
 [![Try Interactive Demo](https://img.shields.io/badge/LIVE_DEMO-Interactive_Browser_Preview-00FFA3?style=for-the-badge&logo=googlechrome&logoColor=050505&labelColor=050505)](https://brianv1981.github.io/aim-calendar/)
 
-> **Actual Intelligent Memory Calendar** — An Enterprise Chronological Exocortex and Multimodal RAG Pipeline.
+> **Actual Intelligent Memory Calendar** — A Local-First Chronological Exocortex, Headless Background Pipeline, and Optional Emerald Matrix Dashboard.
 
-**A.I.M. Calendar** is a zero-touch, self-hosted intelligence layer that automatically weaves disparate communication streams—SMS/RCS messages, binary MMS media, phone call logs, speaker-diarized call audio transcripts, and business emails—into a unified chronological timeline (Obsidian Daily Notes), a searchable multimodal vector database (LanceDB), and structured calendar feeds (`.ics` / Google Calendar).
+**A.I.M. Calendar** is a zero-touch, self-hosted intelligence layer that automatically weaves disparate communication streams—SMS/RCS messages, binary MMS media, phone call logs, speaker-diarized call audio transcripts, isolated email vaults & composable clusters, and multi-account bi-directional Google Calendars—into chronological Obsidian Daily Notes, a searchable multimodal LanceDB vector database, and live calendar scheduling.
+
+> **Headless-First Design:** The entire system runs 100% autonomously in the background via `systemd`, CLI onboarding (`core/onboard.py`), LanceDB RAG, email/calendar sync, and LLM prompts. The standalone **Emerald Matrix Web UI** (`http://127.0.0.1:8766`) and Obsidian Vault are optional visual polish built over the exact same contracts (and mount cleanly inside `aim-connect` via `aim-plugin.json`). See the complete **[Operator & User's Guide](docs/USER_GUIDE.md)** (also built into both the CLI dashboard and Web UI).
 
 <p align="center">
   <a href="https://brianv1981.github.io/aim-calendar/">
     <img src="docs/screenshots/emerald-matrix-showcase.png" alt="Try the interactive A.I.M. Calendar Exocortex browser preview" width="880" />
   </a>
   <br />
-  <sub><a href="https://brianv1981.github.io/aim-calendar/"><strong>Click to try the interactive browser preview</strong></a> — explore the Exocortex Calendar Timeline, LanceDB Hybrid RAG search, Modular Onboarding Wizard (Browser OAuth), and Dual-Track Calendar Sync with zero install (100% synthetic sample data).</sub>
+  <sub><a href="https://brianv1981.github.io/aim-calendar/"><strong>Click to try the interactive browser preview</strong></a> · <a href="docs/USER_GUIDE.md"><strong>Read the Operator &amp; User's Guide</strong></a></sub>
 </p>
 
 ---
@@ -24,69 +27,73 @@
   <tr>
     <td width="50%" align="center">
       <a href="https://brianv1981.github.io/aim-calendar/"><img src="docs/screenshots/lancedb-rag-search.png" alt="LanceDB Hybrid Semantic + Lexical RAG Search" /></a>
-      <br /><sub><strong>LanceDB Hybrid RAG</strong> — semantic + lexical search across calls, SMS/RCS, MMS visual captions, and emails</sub>
+      <br /><sub><strong>LanceDB Hybrid RAG</strong> — semantic + lexical search across calls, SMS/RCS, MMS visual captions, emails, and cluster namespaces</sub>
     </td>
     <td width="50%" align="center">
-      <a href="https://brianv1981.github.io/aim-calendar/"><img src="docs/screenshots/onboarding-wizard-oauth.png" alt="Modular CLI Onboarding Wizard & Direct Delta Sync v1" /></a>
-      <br /><sub><strong>Modular Onboarding Wizard &amp; Delta Sync v1</strong> — 1-click Google Browser OAuth (XOAUTH2), JSON Contract v1.0, and live `:8765` ingest</sub>
+      <a href="https://brianv1981.github.io/aim-calendar/"><img src="docs/screenshots/onboarding-wizard-oauth.png" alt="Modular CLI & Web Onboarding Wizard & Direct Delta Sync v1" /></a>
+      <br /><sub><strong>Modular CLI &amp; Web Onboarding Wizard</strong> — 1-click Google Browser OAuth (Email + Calendar), JSON Contract v1.0, and live <code>:8765</code> ingest</sub>
     </td>
   </tr>
   <tr>
     <td colspan="2" align="center">
-      <a href="https://brianv1981.github.io/aim-calendar/"><img src="docs/screenshots/calendar-intelligence.png" alt="Dual-Track Retrospective Dossiers & Prospective Appointments" width="760" /></a>
-      <br /><sub><strong>Dual-Track Calendar Intelligence</strong> — Retrospective Daily Dossiers (<code>A.I.M. Activity Log</code>) + Prospective Appointments (<code>A.I.M. Appointments</code>)</sub>
+      <a href="https://brianv1981.github.io/aim-calendar/"><img src="docs/screenshots/calendar-intelligence.png" alt="Bi-Directional Google Calendar & Dual-Track Intelligence" width="760" /></a>
+      <br /><sub><strong>Bi-Directional Google Calendar &amp; Dual-Track Intelligence</strong> — live event CRUD + custom popup/email notices alongside Retrospective Dossiers &amp; Prospective Appointments</sub>
     </td>
   </tr>
 </table>
 
 ---
 
-## 🚀 Features (The Exocortex)
+## 🚀 Core Capabilities
 
 1. **Direct HTTP/Tailscale Delta Sync v1 Receiver (`core/ingest_receiver.py`):** Accepts streaming incremental ZIP bundles directly from Android ([aim-mobile-backup](https://github.com/BrianV1981/aim-mobile-backup)) over Home LAN or Tailscale with SHA-256 verification, zip-slip/symlink guards, burst-safe locking, strict dev/prod device isolation (`AIM_ALLOWED_DEVICES` / `AIM_PROD_DEVICES`), automatic staging cleanup, and zero-touch downstream pipeline signaling.
-2. **Streaming Android SMS, RCS & Binary/Base64 MMS Ingestion (`core/ingest_sms.py`):** Uses a custom `iterparse` engine to process both lightweight Delta Sync ZIPs (raw binary `media/` attachments) and legacy 10GB+ Base64 XML backups without OOM crashes, deduplicating attachments by MD5 into `conversations/media/`.
-3. **OOM-Safe Audio Transcription & Speaker Diarization (`core/batch_diarize.py`):** Automatically ingests `.amr` + `.props/*.json` call recordings from Talker ACR, classifies real calls vs. spam/voicemails locally via Ollama, and diarizes long recordings in 10-minute RFC-4867 frame-accurate chunks using Whisper `large-v3` + Pyannote 3.1.
-4. **Harness-Agnostic IMAP Email Ingestion & `.eml` Vault Archiver (`core/ingest_email.py`):** Polls standard RFC-3501 IMAP-over-TLS mailboxes via **1-click Browser OAuth 2.0 (`XOAUTH2`)** or App Passwords / domain credentials (Gmail, Google Workspace, Bluehost/cPanel, Outlook, iCloud, Fastmail, Custom IMAP), archives verbatim `.eml` backups (`AIM_EMAIL_ARCHIVE_RAW=1`), strips newsletter noise while keeping customer leads, and weaves correspondence and attachments directly into Daily Notes.
-5. **Modular CLI Onboarding Wizard & JSON Plugin Contract v1 (`core/onboard.py`):** Interactive terminal wizard + standardized headless JSON contract (`--schema`, `--status`, `--test`, `--apply` over `stdin`) so `aim-calendar` works standalone while plugging cleanly into a future unified A.I.M. Hub UI (zero UI sprawl, zero monolith).
-6. **Multimodal Visual Translation (`core/translate_media.py`, `core/llm_provider.py`):** Runs `locomo-v2` OCR/captioning over MMS and email image attachments via local Ollama (`qwen2.5vl:3b`) or Gemini (`AIM_LLM_PROVIDER=auto|ollama|gemini`), caching results and injecting `> [Visual Context: ...]` blockquotes into Daily Notes.
-7. **Zero-Touch Background Daemon & Auto-Diarization (`core/sync_daemon.sh`):** Systemd user timer (`aim-sync.timer`, every 15m) that automatically consumes `prod-primary` Delta Sync events, polls IMAP email and optional Google Drive `rclone` backups, runs visual translation, LanceDB indexing, Calendar sync, and launches detached `tmux` diarization (`aim_diarize`) whenever new `.amr` recordings arrive.
-8. **Obsidian Calendar UI & LanceDB Vector RAG (`core/obsidian_vault.py`, `core/ingest_to_lancedb.py`):** Generates a turnkey Obsidian vault with Liam Cain's Calendar plugin preconfigured and embeds all chronological Daily Notes and diarized call transcripts into `talker_cartridge.lance` with hybrid semantic + FTS search.
-9. **Dual-Track Calendar Intelligence (`core/calendar_sync.py`):** Separates Retrospective Daily Dossiers (`A.I.M. Activity Log`) from Prospective Appointments (`A.I.M. Appointments`), exporting local `.ics` feeds and optionally syncing idempotently to Google Calendar API v3 (plus zero-OAuth `.ics` read support).
-
----
-
-## 🛠️ 7-Phase Architecture & Pipeline
-
-1. **Direct Delta Sync / Cloud & IMAP Sync** (`core/ingest_receiver.py`, `core/ingest_email.py`, `core/sync_daemon.sh`) — *Receives incremental Android ZIP bundles over LAN/Tailscale, polls IMAP mailboxes, and optionally syncs legacy Google Drive backups.*
-2. **Audio Classification & OOM-Safe Diarization** (`core/batch_ingest.py`, `core/classify_calls.py`, `core/batch_diarize.py`, `core/build_cartridge.py`) — *Detached `tmux` pipeline (`aim_diarize`) for Whisper + Pyannote speaker diarization and audio vectorization.*
-3. **Exocortex Lifelog Interleaving** (`core/ingest_sms.py`, `core/translate_media.py`) — *Weaves SMS/RCS, binary/Base64 MMS, call logs, emails, visual context captions, and diarized call transcripts into chronological `YYYY-MM-DD.md` Daily Notes.*
-4. **LanceDB Vector Injection** (`core/ingest_to_lancedb.py`) — *Incremental mtime-tracked sliding-window embeddings + FTS index in `talker_cartridge.lance`.*
-5. **Obsidian Calendar Vault** (`core/obsidian_vault.py`) — *Turnkey `.obsidian/` Calendar plugin and frontmatter tagging.*
-6. **Calendar Intelligence & Sync** (`core/calendar_sync.py`) — *Retrospective Dossiers + Prospective Appointments (`.ics` + Google Calendar API v3).*
-7. **Modular Onboarding & Ecosystem Plugin Contract** (`core/onboard.py`, `core/wizards/`) — *Guided setup and declarative JSON schema for unified A.I.M. Hub integration.*
+2. **Streaming Android SMS, RCS & Binary/Base64 MMS Ingestion (`core/ingest_sms.py`):** Custom `iterparse` engine handling both Delta Sync raw binary `media/` attachments and legacy 10GB+ Base64 XML backups without OOM crashes, deduplicating attachments by MD5 into `conversations/media/`.
+3. **OOM-Safe Audio Transcription & Speaker Diarization (`core/batch_ingest.py`, `core/batch_diarize.py`):** Automatically ingests `.amr` + `.props/*.json` call recordings from Talker ACR, classifies real calls vs. spam/voicemails locally via Ollama, and processes multi-hour recordings in 10-minute RFC-4867 frame-accurate chunks (`malloc_trim(0)`, 4-thread cap) using Whisper `large-v3` + Pyannote 3.1.
+4. **Isolated Email Vaults, Zero-Loss `.eml` Archiver & Composable Clusters (`core/ingest_email.py`):** Polls RFC-3501 IMAP-over-TLS mailboxes via **1-click Browser OAuth 2.0 (`XOAUTH2`)** or App Passwords / domain credentials (Gmail, Google Workspace, Bluehost/cPanel, Outlook, iCloud, Fastmail, Custom IMAP). Every mailbox stays strictly isolated by default (`conversations/mailboxes/<acct>/`), archives verbatim `.eml` backups (`AIM_EMAIL_ARCHIVE_RAW=1`), supports opt-in primary merge (`AIM_EMAIL_MERGE_ACCOUNTS`), and composes multi-account brains via `AIM_EMAIL_CLUSTERS_JSON` (`conversations/clusters/<cluster>/`, offline `--hydrate-from-archive`, and LanceDB `--namespace`).
+5. **Multi-Account Bi-Directional Google Calendar & Reminders (`core/gcal_client.py`):** Connects multiple Google accounts (`AIM_GCAL_N_*`) via Browser OAuth (`calendar` read/write scope), pulls full historical + future schedules into isolated vaults (`conversations/gcal/<cal>/`) with incremental `syncToken` delta sync (`410` auto-recovery), and enables live `list` / `create` / `update` / `delete` with custom popup + email reminders from CLI, AI agents, or the Web UI.
+6. **Modular Onboarding Wizard & Built-In User's Guide (`core/onboard.py`, `core/wizards/`, `docs/USER_GUIDE.md`):** Primary headless CLI dashboard + standardized JSON Plugin Contract v1 (`--schema`, `--status`, `--test`, `--apply`, `--guide`) shared identically by the optional Web UI and future `aim-connect` host.
+7. **Multimodal Visual Translation (`core/translate_media.py`, `core/llm_provider.py`):** Runs `locomo-v2` OCR/captioning over MMS and email image attachments via local Ollama (`qwen2.5vl:3b`) or Gemini (`AIM_LLM_PROVIDER=auto|ollama|gemini`), injecting `> [Visual Context: ...]` into Daily Notes.
+8. **Optional Standalone Emerald Matrix Web UI & `aim-connect` Plugin (`core/web_ui.py`, `aim-plugin.json`):** Zero-extra-dependency local dashboard (`127.0.0.1:8766`) with Command Cockpit KPIs, Timeline & Isolated Vault Switcher, Live Google Calendar Scheduler & Notices, Exocortex Search, Interactive Onboarding Wizard, Built-In User's Guide, `Ctrl+K` Command Palette, and all 4 official `aim-connect` themes (`Mint`, `OLED`, `Light`, `Navy`).
+9. **Obsidian Calendar Vault & LanceDB Vector RAG (`core/obsidian_vault.py`, `core/ingest_to_lancedb.py`):** Turnkey Obsidian vault with Liam Cain's Calendar plugin plus incremental mtime-tracked sliding-window embeddings and FTS search in `talker_cartridge.lance`.
 
 ---
 
 ## 💻 Installation & Quickstart
 
-### Prerequisites
-1. **Python 3.10+** (recommended project virtual environment at `.venv/` for ML/LanceDB packages)
-2. **Ollama** (running locally with `nomic-embed-text`, plus optional `qwen3.5:4b` / `qwen2.5vl:3b`)
-3. **Optional:** `tmux` (for detached background diarization), `ffmpeg` (for `.amr` decoding), and `rclone` (only if using legacy Google Drive sync)
+### 1. Prerequisites
+- **Python 3.10+** (project virtual environment at `.venv/` recommended)
+- **Ollama** running locally on `127.0.0.1:11434` with `nomic-embed-text` (plus optional `qwen3.5:4b` for call classification and `qwen2.5vl:3b` for local visual captioning)
+- **Optional tools:** `ffmpeg` (for `.amr` audio decoding), `tmux` (for detached background diarization), `rclone` (only for legacy Google Drive sync)
 
-### Setup
+### 2. Clone & Install Dependencies
 ```bash
-# 1. Clone the repository
 git clone https://github.com/BrianV1981/aim-calendar.git
 cd aim-calendar
 
-# 2. Create a virtual environment and install dependencies
 python3 -m venv .venv
 .venv/bin/python3 -m pip install -r requirements.txt
 
-# 3. Environment Variables (Optional)
-# If using the broader aim-memory architecture, define its path:
+# Pull required local embedding model
+ollama pull nomic-embed-text
+
+# Optional: link into a broader aim-memory directory
 export AIM_MEMORY_PATH="/path/to/aim-memory"
+```
+
+### 3. Run the Headless Onboarding Dashboard & User's Guide (Primary Path)
+```bash
+# Interactive CLI dashboard: status, Email & Google Calendar wizards, and built-in User's Guide
+.venv/bin/python3 core/onboard.py
+
+# Jump directly to a wizard or browse the User's Guide in your terminal
+.venv/bin/python3 core/onboard.py email
+.venv/bin/python3 core/onboard.py gcal
+.venv/bin/python3 core/onboard.py --guide
+
+# Headless JSON plugin contract (for agents & aim-connect integration)
+.venv/bin/python3 core/onboard.py --schema --json
+.venv/bin/python3 core/onboard.py --status --json
+.venv/bin/python3 core/onboard.py --guide --json
 ```
 
 ---
@@ -94,9 +101,9 @@ export AIM_MEMORY_PATH="/path/to/aim-memory"
 ## 📱 Phone Configuration (Android)
 
 ### Option 1 (Recommended): Direct Delta Sync v1 via `aim-mobile-backup`
-Eliminates multi-gigabyte Google Drive snapshots and streams incremental SMS, unlocked RCS, raw binary MMS attachments, Call Logs, and TalkerACR `.amr` + `.props/*.json` recordings straight over Home LAN or Tailscale.
+Streams incremental SMS, unlocked RCS, raw binary MMS attachments, Call Logs, and TalkerACR `.amr` + `.props/*.json` recordings straight over Home LAN or Tailscale.
 
-1. Configure local untracked `.env` on your `aim-calendar` host:
+1. Add receiver config to local untracked `.env`:
    ```bash
    AIM_RECEIVER_HOST="0.0.0.0"
    AIM_RECEIVER_PORT="8765"
@@ -105,81 +112,91 @@ Eliminates multi-gigabyte Google Drive snapshots and streams incremental SMS, un
    AIM_PROD_DEVICES="prod-primary"
    AIM_MAX_BUNDLE_MB="250"
    ```
-2. Start or install the receiver service:
+2. Install and verify the receiver service:
    ```bash
    .venv/bin/python3 core/ingest_receiver.py --install-systemd
    curl -sS http://127.0.0.1:8765/api/v1/health
    ```
-3. In **[aim-mobile-backup](https://github.com/BrianV1981/aim-mobile-backup)** on Android:
-   - Point **AIM HTTP Destination** to `http://<your-lan-or-tailscale-ip>:8765`
-   - Set **Device ID** (`prod-primary` for production ingestion, or `dev-phone` for isolated staging tests) and your `AIM_DELTA_TOKEN`
-   - Enable SMS/MMS, Call Logs, and TalkerACR folder sync; set cutoffs if migrating from an existing archive.
+3. In **[aim-mobile-backup](https://github.com/BrianV1981/aim-mobile-backup)** on Android, point **AIM HTTP Destination** to `http://<your-lan-or-tailscale-ip>:8765`, set **Device ID** (`prod-primary` for live ingestion or `dev-phone` for isolated staging), and enter your `AIM_DELTA_TOKEN`.
 
 ### Option 2 (Legacy Fallback): Google Drive via `rclone`
-1. Install **Talker ACR** and link Cloud sync to `gdrive:TalkerACR/All`.
-2. Install **SMS Backup & Restore**, enable **Archive (Zip) Backup** and a rolling **7-Day Incremental Schedule** uploading to `gdrive:SMS_Backups` (or override `GDRIVE_SMS_PATH` in `.env`).
+Link **Talker ACR** to `gdrive:TalkerACR/All` and **SMS Backup & Restore** (rolling 7-Day Zip archive) to `gdrive:SMS_Backups` (override via `GDRIVE_SMS_PATH` in `.env`).
 
 ---
 
-## ✉️ Email Onboarding (Modular CLI Wizard & Browser OAuth)
+## ✉️ Email Vaults, Composable Clusters & 📅 Google Calendar
 
-Use the built-in CLI onboarding wizard to connect Gmail/Google Workspace (**1-click Browser OAuth 2.0 popup** via IMAP `XOAUTH2`, or 16-char App Password), Bluehost/cPanel, Outlook, iCloud, Fastmail, or custom IMAP mailboxes without hand-editing `.env`:
-
+### Email Isolation & Clusters (Option B)
+Every connected IMAP mailbox writes to its own strictly isolated vault (`conversations/mailboxes/<acct>/`) and optionally archives verbatim `.eml` backups (`AIM_EMAIL_ARCHIVE_RAW="1"`). Opt into merging specific business accounts or building named multi-mailbox clusters in `.env` (or visually in the Web UI):
 ```bash
-# Interactive onboarding dashboard (live status across avenues)
-python3 core/onboard.py
-
-# Jump directly into the Email IMAP wizard (Gmail Browser OAuth popup is Option 1)
-python3 core/onboard.py email
-
-# Machine-readable A.I.M. Onboarding Wizard Contract v1 (for unified ecosystem hubs)
-python3 core/onboard.py --schema --json
-python3 core/onboard.py --status --json
+AIM_EMAIL_ARCHIVE_RAW="1"
+AIM_EMAIL_MERGE_ACCOUNTS="work_primary,work_legacy"
+AIM_EMAIL_CLUSTERS_JSON='{"business":["work_primary","work_legacy"]}'
+```
+Re-materialize notes/clusters offline from archived `.eml` files anytime:
+```bash
+.venv/bin/python3 core/ingest_email.py --hydrate-from-archive
 ```
 
-See [docs/ONBOARDING_WIZARD_CONTRACT.md](docs/ONBOARDING_WIZARD_CONTRACT.md) for the full plugin contract specification.
-
-Manual verification or historical raw `.eml` backfill:
+### Live Bi-Directional Google Calendar (CLI & Agents)
 ```bash
-.venv/bin/python3 core/ingest_email.py --test-connection
-.venv/bin/python3 core/ingest_email.py --archive-raw
+# List upcoming events
+.venv/bin/python3 core/gcal_client.py --account you@example.com list --days 14
+
+# Schedule an event with custom popup + email alerts
+.venv/bin/python3 core/gcal_client.py --account you@example.com create \
+  --title "Follow-up call" \
+  --start "2026-12-29T09:00" \
+  --duration 30 \
+  --reminders "30m:popup,30m:email,5m:popup"
+
+# Pull incremental delta sync into isolated local vaults
+.venv/bin/python3 core/gcal_client.py sync
 ```
+> **Zero-OAuth Read-Only Alternative:** If you prefer read-only Google Calendar access without OAuth, set `GCAL_SECRET_ICAL_URL` in `.env` using your calendar's **Secret address in iCal format**.
 
 ---
 
-## 📅 Zero-OAuth Alternative for Calendar Reads
-If you prefer read-only Google Calendar queries without OAuth refresh tokens, add your calendar's static private `.ics` feed to untracked `.env`:
+## ⚙️ Background Daemons (`systemd`) & Optional Web UI
 
-1. Open **Google Calendar** → **Settings** → select your calendar → **Integrate calendar** → copy **Secret address in iCal format**.
-2. Add to untracked `.env` (never commit secret URLs):
-   ```bash
-   GCAL_SECRET_ICAL_URL="https://calendar.google.com/calendar/ical/<calendar-id>/private-<secret-token>/basic.ics"
-   ```
-
----
-
-## ⚙️ Running the Zero-Touch Pipeline (`systemd`)
-
+### Headless Background Pipeline (No UI Required)
 ```bash
-# Install and start the 15-minute background sync daemon (auto-enables --run-diarize
-# and automatically consumes prod-primary Delta Sync events + IMAP email)
+# Install and start the 15-minute background sync daemon (Delta Sync + IMAP + GCal +
+# visual captions + LanceDB + Calendar sync + detached tmux diarization)
 ./core/sync_daemon.sh --install-systemd
 
-# Run a single sync + pipeline cycle immediately
+# Run a single full cycle immediately or check status
 ./core/sync_daemon.sh --once --run-diarize
-
-# Check daemon & timer status
 ./core/sync_daemon.sh --status
+```
 
-# Run full unit test suite (84 tests)
+### Optional Standalone Emerald Matrix Web UI (`127.0.0.1:8766`)
+```bash
+# Start on demand (add --open-browser to launch automatically)
+.venv/bin/python3 core/web_ui.py --port 8766
+
+# Or install as an optional persistent user systemd service
+.venv/bin/python3 core/web_ui.py --install-systemd
+```
+
+### Verification & Test Suite
+```bash
 .venv/bin/python3 -u -m unittest discover -s core -p "test_*.py"
 ```
+
+---
+
+## 📚 Documentation & Contracts
+- **[Operator & User's Guide](docs/USER_GUIDE.md)** — Full setup, headless operations, isolation/clusters, CLI commands, Web UI, and troubleshooting
+- **[Onboarding Wizard JSON Plugin Contract v1](docs/ONBOARDING_WIZARD_CONTRACT.md)** — Declarative `--schema` / `--status` / `--test` / `--apply` specification
+- **[Ecosystem Plugin Manifest](aim-plugin.json)** — Plug-and-play host descriptor for `aim-connect`
+- **[Changelog](CHANGELOG.md)** — Full release history
 
 ---
 
 ## 📜 License & Privacy
 
 **100% Local. Private. Open Source (MIT).**
-A.I.M. Calendar runs on your own hardware. Raw calls, SMS/MMS, emails, and OAuth tokens stay strictly on local storage (`conversations/`, `.env`, `conversations/.oauth_tokens/` — all gitignored).
+A.I.M. Calendar runs on your own hardware. Raw calls, SMS/MMS, emails, `.eml` backups, LanceDB indexes, `.env`, and OAuth tokens (`conversations/.oauth_tokens/`) stay strictly on local storage and are excluded via `.gitignore`.
 
 *Built for the Joshua OS Ecosystem.*

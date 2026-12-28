@@ -274,6 +274,87 @@ class GCalWizard(WizardModule):
             removed = env_store.remove_gcal_account(slot)
             return {"ok": removed, "action": "remove", "slot": slot, "status": self.status(env_store)}
 
+        if action == "oauth_browser":
+            env = env_store.load()
+            creds_path = str(payload.get("credentials_file") or self._oauth_credentials_path or "").strip() or None
+            client = discover_google_oauth_client(
+                env=env,
+                repo_root=os.path.dirname(env_store.env_path),
+                explicit_path=creds_path,
+            )
+            if not client and payload.get("client_id"):
+                client = {
+                    "client_id": str(payload["client_id"]).strip(),
+                    "client_secret": str(payload.get("client_secret") or "").strip(),
+                    "source": "payload",
+                }
+            if not client:
+                return {
+                    "ok": False,
+                    "action": "oauth_browser",
+                    "error": "No Google OAuth Desktop credentials found.",
+                    "hint": "Place credentials.json at ./credentials.json or ~/.config/aim-google/credentials.json.",
+                }
+
+            login_hint = str(payload.get("user") or payload.get("login_hint") or "").strip()
+            timeout_sec = int(payload.get("timeout_sec") or 180)
+            oauth_res = run_google_oauth_browser_flow(
+                client_id=client["client_id"],
+                client_secret=client.get("client_secret", ""),
+                login_hint=login_hint,
+                token_dir=self._resolve_token_dir(env_store),
+                timeout_sec=timeout_sec,
+                scopes=GOOGLE_CALENDAR_SCOPES,
+                token_prefix="google_gcal",
+                browser_opener=self._browser_opener,
+                http_json_fn=self._http_json_fn,
+            )
+            if not oauth_res.get("ok"):
+                return {
+                    "ok": False,
+                    "action": "oauth_browser",
+                    "error": oauth_res.get("error", "OAuth authorization failed."),
+                }
+            email_addr = str(oauth_res["email"])
+            token_file = str(oauth_res["token_file"])
+            try:
+                access_token = get_valid_access_token(token_file, http_json_fn=self._http_json_fn)
+                calendars = list_calendars(access_token, http_session=self._get_session())
+            except Exception as exc:
+                return {
+                    "ok": False,
+                    "action": "oauth_browser",
+                    "email": email_addr,
+                    "token_file": token_file,
+                    "error": f"Authorized {email_addr}, but listing calendars failed: {exc}",
+                }
+            calendars.sort(key=lambda c: (not bool(c.get("primary")), (c.get("summary") or "").lower()))
+            return {
+                "ok": True,
+                "action": "oauth_browser",
+                "email": email_addr,
+                "token_file": token_file,
+                "calendars": calendars,
+                "status": self.status(env_store),
+            }
+
+        if action == "sync_history":
+            repo_root = os.path.dirname(env_store.env_path)
+            try:
+                summary = sync_google_calendars(
+                    repo_root=repo_root,
+                    env_store=env_store,
+                    http_session=self._get_session(),
+                )
+                return {
+                    "ok": True,
+                    "action": "sync_history",
+                    "summary": summary,
+                    "status": self.status(env_store),
+                }
+            except Exception as exc:
+                return {"ok": False, "action": "sync_history", "error": str(exc)}
+
         token_file = str(payload.get("token_file") or "").strip()
         user = str(payload.get("user") or "").strip()
         if not token_file:

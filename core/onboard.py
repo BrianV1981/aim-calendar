@@ -8,8 +8,11 @@ UI (e.g., `aim-connect`) can discover, render, test, and apply onboarding module
 without hardcoding tool internals.
 
 Usage:
-  python3 core/onboard.py                     # Interactive dashboard & wizard menu
+  python3 core/onboard.py                     # Interactive dashboard, wizards & User's Guide
   python3 core/onboard.py email               # Launch Email IMAP wizard directly
+  python3 core/onboard.py gcal                # Launch Google Calendar wizard directly
+  python3 core/onboard.py --guide             # Browse/print the built-in User's Guide
+  python3 core/onboard.py --guide --json      # Machine-readable User's Guide JSON
   python3 core/onboard.py --status            # Human-readable onboarding status
   python3 core/onboard.py --status --json     # Machine-readable status JSON
   python3 core/onboard.py --schema --json     # Full tool + module JSON plugin schema
@@ -20,8 +23,9 @@ Usage:
 import argparse
 import json
 import os
+import re
 import sys
-from typing import Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 _REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if _REPO_ROOT not in sys.path:
@@ -34,6 +38,160 @@ from core.wizards.env_store import EnvStore
 TOOL_ID = "aim-calendar"
 TOOL_NAME = "A.I.M. Calendar"
 TOOL_ENTRYPOINT = "core/onboard.py"
+USER_GUIDE_REL_PATH = os.path.join("docs", "USER_GUIDE.md")
+_SECTION_HEADING_RE = re.compile(r"^##\s+(?:(\d+)\.\s+)?(.+?)\s*$")
+
+
+def resolve_user_guide_path(repo_root: str = _REPO_ROOT) -> str:
+    """Resolves the canonical docs/USER_GUIDE.md path."""
+    return os.path.join(os.path.abspath(repo_root), USER_GUIDE_REL_PATH)
+
+
+def load_user_guide(repo_root: str = _REPO_ROOT) -> Dict[str, Any]:
+    """
+    Loads and parses `docs/USER_GUIDE.md` into structured sections so both the
+    CLI dashboard (`core/onboard.py --guide`) and Web UI (`GET /api/docs/user-guide`)
+    share a single source of truth.
+    """
+    path = resolve_user_guide_path(repo_root)
+    if not os.path.isfile(path):
+        return {
+            "ok": False,
+            "path": path,
+            "title": "A.I.M. Calendar — User's Guide",
+            "markdown": "",
+            "sections": [],
+            "error": f"User's Guide not found at {path}",
+        }
+
+    with open(path, "r", encoding="utf-8") as f:
+        raw = f.read()
+
+    title = "A.I.M. Calendar — User's Guide"
+    sections: List[Dict[str, Any]] = []
+    cur_sec: Optional[Dict[str, Any]] = None
+    buf: List[str] = []
+
+    def _flush() -> None:
+        nonlocal cur_sec, buf
+        if cur_sec is not None:
+            cur_sec["body"] = "\n".join(buf).strip()
+            sections.append(cur_sec)
+        cur_sec = None
+        buf = []
+
+    for line in raw.splitlines():
+        if line.startswith("# ") and not sections and cur_sec is None:
+            title = line[2:].strip()
+            continue
+        m = _SECTION_HEADING_RE.match(line)
+        if m:
+            _flush()
+            sec_num = int(m.group(1)) if m.group(1) else (len(sections) + 1)
+            sec_title = m.group(2).strip()
+            slug = re.sub(r"[^a-z0-9]+", "-", sec_title.lower()).strip("-") or f"section-{sec_num}"
+            cur_sec = {
+                "number": sec_num,
+                "id": slug,
+                "title": sec_title,
+                "body": "",
+            }
+            continue
+        if cur_sec is not None:
+            buf.append(line)
+    _flush()
+
+    return {
+        "ok": True,
+        "path": path,
+        "title": title,
+        "markdown": raw,
+        "sections": sections,
+    }
+
+
+def _find_guide_section(sections: List[Dict[str, Any]], query: str) -> Optional[Dict[str, Any]]:
+    q = (query or "").strip().lower()
+    if not q:
+        return None
+    if q.isdigit():
+        num = int(q)
+        for s in sections:
+            if int(s.get("number", 0)) == num:
+                return s
+    for s in sections:
+        if q == str(s.get("id", "")).lower() or q in str(s.get("title", "")).lower():
+            return s
+    return None
+
+
+def render_user_guide_cli(
+    guide: Dict[str, Any],
+    *,
+    section_query: Optional[str] = None,
+    interactive: bool = False,
+    input_fn: Optional[Callable[[str], str]] = None,
+    output_fn: Optional[Callable[[str], None]] = None,
+) -> int:
+    """Renders the User's Guide either as a specific section, full dump, or interactive TOC browser."""
+    say = output_fn or print
+    ask = input_fn or input
+
+    if not guide.get("ok"):
+        say(f"[ERROR] {guide.get('error', 'User guide unavailable.')}")
+        return 1
+
+    sections: List[Dict[str, Any]] = guide.get("sections") or []
+
+    if section_query:
+        matched = _find_guide_section(sections, section_query)
+        if not matched:
+            say(f"[WARN] Guide section '{section_query}' not found.")
+            return 1
+        say("")
+        say("=" * 64)
+        say(f"  {matched['number']}. {matched['title']}")
+        say("=" * 64)
+        say(matched["body"])
+        say("")
+        return 0
+
+    if not interactive:
+        say(guide["markdown"])
+        return 0
+
+    while True:
+        say("")
+        say("=" * 64)
+        say(f"  {guide['title']}")
+        say("=" * 64)
+        for s in sections:
+            say(f"    {s['number']}) {s['title']}")
+        say("    a) Read full User's Guide")
+        say("    0) Back to Dashboard")
+        say("")
+        try:
+            pick = ask(f"Select section [0-{len(sections)}, a]: ").strip().lower()
+        except (EOFError, KeyboardInterrupt):
+            say("")
+            return 0
+
+        if pick in ("0", "b", "back", "q", "quit", ""):
+            return 0
+        if pick in ("a", "all"):
+            say("")
+            say(guide["markdown"])
+            continue
+        matched = _find_guide_section(sections, pick)
+        if not matched:
+            say(f"[WARN] Unknown guide section: '{pick}'.")
+            continue
+        say("")
+        say("=" * 64)
+        say(f"  {matched['number']}. {matched['title']}")
+        say("=" * 64)
+        say(matched["body"])
+        say("")
 
 
 def resolve_default_env_path(repo_root: str = _REPO_ROOT) -> str:
@@ -153,20 +311,31 @@ def run_interactive_hub(
         say("")
         _render_status_text(st, output_fn=say)
         say("")
-        say("  Launch a Wizard Module:")
+        say("  Launch a Wizard Module or Guide:")
         for idx, mod in enumerate(wizards, 1):
             say(f"    {idx}) {mod.id} — {mod.title}")
+        say("    g) guide — Operator & User's Guide (Headless Ops, Clusters, UI)")
         say("    0) Exit")
         say("")
 
         try:
-            choice = ask(f"Select module [0-{len(wizards)}]: ").strip()
+            choice = ask(f"Select option [0-{len(wizards)}, g]: ").strip()
         except (EOFError, KeyboardInterrupt):
             say("")
             return 0
 
         if choice in ("0", "q", "quit", "exit", ""):
             return 0
+
+        if choice.lower() in ("g", "guide", "help", "?"):
+            guide = load_user_guide()
+            render_user_guide_cli(
+                guide,
+                interactive=True,
+                input_fn=ask,
+                output_fn=say,
+            )
+            continue
 
         selected = get_wizard(choice)
         if selected is None and choice.isdigit():
@@ -222,6 +391,16 @@ def build_arg_parser() -> argparse.ArgumentParser:
         help="Apply configuration action for <module> (reads JSON payload from stdin).",
     )
     parser.add_argument(
+        "--guide",
+        action="store_true",
+        help="Display or interactively browse the A.I.M. Calendar User's Guide (docs/USER_GUIDE.md).",
+    )
+    parser.add_argument(
+        "--guide-section",
+        default=None,
+        help="Print a specific User's Guide section by number or keyword (implies --guide).",
+    )
+    parser.add_argument(
         "--json",
         action="store_true",
         dest="as_json",
@@ -241,6 +420,21 @@ def main(
     parser = build_arg_parser()
     args = parser.parse_args(argv)
     say = output_fn or print
+
+    if args.guide or args.guide_section or (args.module and args.module.lower() in ("guide", "help")):
+        guide = load_user_guide()
+        if args.as_json:
+            say(json.dumps(guide, indent=2))
+            return 0 if guide.get("ok") else 1
+        if args.guide_section:
+            return render_user_guide_cli(guide, section_query=args.guide_section, interactive=False, output_fn=say)
+        is_interactive = input_fn is not None or (hasattr(sys.stdin, "isatty") and sys.stdin.isatty())
+        return render_user_guide_cli(
+            guide,
+            interactive=is_interactive,
+            input_fn=input_fn,
+            output_fn=say,
+        )
 
     env_path = args.env_file or resolve_default_env_path()
     env_store = EnvStore(env_path)

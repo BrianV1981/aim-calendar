@@ -39,8 +39,8 @@ from core.gcal_client import (
 )
 from core.ingest_email import _parse_csv_list, load_dotenv_into_dict
 from core.ingest_to_lancedb import parse_daily_note
-from core.onboard import collect_status
-from core.wizards import list_wizards
+from core.onboard import collect_status, load_user_guide
+from core.wizards import get_wizard, list_wizards
 from core.wizards.base import build_tool_schema
 from core.wizards.env_store import EnvStore
 
@@ -146,6 +146,7 @@ class WebUIContext:
         static_html_path: Optional[str] = None,
         http_session_factory: Optional[Callable[[], requests.Session]] = None,
         token_resolver: Optional[Callable[[Optional[str], Optional[Dict[str, str]]], str]] = None,
+        wizard_resolver: Optional[Callable[[str], Any]] = None,
     ):
         self.repo_root = os.path.abspath(repo_root)
         self.env_path = os.path.abspath(env_path) if env_path else os.path.join(self.repo_root, ".env")
@@ -157,6 +158,32 @@ class WebUIContext:
         self.plugin_manifest_path = os.path.join(self.repo_root, "aim-plugin.json")
         self.http_session_factory = http_session_factory
         self.token_resolver = token_resolver or resolve_gcal_access_token
+        self.wizard_resolver = wizard_resolver or get_wizard
+
+    def get_user_guide(self) -> Dict[str, Any]:
+        """Loads canonical docs/USER_GUIDE.md for the in-app User's Guide viewer."""
+        guide = load_user_guide(self.repo_root)
+        if not guide.get("ok") and self.repo_root != _REPO_ROOT:
+            guide = load_user_guide(_REPO_ROOT)
+        return guide
+
+    def run_wizard_action(self, module_id: str, mode: str, payload: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+        """Executes a WizardModule test/apply action using the shared CLI JSON contract."""
+        mod = self.wizard_resolver(module_id)
+        if mod is None:
+            return 404, {
+                "ok": False,
+                "error": f"Unknown wizard module '{module_id}'.",
+                "available_modules": [w.id for w in list_wizards()],
+            }
+        env_store = self._env_store()
+        if mode == "test":
+            res = mod.test(payload or {}, env_store)
+        elif mode == "apply":
+            res = mod.apply(payload or {}, env_store)
+        else:
+            return 400, {"ok": False, "error": f"Unsupported wizard mode '{mode}'."}
+        return (200 if res.get("ok") else 400), res
 
     def _env_store(self) -> EnvStore:
         return EnvStore(self.env_path)
@@ -688,7 +715,12 @@ def make_handler_class(ctx: WebUIContext):
                     return
 
                 if path == "/api/health":
-                    self._send_json(200, {"status": "ok", "service": "aim-calendar-ui", "version": "1.3.0"})
+                    self._send_json(200, {"status": "ok", "service": "aim-calendar-ui", "version": "1.4.0"})
+                    return
+
+                if path == "/api/docs/user-guide":
+                    guide = ctx.get_user_guide()
+                    self._send_json(200 if guide.get("ok") else 404, guide)
                     return
 
                 if path == "/api/plugin":
@@ -799,6 +831,13 @@ def make_handler_class(ctx: WebUIContext):
                     ev = ctx.gcal_create_event(payload)
                     self._send_json(201, ev)
                     return
+                m_onboard = re.match(r"^/api/onboard/([a-zA-Z0-9_-]+)/(test|apply)$", parsed.path)
+                if m_onboard:
+                    mod_id, mode = m_onboard.group(1), m_onboard.group(2)
+                    payload = self._read_json_body()
+                    status_code, res = ctx.run_wizard_action(mod_id, mode, payload)
+                    self._send_json(status_code, res)
+                    return
                 self._send_json(404, {"error": f"Not found: {parsed.path}"})
             except ValueError as exc:
                 self._send_json(400, {"error": str(exc)})
@@ -848,12 +887,53 @@ def create_server(
     return ThreadingHTTPServer((host, int(port)), handler_cls)
 
 
+def install_ui_systemd_service(host: str = DEFAULT_UI_HOST, port: int = DEFAULT_UI_PORT, repo_root: str = _REPO_ROOT) -> str:
+    """Installs an optional user systemd service (`aim-calendar-ui.service`) for the local Web UI."""
+    import subprocess
+
+    unit_dir = os.path.expanduser("~/.config/systemd/user")
+    os.makedirs(unit_dir, exist_ok=True)
+    unit_path = os.path.join(unit_dir, "aim-calendar-ui.service")
+    venv_py = os.path.join(repo_root, ".venv", "bin", "python3")
+    py_bin = venv_py if os.path.isfile(venv_py) else sys.executable
+    script_path = os.path.join(repo_root, "core", "web_ui.py")
+    unit_content = (
+        "[Unit]\n"
+        "Description=A.I.M. Calendar Standalone Emerald Matrix Local Web UI\n"
+        "After=network.target\n\n"
+        "[Service]\n"
+        "Type=simple\n"
+        f"WorkingDirectory={repo_root}\n"
+        f"ExecStart={py_bin} -u {script_path} --host {host} --port {port}\n"
+        "Restart=on-failure\n"
+        "RestartSec=3\n\n"
+        "[Install]\n"
+        "WantedBy=default.target\n"
+    )
+    with open(unit_path, "w", encoding="utf-8") as f:
+        f.write(unit_content)
+    subprocess.run(["systemctl", "--user", "daemon-reload"], check=False)
+    subprocess.run(["systemctl", "--user", "enable", "--now", "aim-calendar-ui.service"], check=False)
+    return unit_path
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="A.I.M. Calendar Standalone Emerald Matrix Local Web UI.")
     parser.add_argument("--host", default=os.environ.get("AIM_UI_HOST", DEFAULT_UI_HOST))
     parser.add_argument("--port", type=int, default=int(os.environ.get("AIM_UI_PORT", str(DEFAULT_UI_PORT))))
     parser.add_argument("--open-browser", action="store_true", help="Automatically open the UI in the default browser.")
+    parser.add_argument(
+        "--install-systemd",
+        action="store_true",
+        help="Install and start optional user systemd service (aim-calendar-ui.service).",
+    )
     args = parser.parse_args()
+
+    if args.install_systemd:
+        unit_path = install_ui_systemd_service(host=args.host, port=args.port)
+        print(f"[OK] Installed and started optional Web UI service: {unit_path}", flush=True)
+        print(f"     Dashboard URL: http://{args.host}:{args.port}", flush=True)
+        return 0
 
     srv = create_server(host=args.host, port=args.port)
     url = f"http://{args.host}:{srv.server_address[1]}"

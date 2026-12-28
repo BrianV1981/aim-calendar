@@ -212,6 +212,80 @@ class TestWebUI(unittest.TestCase):
         self.assertEqual(st, 200)
         self.assertEqual(json.loads(raw)["contract"], "aim-onboarding-wizard")
 
+    def test_user_guide_and_interactive_wizard_endpoints(self):
+        # 1. HTML includes User's Guide + Interactive Onboarding Wizard
+        st, _, html_raw = self._req("/")
+        self.assertEqual(st, 200)
+        self.assertIn(b"view-guide", html_raw)
+        self.assertIn(b"wizEmailForm", html_raw)
+        self.assertIn(b"wizGcalOauthBtn", html_raw)
+        self.assertIn(b"EXOCORTEX v1.4", html_raw)
+
+        # 2. Plugin manifest v1.4.0 exposes new guide & wizard endpoints
+        st, _, plugin_raw = self._req("/api/plugin")
+        self.assertEqual(st, 200)
+        plugin = json.loads(plugin_raw)
+        self.assertEqual(plugin["version"], "1.4.0")
+        self.assertEqual(plugin["endpoints"]["user_guide"], "GET /api/docs/user-guide")
+        self.assertEqual(plugin["endpoints"]["onboard_apply"], "POST /api/onboard/<module>/apply")
+
+        # 3. Built-in User's Guide API endpoint
+        st, _, guide_raw = self._req("/api/docs/user-guide")
+        self.assertEqual(st, 200)
+        guide = json.loads(guide_raw)
+        self.assertTrue(guide["ok"])
+        self.assertGreaterEqual(len(guide["sections"]), 6)
+        self.assertIn("Headless-First", guide["markdown"])
+
+        # 4. Interactive Email Wizard apply (set_routing) via HTTP API
+        st, _, res_raw = self._req(
+            "/api/onboard/email/apply",
+            method="POST",
+            body={
+                "action": "set_routing",
+                "archive_raw": True,
+                "merge_accounts": "work1,work2",
+                "clusters": {"ops": ["work1", "work2"]},
+            },
+        )
+        self.assertEqual(st, 200)
+        res = json.loads(res_raw)
+        self.assertTrue(res["ok"])
+        self.assertEqual(res["status"]["details"]["clusters"], {"ops": ["work1", "work2"]})
+        self.assertTrue(res["status"]["details"]["archive_raw"])
+
+        # 5. Interactive GCal Wizard apply (configure + remove) via HTTP API
+        st, _, g_raw = self._req(
+            "/api/onboard/gcal/apply",
+            method="POST",
+            body={
+                "action": "configure",
+                "user": "newcal@gmail.com",
+                "token_file": "/tmp/new_tok.json",
+                "calendar_ids": ["newcal@gmail.com"],
+                "primary_calendar_id": "newcal@gmail.com",
+                "merge_clusters": [],
+                "timezone": "EST",
+            },
+        )
+        self.assertEqual(st, 200)
+        g_res = json.loads(g_raw)
+        self.assertTrue(g_res["ok"])
+        self.assertEqual(g_res["slot"], 2)
+
+        st, _, rm_raw = self._req(
+            "/api/onboard/gcal/apply",
+            method="POST",
+            body={"action": "remove", "slot": 2},
+        )
+        self.assertEqual(st, 200)
+        self.assertTrue(json.loads(rm_raw)["ok"])
+
+        # 6. Unknown wizard module returns 404 cleanly
+        with self.assertRaises(urllib.error.HTTPError) as ctx_err:
+            self._req("/api/onboard/nonexistent/test", method="POST", body={})
+        self.assertEqual(ctx_err.exception.code, 404)
+
 
 if __name__ == "__main__":
     unittest.main()

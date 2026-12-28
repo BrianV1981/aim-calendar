@@ -3,7 +3,7 @@
   "contract_version": "1.0",
   "id": "aim-calendar",
   "name": "A.I.M. Calendar",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "category": "exocortex",
   "description": "Multimodal chronological Exocortex unifying phone calls, SMS/MMS, isolated email vaults, composable clusters, bi-directional Google Calendars, and LanceDB vector search.",
   "standalone_ui": {
@@ -15,8 +15,12 @@
     "contract": "aim-onboarding-wizard",
     "contract_version": "1.0",
     "cli_command": [".venv/bin/python3", "core/onboard.py"],
+    "cli_guide_command": [".venv/bin/python3", "core/onboard.py", "--guide"],
     "http_status": "/api/onboard/status",
-    "http_schema": "/api/onboard/schema"
+    "http_schema": "/api/onboard/schema",
+    "http_test": "/api/onboard/<module>/test",
+    "http_apply": "/api/onboard/<module>/apply",
+    "http_user_guide": "/api/docs/user-guide"
   },
   "capabilities": [
     "timeline.browse",
@@ -26,7 +30,8 @@
     "gcal.write",
     "gcal.reminders",
     "onboarding.email",
-    "onboarding.gcal"
+    "onboarding.gcal",
+    "docs.user_guide"
   ],
   "endpoints": {
     "plugin": "GET /api/plugin",
@@ -41,6 +46,9 @@
     "gcal_update": "PATCH /api/gcal/events/<id>",
     "gcal_delete": "DELETE /api/gcal/events/<id>",
     "onboard_status": "GET /api/onboard/status",
-    "onboard_schema": "GET /api/onboard/schema"
+    "onboard_schema": "GET /api/onboard/schema",
+    "onboard_test": "POST /api/onboard/<module>/test",
+    "onboard_apply": "POST /api/onboard/<module>/apply",
+    "user_guide": "GET /api/docs/user-guide"
   }
 }

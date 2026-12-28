@@ -540,8 +540,78 @@
     }
     .rem-pill input { width: auto; accent-color: var(--accent); }
 
-    /* Control Cards & Manifest */
+    /* Control Cards, Wizard & Manifest */
     .status-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 16px; margin-bottom: 18px; }
+    .wiz-tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
+    .wiz-tab {
+      font-family: var(--font-mono); font-size: 12px; padding: 7px 14px; border-radius: 9px;
+      border: 1px solid var(--border-hairline); background: var(--bg-subtle); color: var(--text-secondary);
+      cursor: pointer; transition: all 0.14s ease; font-weight: 600;
+    }
+    .wiz-tab:hover { border-color: var(--border-strong); color: var(--text-primary); }
+    .wiz-tab.active { background: var(--bg-card-active); border-color: var(--accent); color: var(--accent); }
+    .wiz-pane { display: none; }
+    .wiz-pane.active { display: block; }
+    .wiz-grid { display: grid; grid-template-columns: 1.05fr 0.95fr; gap: 18px; align-items: start; }
+    @media (max-width: 1060px) { .wiz-grid { grid-template-columns: 1fr; } }
+    .acct-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+      padding: 10px 12px; border-radius: 9px; background: var(--bg-subtle);
+      border: 1px solid var(--border-hairline); margin-bottom: 8px;
+    }
+    .acct-meta { min-width: 0; }
+    .acct-title { font-size: 13px; font-weight: 600; color: var(--text-primary); word-break: break-word; }
+    .acct-sub { font-family: var(--font-mono); font-size: 11px; color: var(--text-muted); margin-top: 2px; word-break: break-word; }
+    .wiz-banner {
+      padding: 10px 13px; border-radius: 9px; margin-bottom: 14px;
+      background: rgba(var(--accent-rgb), 0.08); border: 1px solid rgba(var(--accent-rgb), 0.25);
+      font-size: 12.5px; color: var(--text-secondary);
+    }
+    .wiz-banner code { font-family: var(--font-mono); color: var(--accent); font-size: 11.5px; }
+    .wiz-output {
+      margin-top: 10px; padding: 10px 12px; border-radius: 8px; font-family: var(--font-mono);
+      font-size: 11.5px; background: var(--bg-input); border: 1px solid var(--border-hairline);
+      white-space: pre-wrap; display: none; max-height: 220px; overflow-y: auto;
+    }
+
+    /* User's Guide Reader */
+    .split-guide { display: grid; grid-template-columns: 270px 1fr; gap: 18px; align-items: start; }
+    @media (max-width: 1020px) { .split-guide { grid-template-columns: 1fr; } }
+    .guide-toc { position: sticky; top: 76px; }
+    .guide-toc-btn {
+      width: 100%; text-align: left; background: transparent; border: 1px solid transparent;
+      color: var(--text-secondary); padding: 8px 10px; border-radius: 8px; font-size: 12.5px;
+      cursor: pointer; display: flex; align-items: flex-start; gap: 8px; transition: all 0.14s ease;
+    }
+    .guide-toc-btn:hover { background: var(--bg-subtle); color: var(--text-primary); }
+    .guide-toc-btn.active {
+      background: var(--bg-card-active); border-color: rgba(var(--accent-rgb), 0.35);
+      color: var(--accent); font-weight: 600;
+    }
+    .guide-body h2 { font-size: 18px; margin: 22px 0 10px; color: var(--accent); border-bottom: 1px solid var(--border-hairline); padding-bottom: 6px; }
+    .guide-body h2:first-child { margin-top: 0; }
+    .guide-body h3 { font-size: 14.5px; margin: 16px 0 7px; color: var(--accent-secondary); }
+    .guide-body p { margin: 8px 0; color: var(--text-secondary); font-size: 13.5px; line-height: 1.65; }
+    .guide-body ul, .guide-body ol { margin: 8px 0 10px 20px; color: var(--text-secondary); font-size: 13.5px; line-height: 1.6; }
+    .guide-body li { margin-bottom: 5px; }
+    .guide-body strong { color: var(--text-primary); }
+    .guide-body code {
+      font-family: var(--font-mono); font-size: 12px; background: var(--bg-input);
+      color: var(--accent); padding: 1px 6px; border-radius: 5px; border: 1px solid var(--border-hairline);
+    }
+    .guide-code-wrap { position: relative; margin: 10px 0 14px; }
+    .guide-code-wrap pre {
+      background: var(--bg-input); border: 1px solid var(--border-hairline); border-radius: 10px;
+      padding: 13px 14px; overflow-x: auto; font-family: var(--font-mono); font-size: 12px;
+      color: var(--text-primary); line-height: 1.5;
+    }
+    .guide-code-copy {
+      position: absolute; top: 8px; right: 8px; padding: 3px 8px; font-size: 10.5px;
+      font-family: var(--font-mono); border-radius: 6px; border: 1px solid var(--border-hairline);
+      background: var(--bg-elevated); color: var(--text-secondary); cursor: pointer;
+    }
+    .guide-code-copy:hover { border-color: var(--accent); color: var(--accent); }
+
     pre.manifest {
       background: var(--bg-input); border: 1px solid var(--border-hairline); border-radius: 10px;
       padding: 14px; font-family: var(--font-mono); font-size: 11.5px; color: var(--accent-secondary);
@@ -594,7 +664,7 @@
         <div class="brand-icon"><img src="/icon.svg" alt="A.I.M." /></div>
         <div>
           <div class="brand-name">A.I.M. CALENDAR</div>
-          <div class="brand-ver"><span class="beacon-dot" style="width:6px;height:6px"></span> EXOCORTEX v1.3</div>
+          <div class="brand-ver"><span class="beacon-dot" style="width:6px;height:6px"></span> EXOCORTEX v1.4</div>
         </div>
       </div>
 
@@ -624,7 +694,10 @@
             <span class="left"><svg class="ic" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><span>Exocortex Search</span></span>
           </button>
           <button class="nav-item" data-view="view-control">
-            <span class="left"><svg class="ic" viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg><span>Control &amp; Plugin</span></span>
+            <span class="left"><svg class="ic" viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg><span>Onboarding &amp; Control</span></span>
+          </button>
+          <button class="nav-item" data-view="view-guide">
+            <span class="left"><svg class="ic" viewBox="0 0 24 24"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H19a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H6.5a1 1 0 0 1 0-5H20"/></svg><span>User's Guide</span></span>
           </button>
         </div>
       </div>
@@ -882,15 +955,219 @@
           </div>
         </section>
 
-        <!-- 5. CONTROL CENTER & PLUGIN -->
+        <!-- 5. ONBOARDING WIZARD & CONTROL CENTER -->
         <section id="view-control" class="view">
           <div class="status-grid" id="controlCards"></div>
+
+          <div class="ld-mask-glass" style="padding:18px;margin-bottom:18px">
+            <div class="panel-head">
+              <span class="panel-title">
+                <svg class="ic" viewBox="0 0 24 24"><path d="M12 2v4"/><path d="m16.2 7.8 2.9-2.9"/><path d="M18 12h4"/><path d="m16.2 16.2 2.9 2.9"/><path d="M12 18v4"/><path d="m4.9 19.1 2.9-2.9"/><path d="M2 12h4"/><path d="m4.9 4.9 2.9 2.9"/></svg>
+                Interactive Onboarding Wizard (Shared CLI Contract v1.0)
+              </span>
+              <button class="btn btn-sm" onclick="switchView('view-guide')">Open User's Guide →</button>
+            </div>
+            <div class="wiz-banner">
+              <strong>Headless-First Guarantee:</strong> This UI calls the exact same <code>core/wizards/</code> contract as <code>python3 core/onboard.py</code>. You can run A.I.M. Calendar 100% in the background via CLI &amp; systemd without ever opening this dashboard.
+            </div>
+
+            <div class="wiz-tabs" id="wizTabs">
+              <button class="wiz-tab active" data-wiz-pane="wiz-email">1. Email (IMAP / OAuth &amp; Clusters)</button>
+              <button class="wiz-tab" data-wiz-pane="wiz-gcal">2. Google Calendar (Multi-Account OAuth)</button>
+            </div>
+
+            <!-- EMAIL WIZARD PANE -->
+            <div id="wiz-email" class="wiz-pane active">
+              <div class="wiz-grid">
+                <div>
+                  <div class="panel" style="margin-bottom:14px">
+                    <div class="panel-head" style="margin-bottom:8px">
+                      <span class="panel-title">Quick Connect: Gmail / Workspace OAuth 2.0</span>
+                    </div>
+                    <div class="muted" style="margin-bottom:10px">Opens a browser OAuth popup for <code>XOAUTH2</code> IMAP (zero App Password required).</div>
+                    <div style="display:flex;gap:8px;flex-wrap:wrap">
+                      <input id="wizEmailOauthHint" placeholder="Optional email hint (e.g. you@company.com)" style="flex:1;min-width:190px" />
+                      <button class="btn btn-primary" id="wizEmailOauthBtn" type="button">Launch Gmail OAuth</button>
+                    </div>
+                  </div>
+
+                  <div class="panel">
+                    <div class="panel-head" style="margin-bottom:8px">
+                      <span class="panel-title">Add Mailbox via IMAP / App Password</span>
+                    </div>
+                    <form id="wizEmailForm">
+                      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+                        <div>
+                          <label class="field-lbl" for="wizEmailPreset">Provider Preset</label>
+                          <select id="wizEmailPreset">
+                            <option value="gmail">Gmail / Google Workspace</option>
+                            <option value="bluehost">Bluehost / cPanel</option>
+                            <option value="outlook">Outlook / Office 365</option>
+                            <option value="icloud">Apple iCloud Mail</option>
+                            <option value="fastmail">Fastmail</option>
+                            <option value="custom">Custom IMAP Server</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label class="field-lbl" for="wizEmailLabel">Account Label</label>
+                          <input id="wizEmailLabel" placeholder="e.g. work-primary" />
+                        </div>
+                      </div>
+                      <label class="field-lbl" for="wizEmailUser">Email Address / IMAP Username</label>
+                      <input id="wizEmailUser" type="email" required placeholder="ops@example.com" />
+                      <label class="field-lbl" for="wizEmailPass">App Password / IMAP Password</label>
+                      <input id="wizEmailPass" type="password" required placeholder="16-char App Password or domain password" />
+                      <div style="display:grid;grid-template-columns:1.5fr 0.5fr;gap:8px">
+                        <div>
+                          <label class="field-lbl" for="wizEmailHost">IMAP Host</label>
+                          <input id="wizEmailHost" value="imap.gmail.com" />
+                        </div>
+                        <div>
+                          <label class="field-lbl" for="wizEmailPort">Port</label>
+                          <input id="wizEmailPort" type="number" value="993" />
+                        </div>
+                      </div>
+                      <label class="field-lbl" for="wizEmailFolders">Folders (optional CSV; blank = auto INBOX + Sent)</label>
+                      <input id="wizEmailFolders" placeholder="INBOX, [Gmail]/Sent Mail" />
+                      <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">
+                        <button type="button" class="btn btn-ghost-cyan" id="wizEmailTestBtn">Test Connection</button>
+                        <button type="submit" class="btn btn-primary">Verify &amp; Save Mailbox</button>
+                      </div>
+                    </form>
+                    <pre class="wiz-output" id="wizEmailOutput"></pre>
+                  </div>
+                </div>
+
+                <div>
+                  <div class="panel" style="margin-bottom:14px">
+                    <div class="panel-head" style="margin-bottom:8px">
+                      <span class="panel-title">Connected Mailboxes</span>
+                      <button class="btn btn-sm" id="wizEmailTestAllBtn" type="button">Test All</button>
+                    </div>
+                    <div id="wizEmailList"><div class="muted">Loading mailboxes...</div></div>
+                  </div>
+
+                  <div class="panel">
+                    <div class="panel-head" style="margin-bottom:8px">
+                      <span class="panel-title">Option B Isolation &amp; Composable Clusters</span>
+                    </div>
+                    <label class="rem-pill" style="margin-bottom:10px">
+                      <input type="checkbox" id="wizEmailArchiveRaw" />
+                      Archive verbatim .eml backups (AIM_EMAIL_ARCHIVE_RAW=1)
+                    </label>
+                    <label class="field-lbl" for="wizEmailMerge">Merge into Primary Daily Notes (CSV; blank = isolated-only)</label>
+                    <input id="wizEmailMerge" placeholder="e.g. team_work,ops_work" />
+                    <label class="field-lbl" for="wizEmailClusters">Named Clusters JSON (AIM_EMAIL_CLUSTERS_JSON)</label>
+                    <textarea id="wizEmailClusters" rows="3" placeholder='{"business":["team_work","ops_work"]}' style="font-family:var(--font-mono);font-size:12px"></textarea>
+                    <div style="margin-top:10px">
+                      <button class="btn btn-primary btn-sm" id="wizEmailRoutingSaveBtn" type="button">Save Isolation &amp; Cluster Routing</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- GCAL WIZARD PANE -->
+            <div id="wiz-gcal" class="wiz-pane">
+              <div class="wiz-grid">
+                <div>
+                  <div class="panel">
+                    <div class="panel-head" style="margin-bottom:8px">
+                      <span class="panel-title">Step 1: Authorize Google Calendar Account (OAuth 2.0)</span>
+                    </div>
+                    <div class="muted" style="margin-bottom:10px">Pick a known Google account or enter a new address, then launch Browser OAuth (read/write).</div>
+                    <label class="field-lbl" for="wizGcalKnown">Known Google Accounts</label>
+                    <select id="wizGcalKnown">
+                      <option value="">-- Enter custom email below --</option>
+                    </select>
+                    <label class="field-lbl" for="wizGcalHint">Google Account Email</label>
+                    <input id="wizGcalHint" type="email" placeholder="you@gmail.com" />
+                    <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
+                      <button class="btn btn-primary" id="wizGcalOauthBtn" type="button">Authorize via Browser OAuth</button>
+                      <button class="btn btn-ghost-cyan" id="wizGcalSyncNowBtn" type="button">Sync All Calendars Now</button>
+                    </div>
+
+                    <div id="wizGcalStep2" style="display:none;margin-top:16px;padding-top:14px;border-top:1px solid var(--border-hairline)">
+                      <div class="panel-title" style="margin-bottom:8px">Step 2: Select Calendars, Isolation &amp; Timezone</div>
+                      <input type="hidden" id="wizGcalAuthEmail" />
+                      <input type="hidden" id="wizGcalAuthTokenFile" />
+                      <label class="field-lbl">Calendars to Sync (Multi-Choice)</label>
+                      <div id="wizGcalCalChoices" class="rem-grid" style="grid-template-columns:1fr"></div>
+
+                      <label class="field-lbl" for="wizGcalPrimaryCal">Primary Scheduling Calendar (Create/Edit Target)</label>
+                      <select id="wizGcalPrimaryCal"></select>
+
+                      <label class="field-lbl" for="wizGcalIsolation">Isolation / Cluster Merge Policy</label>
+                      <select id="wizGcalIsolation">
+                        <option value="">Keep strictly isolated (Recommended)</option>
+                      </select>
+
+                      <label class="field-lbl" for="wizGcalTz">Timezone</label>
+                      <select id="wizGcalTz">
+                        <option value="America/New_York">Eastern Time (America/New_York)</option>
+                        <option value="America/Chicago">Central Time (America/Chicago)</option>
+                        <option value="America/Denver">Mountain Time (America/Denver)</option>
+                        <option value="America/Los_Angeles">Pacific Time (America/Los_Angeles)</option>
+                        <option value="UTC">UTC</option>
+                      </select>
+
+                      <div style="margin-top:12px">
+                        <button class="btn btn-primary" id="wizGcalSaveBtn" type="button">Save Google Calendar Account</button>
+                      </div>
+                    </div>
+                    <pre class="wiz-output" id="wizGcalOutput"></pre>
+                  </div>
+                </div>
+
+                <div>
+                  <div class="panel">
+                    <div class="panel-head" style="margin-bottom:8px">
+                      <span class="panel-title">Connected Google Calendar Accounts</span>
+                      <button class="btn btn-sm" id="wizGcalTestAllBtn" type="button">Test All</button>
+                    </div>
+                    <div id="wizGcalList"><div class="muted">Loading Google Calendar accounts...</div></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
           <div class="panel">
             <div class="panel-head">
               <span class="panel-title">aim-plugin.json (aim-connect Ecosystem Host Contract v1.0)</span>
               <button class="btn btn-sm" id="copyManifestBtn">Copy JSON</button>
             </div>
             <pre class="manifest" id="pluginManifestPre">Loading...</pre>
+          </div>
+        </section>
+
+        <!-- 6. USER'S GUIDE (CANONICAL docs/USER_GUIDE.md) -->
+        <section id="view-guide" class="view">
+          <div class="split-guide">
+            <div class="panel guide-toc">
+              <div class="panel-head" style="margin-bottom:10px">
+                <span class="panel-title">User's Guide</span>
+              </div>
+              <div class="muted" style="font-size:11.5px;margin-bottom:10px">
+                Single source of truth synced with <code>docs/USER_GUIDE.md</code> and <code>core/onboard.py --guide</code>.
+              </div>
+              <div id="guideTocList" style="display:flex;flex-direction:column;gap:3px"></div>
+              <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border-hairline);display:flex;flex-direction:column;gap:6px">
+                <button class="btn btn-sm btn-primary" onclick="switchView('view-control')">Open Onboarding Wizard</button>
+                <button class="btn btn-sm" onclick="switchView('view-schedule')">Open Live Scheduler</button>
+              </div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-head">
+                <div>
+                  <span class="panel-title" id="guideMainTitle">A.I.M. Calendar — Operator &amp; User's Guide</span>
+                  <div class="muted" id="guidePathMeta" style="margin-top:3px">Loading docs/USER_GUIDE.md...</div>
+                </div>
+                <button class="btn btn-sm" id="guideShowAllBtn" type="button">Show All Sections</button>
+              </div>
+              <div class="guide-body" id="guideContent">Loading guide...</div>
+            </div>
           </div>
         </section>
       </div>
@@ -953,7 +1230,8 @@
       'view-timeline': 'Timeline & Vaults',
       'view-schedule': 'Schedule & Notices',
       'view-search': 'Exocortex Search',
-      'view-control': 'Control Center & Plugin',
+      'view-control': 'Onboarding & Control',
+      'view-guide': "Operator & User's Guide",
     };
 
     const state = {
@@ -966,6 +1244,9 @@
       gcalAccounts: [],
       liveEvents: [],
       pluginJson: '',
+      onboardStatus: null,
+      userGuide: null,
+      activeGuideSection: 'all',
     };
 
     function hashColor(key) {
@@ -1086,7 +1367,433 @@
       document.getElementById('controlCards').innerHTML = cards.join('');
       state.pluginJson = JSON.stringify(plugin, null, 2);
       document.getElementById('pluginManifestPre').textContent = state.pluginJson;
+      state.onboardStatus = ov.onboarding || {};
+      renderWizardControlState();
     }
+
+    // --- Interactive Onboarding Wizard (Shared core/wizards/ Contract v1) ---
+    const EMAIL_PRESET_HOSTS = {
+      gmail: { host: 'imap.gmail.com', port: 993 },
+      bluehost: { host: 'mail.yourdomain.com', port: 993 },
+      outlook: { host: 'outlook.office365.com', port: 993 },
+      icloud: { host: 'imap.mail.me.com', port: 993 },
+      fastmail: { host: 'imap.fastmail.com', port: 993 },
+      custom: { host: '', port: 993 },
+    };
+
+    function showWizOut(elId, obj, isErr = false) {
+      const el = document.getElementById(elId);
+      el.style.display = 'block';
+      el.style.color = isErr ? 'var(--accent-rose)' : 'var(--accent)';
+      el.textContent = typeof obj === 'string' ? obj : JSON.stringify(obj, null, 2);
+    }
+
+    document.querySelectorAll('#wizTabs .wiz-tab').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('#wizTabs .wiz-tab').forEach(b => b.classList.remove('active'));
+        document.querySelectorAll('.wiz-pane').forEach(p => p.classList.remove('active'));
+        btn.classList.add('active');
+        document.getElementById(btn.dataset.wizPane).classList.add('active');
+      });
+    });
+
+    document.getElementById('wizEmailPreset').addEventListener('change', (e) => {
+      const p = EMAIL_PRESET_HOSTS[e.target.value];
+      if (p) {
+        document.getElementById('wizEmailHost').value = p.host;
+        document.getElementById('wizEmailPort').value = p.port;
+      }
+    });
+
+    function renderWizardControlState() {
+      const mods = (state.onboardStatus && state.onboardStatus.modules) || {};
+      const emailDet = (mods.email && mods.email.details) || {};
+      const gcalDet = (mods.gcal && mods.gcal.details) || {};
+
+      // Connected Mailboxes
+      const emailAccts = emailDet.accounts || [];
+      const emailListEl = document.getElementById('wizEmailList');
+      if (!emailAccts.length) {
+        emailListEl.innerHTML = `<div class="muted">No IMAP mailboxes configured yet. Connect Gmail OAuth or IMAP on the left.</div>`;
+      } else {
+        emailListEl.innerHTML = emailAccts.map(a => `
+          <div class="acct-row">
+            <div class="acct-meta">
+              <div class="acct-title">Slot ${a.slot}: ${esc(a.name || a.user)} <span class="tag tag-email">${esc(a.auth || 'password')}</span></div>
+              <div class="acct-sub">${esc(a.user)} · ${esc(a.host)}:${a.port}</div>
+            </div>
+            <div style="display:flex;gap:5px">
+              <button class="btn btn-sm btn-ghost-cyan" type="button" onclick="wizTestEmailSlot(${a.slot})">Test</button>
+              <button class="btn btn-sm btn-danger" type="button" onclick="wizRemoveEmailSlot(${a.slot}, '${esc(a.user)}')">Remove</button>
+            </div>
+          </div>
+        `).join('');
+      }
+
+      document.getElementById('wizEmailArchiveRaw').checked = !!emailDet.archive_raw;
+      document.getElementById('wizEmailMerge').value = (emailDet.merge_accounts || []).join(',');
+      document.getElementById('wizEmailClusters').value = JSON.stringify(emailDet.clusters || {}, null, 2);
+
+      // Connected Google Calendar Accounts
+      const gcalAccts = gcalDet.accounts || [];
+      const gcalListEl = document.getElementById('wizGcalList');
+      if (!gcalAccts.length) {
+        gcalListEl.innerHTML = `<div class="muted">No Google Calendar accounts connected yet. Launch Browser OAuth on the left.</div>`;
+      } else {
+        gcalListEl.innerHTML = gcalAccts.map(a => `
+          <div class="acct-row">
+            <div class="acct-meta">
+              <div class="acct-title">Slot ${a.slot}: ${esc(a.user)} <span class="tag tag-gcal">${(a.calendar_ids || []).length} cal(s)</span></div>
+              <div class="acct-sub">Primary: ${esc(a.primary_calendar_id || 'primary')} · TZ: ${esc(a.timezone || 'America/New_York')} · Mode: ${(a.merge_clusters && a.merge_clusters.length) ? 'cluster:' + esc(a.merge_clusters.join(',')) : 'isolated-only'}</div>
+            </div>
+            <div style="display:flex;gap:5px">
+              <button class="btn btn-sm btn-ghost-cyan" type="button" onclick="wizTestGcalSlot(${a.slot})">Test</button>
+              <button class="btn btn-sm btn-danger" type="button" onclick="wizRemoveGcalSlot(${a.slot}, '${esc(a.user)}')">Remove</button>
+            </div>
+          </div>
+        `).join('');
+      }
+
+      // Known Google accounts dropdown
+      const known = gcalDet.known_google_accounts || [];
+      const knownSel = document.getElementById('wizGcalKnown');
+      const curK = knownSel.value;
+      knownSel.innerHTML = `<option value="">-- Enter custom email below --</option>` +
+        known.map(e => `<option value="${esc(e)}">${esc(e)}</option>`).join('');
+      if (known.includes(curK)) knownSel.value = curK;
+
+      // Cluster choices for GCal Step 2
+      const clusterNames = Object.keys(emailDet.clusters || {});
+      const isoSel = document.getElementById('wizGcalIsolation');
+      isoSel.innerHTML = `<option value="">Keep strictly isolated (Recommended)</option>` +
+        clusterNames.map(c => `<option value="${esc(c)}">Isolated + also merge into cluster '${esc(c)}'</option>`).join('');
+    }
+
+    document.getElementById('wizGcalKnown').addEventListener('change', (e) => {
+      if (e.target.value) document.getElementById('wizGcalHint').value = e.target.value;
+    });
+
+    window.wizTestEmailSlot = async (slot) => {
+      try {
+        showToast(`Testing email slot ${slot}...`);
+        const res = await api('/api/onboard/email/test', {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({ slot }),
+        });
+        showWizOut('wizEmailOutput', res, !res.ok);
+        showToast(res.ok ? `Slot ${slot} IMAP verified!` : (res.error || 'IMAP test failed'), !res.ok);
+      } catch (err) { showWizOut('wizEmailOutput', err.message, true); showToast(err.message, true); }
+    };
+
+    window.wizRemoveEmailSlot = async (slot, user) => {
+      if (!confirm(`Disconnect email mailbox Slot ${slot} (${user}) from .env? (Local archives stay untouched)`)) return;
+      try {
+        const res = await api('/api/onboard/email/apply', {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({ action: 'remove', slot }),
+        });
+        showWizOut('wizEmailOutput', res, !res.ok);
+        showToast(`Removed email slot ${slot}`);
+        await boot();
+      } catch (err) { showToast(err.message, true); }
+    };
+
+    document.getElementById('wizEmailTestAllBtn').addEventListener('click', async () => {
+      try {
+        showToast('Testing all IMAP accounts...');
+        const res = await api('/api/onboard/email/test', {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({}),
+        });
+        showWizOut('wizEmailOutput', res, !res.ok);
+        showToast(res.ok ? 'All IMAP mailboxes verified!' : 'One or more mailboxes failed', !res.ok);
+      } catch (err) { showWizOut('wizEmailOutput', err.message, true); showToast(err.message, true); }
+    });
+
+    document.getElementById('wizEmailOauthBtn').addEventListener('click', async () => {
+      const hint = document.getElementById('wizEmailOauthHint').value.trim();
+      showToast('Launching Google OAuth in your browser...');
+      try {
+        const res = await api('/api/onboard/email/apply', {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({ action: 'oauth_browser', user: hint || undefined, verify: true }),
+        });
+        showWizOut('wizEmailOutput', res, !res.ok);
+        showToast('Gmail OAuth mailbox connected!');
+        await boot();
+      } catch (err) { showWizOut('wizEmailOutput', err.message, true); showToast(err.message, true); }
+    });
+
+    function readEmailFormPayload() {
+      return {
+        preset: document.getElementById('wizEmailPreset').value,
+        name: document.getElementById('wizEmailLabel').value.trim() || undefined,
+        user: document.getElementById('wizEmailUser').value.trim(),
+        password: document.getElementById('wizEmailPass').value,
+        host: document.getElementById('wizEmailHost').value.trim(),
+        port: Number(document.getElementById('wizEmailPort').value || 993),
+        folders: document.getElementById('wizEmailFolders').value.trim() || undefined,
+        archive_raw: document.getElementById('wizEmailArchiveRaw').checked,
+      };
+    }
+
+    document.getElementById('wizEmailTestBtn').addEventListener('click', async () => {
+      try {
+        showToast('Testing IMAP credentials...');
+        const res = await api('/api/onboard/email/test', {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify(readEmailFormPayload()),
+        });
+        showWizOut('wizEmailOutput', res, !res.ok);
+        showToast('IMAP connection verified!');
+      } catch (err) { showWizOut('wizEmailOutput', err.message, true); showToast(err.message, true); }
+    });
+
+    document.getElementById('wizEmailForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        const payload = { action: 'add', verify: true, ...readEmailFormPayload() };
+        const res = await api('/api/onboard/email/apply', {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify(payload),
+        });
+        showWizOut('wizEmailOutput', res, !res.ok);
+        showToast('Mailbox verified & saved to .env!');
+        document.getElementById('wizEmailPass').value = '';
+        await boot();
+      } catch (err) { showWizOut('wizEmailOutput', err.message, true); showToast(err.message, true); }
+    });
+
+    document.getElementById('wizEmailRoutingSaveBtn').addEventListener('click', async () => {
+      try {
+        const res = await api('/api/onboard/email/apply', {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({
+            action: 'set_routing',
+            archive_raw: document.getElementById('wizEmailArchiveRaw').checked,
+            merge_accounts: document.getElementById('wizEmailMerge').value.trim(),
+            clusters: document.getElementById('wizEmailClusters').value.trim() || '{}',
+          }),
+        });
+        showWizOut('wizEmailOutput', res, !res.ok);
+        showToast('Saved email isolation & cluster routing!');
+        await boot();
+      } catch (err) { showWizOut('wizEmailOutput', err.message, true); showToast(err.message, true); }
+    });
+
+    // Google Calendar Wizard Actions
+    window.wizTestGcalSlot = async (slot) => {
+      try {
+        showToast(`Testing Google Calendar slot ${slot}...`);
+        const res = await api('/api/onboard/gcal/test', {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({ slot }),
+        });
+        showWizOut('wizGcalOutput', res, !res.ok);
+        showToast(`Google Calendar slot ${slot} verified (${res.calendar_count || 0} calendars)!`);
+      } catch (err) { showWizOut('wizGcalOutput', err.message, true); showToast(err.message, true); }
+    };
+
+    window.wizRemoveGcalSlot = async (slot, user) => {
+      if (!confirm(`Disconnect Google Calendar Slot ${slot} (${user}) from .env? (Local vaults stay untouched)`)) return;
+      try {
+        const res = await api('/api/onboard/gcal/apply', {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({ action: 'remove', slot }),
+        });
+        showWizOut('wizGcalOutput', res, !res.ok);
+        showToast(`Disconnected Google Calendar slot ${slot}`);
+        await boot();
+      } catch (err) { showToast(err.message, true); }
+    };
+
+    document.getElementById('wizGcalTestAllBtn').addEventListener('click', async () => {
+      try {
+        showToast('Testing all Google Calendar accounts...');
+        const res = await api('/api/onboard/gcal/test', {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({}),
+        });
+        showWizOut('wizGcalOutput', res, !res.ok);
+        showToast(`Verified ${res.account_count || 0} account(s), ${res.calendar_count || 0} calendar(s)!`);
+      } catch (err) { showWizOut('wizGcalOutput', err.message, true); showToast(err.message, true); }
+    });
+
+    document.getElementById('wizGcalOauthBtn').addEventListener('click', async () => {
+      const hint = document.getElementById('wizGcalHint').value.trim();
+      showToast('Opening Google Calendar OAuth in your browser...');
+      try {
+        const res = await api('/api/onboard/gcal/apply', {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({ action: 'oauth_browser', user: hint || undefined }),
+        });
+        document.getElementById('wizGcalAuthEmail').value = res.email || '';
+        document.getElementById('wizGcalAuthTokenFile').value = res.token_file || '';
+        const cals = res.calendars || [];
+        document.getElementById('wizGcalCalChoices').innerHTML = cals.map(c => `
+          <label class="rem-pill">
+            <input type="checkbox" value="${esc(c.id)}" ${c.primary ? 'checked' : ''} />
+            <span>${esc(c.summary || c.id)} ${c.primary ? '[PRIMARY]' : ''} (${esc(c.accessRole || 'reader')})</span>
+          </label>
+        `).join('');
+        document.getElementById('wizGcalPrimaryCal').innerHTML = cals.map(c => `
+          <option value="${esc(c.id)}" ${c.primary ? 'selected' : ''}>${esc(c.summary || c.id)}</option>
+        `).join('');
+        document.getElementById('wizGcalStep2').style.display = 'block';
+        showWizOut('wizGcalOutput', { ok: true, email: res.email, calendars_found: cals.length });
+        showToast(`Authorized ${res.email}! Pick calendars below and click Save.`);
+      } catch (err) { showWizOut('wizGcalOutput', err.message, true); showToast(err.message, true); }
+    });
+
+    document.getElementById('wizGcalSaveBtn').addEventListener('click', async () => {
+      const chosen = Array.from(document.querySelectorAll('#wizGcalCalChoices input:checked')).map(i => i.value);
+      if (!chosen.length) { showToast('Select at least one calendar to sync.', true); return; }
+      const cluster = document.getElementById('wizGcalIsolation').value;
+      try {
+        const res = await api('/api/onboard/gcal/apply', {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({
+            action: 'configure',
+            user: document.getElementById('wizGcalAuthEmail').value,
+            token_file: document.getElementById('wizGcalAuthTokenFile').value,
+            calendar_ids: chosen,
+            primary_calendar_id: document.getElementById('wizGcalPrimaryCal').value || chosen[0],
+            merge_clusters: cluster ? [cluster] : [],
+            timezone: document.getElementById('wizGcalTz').value,
+          }),
+        });
+        showWizOut('wizGcalOutput', res);
+        document.getElementById('wizGcalStep2').style.display = 'none';
+        showToast('Saved Google Calendar account! Click Sync All Calendars Now to pull history.');
+        await boot();
+      } catch (err) { showWizOut('wizGcalOutput', err.message, true); showToast(err.message, true); }
+    });
+
+    document.getElementById('wizGcalSyncNowBtn').addEventListener('click', async () => {
+      try {
+        showToast('Syncing Google Calendar delta history...');
+        const res = await api('/api/onboard/gcal/apply', {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({ action: 'sync_history' }),
+        });
+        showWizOut('wizGcalOutput', res);
+        showToast('Google Calendar history synced!');
+        await boot();
+      } catch (err) { showWizOut('wizGcalOutput', err.message, true); showToast(err.message, true); }
+    });
+
+    // --- Built-in User's Guide Reader (GET /api/docs/user-guide) ---
+    function renderInlineMd(text) {
+      let out = esc(text);
+      out = out.replace(/`([^`]+)`/g, '<code>$1</code>');
+      out = out.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+      out = out.replace(/\[([^\]]+)\]\((https?:\/\/[^)]+)\)/g, '<a href="$2" target="_blank" rel="noopener" style="color:var(--accent-secondary)">$1</a>');
+      return out;
+    }
+
+    function renderMarkdownLite(md) {
+      const lines = String(md || '').split('\n');
+      let html = '';
+      let inCode = false;
+      let codeBuf = [];
+      let inUl = false;
+      let inOl = false;
+
+      const closeLists = () => {
+        if (inUl) { html += '</ul>'; inUl = false; }
+        if (inOl) { html += '</ol>'; inOl = false; }
+      };
+
+      for (const line of lines) {
+        if (line.trim().startsWith('```')) {
+          closeLists();
+          if (!inCode) {
+            inCode = true;
+            codeBuf = [];
+          } else {
+            const rawCode = codeBuf.join('\n');
+            const encoded = esc(rawCode);
+            html += `<div class="guide-code-wrap"><button class="guide-code-copy" type="button" onclick="copyGuideCode(this)">Copy</button><pre>${encoded}</pre></div>`;
+            inCode = false;
+            codeBuf = [];
+          }
+          continue;
+        }
+        if (inCode) { codeBuf.push(line); continue; }
+        const t = line.trim();
+        if (!t || t === '---') { closeLists(); continue; }
+        if (t.startsWith('### ')) { closeLists(); html += `<h3>${renderInlineMd(t.slice(4))}</h3>`; continue; }
+        if (t.startsWith('## ')) { closeLists(); html += `<h2>${renderInlineMd(t.slice(3))}</h2>`; continue; }
+        if (t.startsWith('> ')) { closeLists(); html += `<div class="wiz-banner">${renderInlineMd(t.slice(2))}</div>`; continue; }
+        if (t.startsWith('- ')) {
+          if (inOl) { html += '</ol>'; inOl = false; }
+          if (!inUl) { html += '<ul>'; inUl = true; }
+          html += `<li>${renderInlineMd(t.slice(2))}</li>`;
+          continue;
+        }
+        const om = t.match(/^\d+\.\s+(.*)$/);
+        if (om) {
+          if (inUl) { html += '</ul>'; inUl = false; }
+          if (!inOl) { html += '<ol>'; inOl = true; }
+          html += `<li>${renderInlineMd(om[1])}</li>`;
+          continue;
+        }
+        closeLists();
+        html += `<p>${renderInlineMd(t)}</p>`;
+      }
+      closeLists();
+      return html;
+    }
+
+    window.copyGuideCode = (btn) => {
+      const pre = btn.nextElementSibling;
+      if (!pre) return;
+      navigator.clipboard.writeText(pre.textContent || '').then(() => showToast('Command copied to clipboard'));
+    };
+
+    function renderUserGuideView() {
+      const g = state.userGuide;
+      if (!g || !g.ok) {
+        document.getElementById('guideContent').innerHTML = `<div class="muted">User's Guide not available.</div>`;
+        return;
+      }
+      document.getElementById('guideMainTitle').textContent = g.title || "A.I.M. Calendar — User's Guide";
+      document.getElementById('guidePathMeta').textContent = `Source: docs/USER_GUIDE.md · ${(g.sections || []).length} sections`;
+
+      const secs = g.sections || [];
+      const tocEl = document.getElementById('guideTocList');
+      tocEl.innerHTML = [
+        `<button class="guide-toc-btn ${state.activeGuideSection === 'all' ? 'active' : ''}" data-guide-sec="all"><span>★</span><span>All Sections</span></button>`,
+        ...secs.map(s => `<button class="guide-toc-btn ${state.activeGuideSection === s.id ? 'active' : ''}" data-guide-sec="${esc(s.id)}"><span>${s.number}.</span><span>${esc(s.title)}</span></button>`)
+      ].join('');
+      tocEl.querySelectorAll('[data-guide-sec]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.activeGuideSection = btn.dataset.guideSec;
+          renderUserGuideView();
+        });
+      });
+
+      const bodyEl = document.getElementById('guideContent');
+      if (state.activeGuideSection === 'all') {
+        bodyEl.innerHTML = secs.map(s => `<h2>${s.number}. ${esc(s.title)}</h2>${renderMarkdownLite(s.body)}`).join('');
+      } else {
+        const picked = secs.find(s => s.id === state.activeGuideSection) || secs[0];
+        bodyEl.innerHTML = picked ? `<h2>${picked.number}. ${esc(picked.title)}</h2>${renderMarkdownLite(picked.body)}` : '';
+      }
+    }
+
+    async function loadUserGuide() {
+      try {
+        state.userGuide = await api('/api/docs/user-guide');
+        renderUserGuideView();
+      } catch (err) {
+        document.getElementById('guideContent').innerHTML = `<div class="muted" style="color:var(--accent-rose)">${esc(err.message)}</div>`;
+      }
+    }
+    document.getElementById('guideShowAllBtn').addEventListener('click', () => {
+      state.activeGuideSection = 'all';
+      renderUserGuideView();
+    });
 
     document.getElementById('copyManifestBtn').addEventListener('click', () => {
       navigator.clipboard.writeText(state.pluginJson).then(() => showToast('Copied aim-plugin.json to clipboard'));
@@ -1451,7 +2158,8 @@
         { label: 'Go to Timeline & Vaults', cat: 'View', run: () => switchView('view-timeline') },
         { label: 'Go to Schedule & Notices', cat: 'View', run: () => switchView('view-schedule') },
         { label: 'Go to Exocortex Search', cat: 'View', run: () => { switchView('view-search'); document.getElementById('searchInput').focus(); } },
-        { label: 'Go to Control Center & Plugin', cat: 'View', run: () => switchView('view-control') },
+        { label: 'Go to Onboarding & Control (Email / GCal Wizard)', cat: 'View', run: () => switchView('view-control') },
+        { label: "Go to Operator & User's Guide", cat: 'Docs', run: () => switchView('view-guide') },
         { label: 'Theme: Emerald Matrix (Obsidian + Mint)', cat: 'Theme', run: () => applyTheme('emerald') },
         { label: 'Theme: OLED Pitch Black', cat: 'Theme', run: () => applyTheme('oled') },
         { label: 'Theme: Daylight Pro (Light)', cat: 'Theme', run: () => applyTheme('light') },
@@ -1503,7 +2211,7 @@
 
     async function boot() {
       try {
-        await Promise.all([loadOverview(), loadSources(), loadGCalAccounts()]);
+        await Promise.all([loadOverview(), loadSources(), loadGCalAccounts(), loadUserGuide()]);
         await Promise.all([loadTimeline(), loadSchedule()]);
       } catch (err) {
         showToast(`Load error: ${err.message}`, true);
