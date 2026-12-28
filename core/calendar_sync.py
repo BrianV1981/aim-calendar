@@ -1,5 +1,6 @@
 import os
 import re
+import sys
 import glob
 import json
 import hashlib
@@ -7,6 +8,10 @@ import argparse
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Dict, List, Optional, Tuple
 import requests
+
+_REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+if _REPO_ROOT not in sys.path:
+    sys.path.insert(0, _REPO_ROOT)
 
 from core.llm_provider import generate_text, resolve_provider
 from core.ingest_to_lancedb import parse_daily_note

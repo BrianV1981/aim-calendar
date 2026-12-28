@@ -9,6 +9,7 @@ SOURCE_DIR = "TalkerACR/All"
 PROPS_DIR = os.path.join(SOURCE_DIR, ".props")
 OUTPUT_DIR = "conversations"
 ERROR_LOG = "ingest_errors.log"
+DEFAULT_CPU_THREADS = 4
 
 def setup_directories():
     if not os.path.exists(OUTPUT_DIR):
@@ -68,9 +69,9 @@ def process_all_files():
     setup_directories()
     
     print("Loading Whisper Model...")
-    # Base model. Using int8 on CPU to be universally compatible.
-    # We can bump this to 'small' or 'medium' if you want better accuracy later.
-    model = WhisperModel("base", device="cpu", compute_type="int8")
+    # Base model. Using int8 on CPU with bounded thread arenas for WSL2 RAM safety.
+    cpu_threads = int(os.environ.get("AIM_WHISPER_CPU_THREADS", str(DEFAULT_CPU_THREADS)))
+    model = WhisperModel("base", device="cpu", compute_type="int8", cpu_threads=cpu_threads)
     
     # Find all AMR files
     amr_files = [f for f in os.listdir(SOURCE_DIR) if f.endswith(".amr")]

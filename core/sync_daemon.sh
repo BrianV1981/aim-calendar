@@ -10,6 +10,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+export PYTHONPATH="${REPO_ROOT}${PYTHONPATH:+:${PYTHONPATH}}"
 
 # ------------------------------------------------------------------------------
 # 1. Environment & Default Configuration
@@ -406,7 +407,7 @@ trigger_downstream_pipelines() {
                 if tmux has-session -t aim_diarize 2>/dev/null; then
                     log "[INFO] Tmux session 'aim_diarize' is already running. Not launching a duplicate."
                 else
-                    local audio_cmd="cd '$REPO_ROOT' && '$PYTHON_BIN' core/batch_ingest.py >> '$LOG_FILE' 2>&1 && '$PYTHON_BIN' core/classify_calls.py >> '$LOG_FILE' 2>&1 && '$PYTHON_BIN' core/batch_diarize.py >> '$LOG_FILE' 2>&1 && '$PYTHON_BIN' core/build_cartridge.py >> '$LOG_FILE' 2>&1 && '$PYTHON_BIN' core/ingest_sms.py >> '$LOG_FILE' 2>&1 && '$PYTHON_BIN' core/ingest_to_lancedb.py >> '$LOG_FILE' 2>&1"
+                    local audio_cmd="cd '$REPO_ROOT' && export PYTHONPATH='$REPO_ROOT' && '$PYTHON_BIN' -u core/batch_ingest.py >> '$LOG_FILE' 2>&1 && '$PYTHON_BIN' -u core/classify_calls.py >> '$LOG_FILE' 2>&1 && '$PYTHON_BIN' -u core/batch_diarize.py >> '$LOG_FILE' 2>&1 && '$PYTHON_BIN' -u core/build_cartridge.py >> '$LOG_FILE' 2>&1 && '$PYTHON_BIN' -u core/ingest_sms.py >> '$LOG_FILE' 2>&1 && '$PYTHON_BIN' -u core/ingest_to_lancedb.py >> '$LOG_FILE' 2>&1"
                     tmux new-session -d -s aim_diarize "$audio_cmd"
                     log "[SUCCESS] Tmux session 'aim_diarize' (batch_ingest -> classify_calls -> batch_diarize -> build_cartridge -> ingest_sms -> ingest_to_lancedb) spawned in detached background."
                 fi

@@ -349,6 +349,39 @@ class TestSyncDaemon(unittest.TestCase):
         with open(self.mock_log, "r", encoding="utf-8") as f:
             self.assertIn("Delta: +12 recs / +2 audio", f.read())
 
+    def test_sync_daemon_exports_repo_root_pythonpath(self):
+        """sync_daemon.sh must export PYTHONPATH containing REPO_ROOT to downstream scripts."""
+        import json
+
+        delta_inbox = os.path.join(self.temp_dir, "delta_inbox")
+        os.makedirs(delta_inbox, exist_ok=True)
+        with open(os.path.join(delta_inbox, ".pending_pipeline.json"), "w", encoding="utf-8") as f:
+            json.dump({"sms_records": 1, "audio_files": 0, "bundles": 1}, f)
+
+        pypath_capture = os.path.join(self.temp_dir, "pypath.txt")
+        mock_delta_script = os.path.join(self.temp_dir, "check_pypath.py")
+        with open(mock_delta_script, "w", encoding="utf-8") as f:
+            f.write(
+                f"import os\nwith open({pypath_capture!r}, 'w') as out: out.write(os.environ.get('PYTHONPATH', ''))\n"
+            )
+
+        env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+        env["GDRIVE_SMS_PATH"] = self.mock_sms_remote
+        env["GDRIVE_AUDIO_PATH"] = self.mock_audio_remote
+        env["LOCAL_SMS_DIR"] = self.mock_sms_local
+        env["LOCAL_AUDIO_DIR"] = self.mock_audio_local
+        env["AIM_DELTA_INBOX_DIR"] = delta_inbox
+        env["LOG_FILE"] = self.mock_log
+        env["LOCK_FILE"] = self.mock_lock
+        env["USE_LOCAL_MOCK"] = "1"
+        env["OVERRIDE_DELTA_PIPELINE_SCRIPT"] = mock_delta_script
+
+        result = subprocess.run(["bash", SYNC_SCRIPT, "--once"], capture_output=True, text=True, env=env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        with open(pypath_capture, "r", encoding="utf-8") as f:
+            exported = f.read().strip()
+        self.assertIn(REPO_ROOT, exported.split(os.pathsep))
+
 
 if __name__ == "__main__":
     unittest.main()

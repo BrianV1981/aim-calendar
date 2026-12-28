@@ -237,6 +237,24 @@ class TestCalendarSync(unittest.TestCase):
             "appt1234567890abcdef1234",
         )
 
+    def test_direct_script_execution_sys_path(self):
+        """Running core/calendar_sync.py directly without PYTHONPATH must resolve core imports."""
+        import subprocess
+        import sys
+
+        repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+        script_path = os.path.join(repo_root, "core", "calendar_sync.py")
+        clean_env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+        result = subprocess.run(
+            [sys.executable, script_path, "--help"],
+            cwd=repo_root,
+            env=clean_env,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(result.returncode, 0, f"Direct execution failed: {result.stderr}")
+        self.assertIn("--recent", result.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

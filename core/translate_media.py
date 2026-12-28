@@ -1,10 +1,16 @@
 import os
 import re
+import sys
 import glob
 import json
 import argparse
 from datetime import datetime, timezone
 from typing import Callable, Dict, List, Optional
+
+_REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+if _REPO_ROOT not in sys.path:
+    sys.path.insert(0, _REPO_ROOT)
+
 from core.llm_provider import describe_media, resolve_provider
 
 MEDIA_LINK_RE = re.compile(
