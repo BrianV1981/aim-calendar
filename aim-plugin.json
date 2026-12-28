@@ -1,0 +1,46 @@
+{
+  "contract": "aim-ecosystem-plugin",
+  "contract_version": "1.0",
+  "id": "aim-calendar",
+  "name": "A.I.M. Calendar",
+  "version": "1.3.0",
+  "category": "exocortex",
+  "description": "Multimodal chronological Exocortex unifying phone calls, SMS/MMS, isolated email vaults, composable clusters, bi-directional Google Calendars, and LanceDB vector search.",
+  "standalone_ui": {
+    "default_url": "http://127.0.0.1:8766",
+    "start_command": [".venv/bin/python3", "core/web_ui.py", "--port", "8766"],
+    "health_endpoint": "/api/health"
+  },
+  "onboarding": {
+    "contract": "aim-onboarding-wizard",
+    "contract_version": "1.0",
+    "cli_command": [".venv/bin/python3", "core/onboard.py"],
+    "http_status": "/api/onboard/status",
+    "http_schema": "/api/onboard/schema"
+  },
+  "capabilities": [
+    "timeline.browse",
+    "clusters.switch",
+    "memory.search",
+    "gcal.read",
+    "gcal.write",
+    "gcal.reminders",
+    "onboarding.email",
+    "onboarding.gcal"
+  ],
+  "endpoints": {
+    "plugin": "GET /api/plugin",
+    "health": "GET /api/health",
+    "overview": "GET /api/overview",
+    "sources": "GET /api/sources",
+    "timeline": "GET /api/timeline",
+    "search": "GET /api/search",
+    "gcal_accounts": "GET /api/gcal/accounts",
+    "gcal_events": "GET /api/gcal/events",
+    "gcal_create": "POST /api/gcal/events",
+    "gcal_update": "PATCH /api/gcal/events/<id>",
+    "gcal_delete": "DELETE /api/gcal/events/<id>",
+    "onboard_status": "GET /api/onboard/status",
+    "onboard_schema": "GET /api/onboard/schema"
+  }
+}

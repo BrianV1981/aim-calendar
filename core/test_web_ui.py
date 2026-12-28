@@ -1,0 +1,204 @@
+#!/usr/bin/env python3
+"""
+Unit & Integration Tests for Standalone Emerald Matrix Local Web UI & Plugin API (Issue #40).
+"""
+
+import json
+import os
+import shutil
+import tempfile
+import threading
+import unittest
+import urllib.error
+import urllib.request
+from unittest.mock import MagicMock
+
+from core.web_ui import WebUIContext, create_server
+
+
+def _mock_gcal_resp(payload, status_code=200):
+    r = MagicMock()
+    r.status_code = status_code
+    r.json.return_value = payload
+    r.raise_for_status.return_value = None
+    return r
+
+
+class TestWebUI(unittest.TestCase):
+    def setUp(self):
+        self.test_dir = tempfile.mkdtemp(prefix="aim_test_webui_")
+        # Build realistic isolated sandbox structure
+        os.makedirs(os.path.join(self.test_dir, "conversations", "daily_notes"), exist_ok=True)
+        os.makedirs(os.path.join(self.test_dir, "conversations", "media"), exist_ok=True)
+        os.makedirs(os.path.join(self.test_dir, "conversations", "clusters", "business", "daily_notes"), exist_ok=True)
+        os.makedirs(os.path.join(self.test_dir, "conversations", "gcal", "ops_example.com", "daily_notes"), exist_ok=True)
+        os.makedirs(os.path.join(self.test_dir, "conversations", "gcal_archive"), exist_ok=True)
+
+        with open(os.path.join(self.test_dir, "VERSION"), "w", encoding="utf-8") as f:
+            f.write("1.3.0\n")
+
+        shutil.copy(
+            os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "aim-plugin.json")),
+            os.path.join(self.test_dir, "aim-plugin.json"),
+        )
+
+        with open(os.path.join(self.test_dir, "conversations", "daily_notes", "2026-12-28.md"), "w", encoding="utf-8") as f:
+            f.write(
+                "---\ndate: 2026-12-28\ntype: daily_exocortex\n---\n# Daily Log: 2026-12-28\n\n"
+                "- **[09:00 AM] Received Text** (Kathy): \"Confirming window cleaning at 418 Pelican Way\"\n"
+                "  ![MMS Image](../media/sample_roof.jpg)\n"
+                "- **[10:15 AM] Outgoing Call** (+15550195127): Duration 2m\n"
+                "  > Rescheduling windows to Thursday.\n"
+            )
+        with open(os.path.join(self.test_dir, "conversations", "media", "sample_roof.jpg"), "wb") as f:
+            f.write(b"\xff\xd8\xff\xe0fakejpg")
+
+        with open(os.path.join(self.test_dir, "conversations", "gcal", "ops_example.com", "daily_notes", "2026-12-29.md"), "w", encoding="utf-8") as f:
+            f.write(
+                "---\ndate: 2026-12-29\ntype: daily_exocortex\nsource: gcal:ops_example.com\n---\n# Daily Log: 2026-12-29\n\n"
+                "- **[12:00 AM] Google Calendar** (ops@example.com): \"Roof wash house and driveway $600\" | All-Day | GCalID: ev_600\n"
+            )
+
+        self.env_path = os.path.join(self.test_dir, ".env")
+        with open(self.env_path, "w", encoding="utf-8") as f:
+            f.write(
+                'AIM_GCAL_1_USER="ops@example.com"\n'
+                'AIM_GCAL_1_TOKEN_FILE="/tmp/fake_tok.json"\n'
+                'AIM_GCAL_1_CALENDAR_IDS="ops@example.com"\n'
+                'AIM_GCAL_1_PRIMARY_CALENDAR_ID="ops@example.com"\n'
+                'AIM_GCAL_1_TIMEZONE="America/New_York"\n'
+            )
+
+        self.mock_session = MagicMock()
+        self.mock_session.get.return_value = _mock_gcal_resp(
+            {"items": [{"id": "ev_1", "summary": "Roof wash $600", "start": {"date": "2026-12-29"}}]}
+        )
+        self.mock_session.post.return_value = _mock_gcal_resp(
+            {"id": "ev_created_9", "summary": "Window Reminder", "status": "confirmed"}
+        )
+        self.mock_session.patch.return_value = _mock_gcal_resp(
+            {"id": "ev_created_9", "summary": "Window Reminder Updated"}
+        )
+        self.mock_session.delete.return_value = _mock_gcal_resp({}, status_code=204)
+
+        self.ctx = WebUIContext(
+            repo_root=self.test_dir,
+            env_path=self.env_path,
+            http_session_factory=lambda: self.mock_session,
+            token_resolver=lambda tf, env: "mock-bearer-token",
+        )
+        self.server = create_server(host="127.0.0.1", port=0, ctx=self.ctx)
+        self.base_url = f"http://127.0.0.1:{self.server.server_address[1]}"
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+        shutil.rmtree(self.test_dir, ignore_errors=True)
+
+    def _req(self, path, method="GET", body=None):
+        data = json.dumps(body).encode("utf-8") if body is not None else None
+        headers = {"Content-Type": "application/json"} if data is not None else {}
+        req = urllib.request.Request(f"{self.base_url}{path}", data=data, headers=headers, method=method)
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            return resp.status, resp.headers.get("Content-Type", ""), resp.read()
+
+    def test_root_html_health_plugin_and_overview(self):
+        st, ctype, raw = self._req("/")
+        self.assertEqual(st, 200)
+        self.assertIn("text/html", ctype)
+        self.assertIn(b"A.I.M. CALENDAR", raw)
+
+        st, _, raw = self._req("/api/health")
+        self.assertEqual(st, 200)
+        self.assertEqual(json.loads(raw)["status"], "ok")
+
+        st, _, raw = self._req("/api/plugin")
+        plugin = json.loads(raw)
+        self.assertEqual(plugin["contract"], "aim-ecosystem-plugin")
+        self.assertEqual(plugin["id"], "aim-calendar")
+
+        st, _, raw = self._req("/api/overview")
+        ov = json.loads(raw)
+        self.assertEqual(ov["counts"]["daily_notes"], 1)
+        self.assertIn("modules", ov["onboarding"])
+
+    def test_sources_timeline_media_and_search(self):
+        _, _, raw = self._req("/api/sources")
+        srcs = json.loads(raw)["sources"]
+        ids = [s["id"] for s in srcs]
+        self.assertIn("primary", ids)
+        self.assertIn("gcal:ops_example.com", ids)
+
+        _, _, raw = self._req("/api/timeline?source=primary&date=2026-12-28")
+        tl = json.loads(raw)
+        self.assertEqual(tl["date"], "2026-12-28")
+        self.assertEqual(len(tl["entries"]), 2)
+        self.assertEqual(tl["entries"][0]["type"], "sms")
+        self.assertEqual(tl["entries"][1]["type"], "call")
+        self.assertTrue(tl["entries"][0]["media"])
+
+        # Safe media serving + path traversal rejection
+        st, ctype, img = self._req("/api/media/primary/sample_roof.jpg")
+        self.assertEqual(st, 200)
+        self.assertIn("image/jpeg", ctype)
+        self.assertTrue(img.startswith(b"\xff\xd8"))
+        with self.assertRaises(urllib.error.HTTPError) as cm:
+            self._req("/api/media/primary/..%2F..%2F.env")
+        self.assertEqual(cm.exception.code, 404)
+
+        # Search across vaults (including gcal vault!)
+        _, _, raw = self._req("/api/search?q=pelican")
+        s_res = json.loads(raw)
+        self.assertGreaterEqual(s_res["count"], 1)
+        self.assertIn("418 Pelican Way", s_res["results"][0]["snippet"])
+
+        _, _, raw = self._req("/api/search?q=driveway&source=gcal:ops_example.com")
+        g_res = json.loads(raw)
+        self.assertEqual(g_res["count"], 1)
+        self.assertIn("$600", g_res["results"][0]["snippet"])
+
+    def test_live_gcal_crud_and_onboarding_endpoints(self):
+        _, _, raw = self._req("/api/gcal/accounts")
+        accts = json.loads(raw)["accounts"]
+        self.assertEqual(len(accts), 1)
+        self.assertEqual(accts[0]["user"], "ops@example.com")
+
+        _, _, raw = self._req("/api/gcal/events?account=ops@example.com&days=14")
+        evs = json.loads(raw)
+        self.assertTrue(evs["configured"])
+        self.assertEqual(evs["events"][0]["summary"], "Roof wash $600")
+
+        st, _, raw = self._req(
+            "/api/gcal/events",
+            method="POST",
+            body={
+                "account": "ops@example.com",
+                "title": "Window Reminder",
+                "start": "2026-12-28T08:30",
+                "reminders": "30m:popup,30m:email",
+            },
+        )
+        self.assertEqual(st, 201)
+        self.assertEqual(json.loads(raw)["id"], "ev_created_9")
+
+        st, _, raw = self._req(
+            "/api/gcal/events/ev_created_9",
+            method="PATCH",
+            body={"account": "ops@example.com", "title": "Window Reminder Updated"},
+        )
+        self.assertEqual(st, 200)
+        self.assertEqual(json.loads(raw)["summary"], "Window Reminder Updated")
+
+        st, _, raw = self._req("/api/gcal/events/ev_created_9?account=ops@example.com", method="DELETE")
+        self.assertEqual(st, 200)
+        self.assertTrue(json.loads(raw)["deleted"])
+
+        st, _, raw = self._req("/api/onboard/schema")
+        self.assertEqual(st, 200)
+        self.assertEqual(json.loads(raw)["contract"], "aim-onboarding-wizard")
+
+
+if __name__ == "__main__":
+    unittest.main()
