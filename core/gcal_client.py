@@ -44,6 +44,36 @@ DEFAULT_CLUSTERS_DIR = "conversations/clusters"
 DEFAULT_GCAL_MANIFEST = "conversations/gcal_archive/.gcal_sync_manifest.json"
 DEFAULT_TIMEZONE = "America/New_York"
 
+TIMEZONE_ABBREV_MAP: Dict[str, str] = {
+    "EST": "America/New_York",
+    "EDT": "America/New_York",
+    "ET": "America/New_York",
+    "EASTERN": "America/New_York",
+    "CST": "America/Chicago",
+    "CDT": "America/Chicago",
+    "CT": "America/Chicago",
+    "CENTRAL": "America/Chicago",
+    "MST": "America/Denver",
+    "MDT": "America/Denver",
+    "MT": "America/Denver",
+    "MOUNTAIN": "America/Denver",
+    "PST": "America/Los_Angeles",
+    "PDT": "America/Los_Angeles",
+    "PT": "America/Los_Angeles",
+    "PACIFIC": "America/Los_Angeles",
+    "AKST": "America/Anchorage",
+    "AKDT": "America/Anchorage",
+    "HST": "Pacific/Honolulu",
+}
+
+
+def normalize_timezone_name(tz_str: Optional[str], default: str = DEFAULT_TIMEZONE) -> str:
+    """Normalizes common timezone abbreviations (e.g., EST -> America/New_York) to IANA names."""
+    cleaned = (tz_str or "").strip()
+    if not cleaned:
+        return default
+    return TIMEZONE_ABBREV_MAP.get(cleaned.upper(), cleaned)
+
 _REMINDER_PART_RE = re.compile(
     r"^\s*(?P<num>\d+)\s*(?P<unit>m|min|mins|minute|minutes|h|hr|hrs|hour|hours|d|day|days|w|wk|week|weeks)?(?:\s*:\s*(?P<method>popup|email))?\s*$",
     re.IGNORECASE,
@@ -77,7 +107,7 @@ def load_gcal_accounts_from_env(env: Optional[Dict[str, str]] = None) -> List[Di
         cal_ids = _parse_csv_list(env.get(f"{prefix}CALENDAR_IDS")) or ([primary_cal_id] if token_file else [])
         merge_clusters = _parse_csv_list(env.get(f"{prefix}MERGE_CLUSTERS")) or []
         merge_primary = (env.get(f"{prefix}MERGE_PRIMARY") or "").strip().lower() in ("1", "true", "yes")
-        tz_name = (env.get(f"{prefix}TIMEZONE") or DEFAULT_TIMEZONE).strip() or DEFAULT_TIMEZONE
+        tz_name = normalize_timezone_name(env.get(f"{prefix}TIMEZONE"), default=DEFAULT_TIMEZONE)
         if not (token_file or user):
             return None
         return {
@@ -230,7 +260,7 @@ def _normalize_dt_input(value: str, timezone_str: str = DEFAULT_TIMEZONE, all_da
     has_tz = bool(re.search(r"(Z|[+-]\d{2}:\d{2})$", iso_str))
     payload = {"dateTime": iso_str}
     if not has_tz and timezone_str:
-        payload["timeZone"] = timezone_str
+        payload["timeZone"] = normalize_timezone_name(timezone_str)
     return payload
 
 

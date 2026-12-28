@@ -21,9 +21,18 @@ import requests
 from core.gcal_client import (
     DEFAULT_TIMEZONE,
     list_calendars,
+    normalize_timezone_name,
     sync_google_calendars,
 )
-from core.ingest_email import _parse_csv_list
+from core.ingest_email import _parse_csv_list, load_email_clusters_from_env
+
+TIMEZONE_CHOICES: List[tuple] = [
+    ("Eastern Time", "America/New_York"),
+    ("Central Time", "America/Chicago"),
+    ("Mountain Time", "America/Denver"),
+    ("Pacific Time", "America/Los_Angeles"),
+    ("UTC", "UTC"),
+]
 from core.wizards.base import WizardModule
 from core.wizards.env_store import EnvStore
 from core.wizards.oauth_flow import (
@@ -291,7 +300,7 @@ class GCalWizard(WizardModule):
         else:
             clusters_list = []
 
-        tz_name = str(payload.get("timezone") or DEFAULT_TIMEZONE).strip() or DEFAULT_TIMEZONE
+        tz_name = normalize_timezone_name(str(payload.get("timezone") or DEFAULT_TIMEZONE), default=DEFAULT_TIMEZONE)
         merge_primary = bool(payload["merge_primary"]) if "merge_primary" in payload else None
 
         assigned_slot = env_store.upsert_gcal_account(
@@ -394,15 +403,55 @@ class GCalWizard(WizardModule):
         else:
             primary_cal = selected_cals[0]
 
-        # Strictly isolated by default: blank = "" (NEVER auto-merges into any cluster!)
-        merge_clusters_raw = ask(
-            "Also merge into cluster(s) (comma-separated, e.g. 'business'; press Enter for isolated-only): "
-        ).strip()
-        merge_clusters_list = _parse_csv_list(merge_clusters_raw) or []
+        # Multi-choice Isolation / Cluster Routing Picker (default 1 = strictly isolated-only)
+        existing_clusters = sorted(load_email_clusters_from_env(env_store.load()).keys())
+        say("\nCalendar Isolation / Cluster Routing:")
+        say("  1. Keep strictly isolated (Recommended)")
+        for idx, cname in enumerate(existing_clusters, 2):
+            say(f"  {idx}. Merge into cluster '{cname}'")
+        custom_cluster_opt = len(existing_clusters) + 2
+        say(f"  {custom_cluster_opt}. Enter custom cluster name(s)")
 
+        cluster_choice = ask(f"Select routing option [1]: ").strip() or "1"
+        merge_clusters_list: List[str] = []
+        if cluster_choice == "1":
+            merge_clusters_list = []
+        elif cluster_choice.isdigit():
+            c_num = int(cluster_choice)
+            if 2 <= c_num < custom_cluster_opt:
+                merge_clusters_list = [existing_clusters[c_num - 2]]
+            elif c_num == custom_cluster_opt:
+                custom_raw = ask("Cluster name(s) (comma-separated, blank for isolated-only): ").strip()
+                merge_clusters_list = _parse_csv_list(custom_raw) or []
+        else:
+            merge_clusters_list = _parse_csv_list(cluster_choice) or []
+
+        # Multi-choice IANA Timezone Picker (eliminates EST/EDT abbreviation errors)
         detected_tz = str(primary_cal.get("timeZone") or "").strip()
-        default_tz = DEFAULT_TIMEZONE if (not detected_tz or detected_tz.upper() == "UTC") else detected_tz
-        tz_name = ask(f"Calendar timezone [{default_tz}]: ").strip() or default_tz
+        default_tz = DEFAULT_TIMEZONE if (not detected_tz or detected_tz.upper() == "UTC") else normalize_timezone_name(detected_tz)
+        default_tz_idx = next(
+            (i for i, (_, iana) in enumerate(TIMEZONE_CHOICES, 1) if iana == default_tz),
+            1,
+        )
+        say("\nSelect Calendar Timezone:")
+        for idx, (label, iana) in enumerate(TIMEZONE_CHOICES, 1):
+            rec = " [Recommended]" if idx == default_tz_idx else ""
+            say(f"  {idx}. {label} ({iana}){rec}")
+        custom_tz_opt = len(TIMEZONE_CHOICES) + 1
+        say(f"  {custom_tz_opt}. Custom IANA timezone")
+
+        tz_choice = ask(f"Select timezone [{default_tz_idx}]: ").strip() or str(default_tz_idx)
+        if tz_choice.isdigit():
+            t_num = int(tz_choice)
+            if 1 <= t_num <= len(TIMEZONE_CHOICES):
+                tz_name = TIMEZONE_CHOICES[t_num - 1][1]
+            elif t_num == custom_tz_opt:
+                raw_tz = ask(f"Enter IANA timezone [{default_tz}]: ").strip() or default_tz
+                tz_name = normalize_timezone_name(raw_tz, default=default_tz)
+            else:
+                tz_name = default_tz
+        else:
+            tz_name = normalize_timezone_name(tz_choice, default=default_tz)
 
         apply_res = self.apply(
             {

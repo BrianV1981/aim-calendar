@@ -398,6 +398,44 @@ class TestGCalClientAndWizard(unittest.TestCase):
         picked = load_gcal_config_from_env(env_loaded, account="ops_work")
         self.assertEqual(picked["user"], "ops@example.com")
 
+    def test_timezone_abbreviation_normalization_and_multichoice_prompts(self):
+        """Common abbreviations (EST/CST/PST) normalize to IANA names, and multi-choice picks existing cluster & timezone."""
+        from core.gcal_client import load_gcal_config_from_env, normalize_timezone_name
+
+        self.assertEqual(normalize_timezone_name("EST"), "America/New_York")
+        self.assertEqual(normalize_timezone_name("cst"), "America/Chicago")
+        self.assertEqual(normalize_timezone_name("PST"), "America/Los_Angeles")
+        self.assertEqual(normalize_timezone_name("America/New_York"), "America/New_York")
+
+        env_path = os.path.join(self.test_dir, ".env")
+        token_dir = os.path.join(self.test_dir, "tokens_mc")
+        os.makedirs(token_dir, exist_ok=True)
+        store = EnvStore(env_path)
+        store.set_values({"AIM_EMAIL_CLUSTERS_JSON": '{"business":["team_work","ops_work"]}'})
+
+        tok = os.path.join(token_dir, "google_gcal_work.json")
+        shutil.copy(self.token_path, tok)
+        sess = MagicMock()
+        sess.get.return_value = _mock_response(
+            {"items": [{"id": "work@example.com", "summary": "Work", "primary": True, "accessRole": "owner", "timeZone": "UTC"}]}
+        )
+        wiz = GCalWizard(http_session_factory=lambda: sess, token_dir=token_dir)
+        # action=1, email='work@example.com', cal=1, cluster choice=2 ('business'), tz choice=2 (Central/America/Chicago), pull=n, exit=5
+        answers = iter(["1", "work@example.com", "1", "2", "2", "n", "5"])
+        lines = []
+        fake_client = {"client_id": "cid", "client_secret": "csec", "source": "mock.json"}
+        with patch("core.wizards.gcal_wizard.discover_google_oauth_client", return_value=fake_client), \
+             patch("core.wizards.gcal_wizard.run_google_oauth_browser_flow", return_value={"ok": True, "email": "work@example.com", "token_file": tok}):
+            rc = wiz.run_interactive(store, input_fn=lambda p="": next(answers), output_fn=lines.append)
+
+        self.assertEqual(rc, 0)
+        cfg = load_gcal_config_from_env(store.load(), account="work@example.com")
+        self.assertEqual(cfg["merge_clusters"], ["business"])
+        self.assertEqual(cfg["timezone"], "America/Chicago")
+        joined = "\n".join(lines)
+        self.assertIn("Keep strictly isolated (Recommended)", joined)
+        self.assertIn("Eastern Time (America/New_York)", joined)
+
 
 if __name__ == "__main__":
     unittest.main()
