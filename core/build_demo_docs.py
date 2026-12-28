@@ -650,7 +650,7 @@ def _build_demo_adapter_script(payload: Dict[str, object]) -> str:
             return searchDemo(qs.get('q') || '', qs.get('source') || '', Number(qs.get('limit') || 30));
           }}
 
-          if (p === '/api/gcal/accounts') return {{ accounts: DEMO.gcal_accounts }};
+          if (p === '/api/gcal/accounts') return {{ accounts: DEMO.gcal_accounts, default_account: DEMO.gcal_accounts[0].user }};
 
           if (p === '/api/gcal/events' && method === 'GET') {{
             const acct = qs.get('account') || DEMO.gcal_accounts[0].user;

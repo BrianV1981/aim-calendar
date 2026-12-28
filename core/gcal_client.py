@@ -22,6 +22,7 @@ import urllib.parse
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import requests
 
@@ -507,9 +508,29 @@ def delete_event(
     return True
 
 
+def _to_target_timezone(dt_obj: Optional[datetime], timezone_str: Optional[str] = None) -> Optional[datetime]:
+    """Converts a timezone-aware datetime to the requested IANA timezone or local system time."""
+    if dt_obj is None or dt_obj.tzinfo is None:
+        return dt_obj
+    if timezone_str:
+        try:
+            return dt_obj.astimezone(ZoneInfo(normalize_timezone_name(timezone_str)))
+        except ZoneInfoNotFoundError:
+            pass
+    return dt_obj.astimezone()
+
+
+def make_manifest_key(cal_id: str, account_key: Optional[str] = None) -> str:
+    """Builds an account-scoped syncToken manifest key so shared calendars (e.g. Holidays) never collide."""
+    cid = str(cal_id or "").strip()
+    acct = str(account_key or "").strip().lower()
+    return f"{acct}::{cid}" if acct else cid
+
+
 def format_gcal_event_for_daily_note(
     event: Dict[str, Any],
     calendar_label: str = "Google Calendar",
+    timezone_str: Optional[str] = None,
 ) -> Optional[Tuple[str, int, str]]:
     """
     Formats a Google Calendar event into `(day_key, timestamp_ms, markdown_entry)`.
@@ -522,6 +543,11 @@ def format_gcal_event_for_daily_note(
     if start_dt is None:
         return None
     end_dt, _ = _parse_event_datetime(event.get("end") or {})
+
+    if not is_all_day:
+        start_dt = _to_target_timezone(start_dt, timezone_str=timezone_str) or start_dt
+        if end_dt is not None:
+            end_dt = _to_target_timezone(end_dt, timezone_str=timezone_str) or end_dt
 
     day_key = start_dt.strftime("%Y-%m-%d")
     if start_dt.tzinfo is not None:
@@ -594,6 +620,8 @@ def sync_google_calendars(
     token: str,
     calendar_ids: Sequence[str],
     *,
+    account_key: Optional[str] = None,
+    timezone_str: Optional[str] = None,
     archive_dir: str = DEFAULT_GCAL_ARCHIVE_DIR,
     vault_dir: str = DEFAULT_GCAL_VAULT_DIR,
     manifest_path: str = DEFAULT_GCAL_MANIFEST,
@@ -642,7 +670,18 @@ def sync_google_calendars(
         cmeta = cal_meta_map.get(cal_id, {})
         cal_label = str(cmeta.get("summary") or cal_id)
         cal_slug = _sanitize_slug(cal_label if cal_id != "primary" else (cmeta.get("summary") or "primary"))
-        cstate = cal_states.setdefault(cal_id, {})
+        eff_tz = str(cmeta.get("timeZone") or timezone_str or "").strip() or None
+        manifest_key = make_manifest_key(cal_id, account_key)
+        # Seamlessly migrate single-owner legacy cal_id cursor without ever reusing a shared calendar's token
+        if (
+            manifest_key != cal_id
+            and manifest_key not in cal_states
+            and cal_id in cal_states
+            and account_key
+            and cal_id.lower() == account_key.strip().lower()
+        ):
+            cal_states[manifest_key] = cal_states.pop(cal_id)
+        cstate = cal_states.setdefault(manifest_key, {})
         sync_token = None if full_resync else cstate.get("sync_token")
 
         archive_file = os.path.join(archive_dir, cal_slug, "events.json")
@@ -701,8 +740,10 @@ def sync_google_calendars(
             summary["events_fetched"] += 1
             prev_ev = archived_events.get(ev_id)
             if prev_ev:
-                prev_dt, _ = _parse_event_datetime(prev_ev.get("start") or {})
+                prev_dt, prev_all_day = _parse_event_datetime(prev_ev.get("start") or {})
                 if prev_dt:
+                    if not prev_all_day:
+                        prev_dt = _to_target_timezone(prev_dt, timezone_str=eff_tz) or prev_dt
                     touched_day_keys.add(prev_dt.strftime("%Y-%m-%d"))
 
             if str(ev.get("status") or "").lower() == "cancelled":
@@ -710,8 +751,10 @@ def sync_google_calendars(
                 summary["events_cancelled"] += 1
             else:
                 archived_events[ev_id] = ev
-                new_dt, _ = _parse_event_datetime(ev.get("start") or {})
+                new_dt, new_all_day = _parse_event_datetime(ev.get("start") or {})
                 if new_dt:
+                    if not new_all_day:
+                        new_dt = _to_target_timezone(new_dt, timezone_str=eff_tz) or new_dt
                     touched_day_keys.add(new_dt.strftime("%Y-%m-%d"))
 
         summary["calendars_synced"] += 1
@@ -730,7 +773,7 @@ def sync_google_calendars(
         rebuild_all = (not cstate.get("sync_token")) or full_resync
         by_day: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
         for ev in archived_events.values():
-            formatted = format_gcal_event_for_daily_note(ev, calendar_label=cal_label)
+            formatted = format_gcal_event_for_daily_note(ev, calendar_label=cal_label, timezone_str=eff_tz)
             if not formatted:
                 continue
             day_key, ts_ms, content = formatted
@@ -770,6 +813,8 @@ def sync_google_calendars(
         # 4. Persist syncToken cursor
         cstate.update(
             {
+                "account": account_key or "",
+                "calendar_id": cal_id,
                 "slug": cal_slug,
                 "label": cal_label,
                 "sync_token": next_sync_token or sync_token,
@@ -884,9 +929,14 @@ def main() -> int:
                 if (args.merge_primary or acct_cfg["merge_primary"])
                 else None
             )
+            acct_key = str(acct_cfg.get("user") or "").strip() or (
+                f"slot{acct_cfg['slot']}" if acct_cfg.get("slot") is not None else None
+            )
             r = sync_google_calendars(
                 tok,
                 t_ids,
+                account_key=acct_key,
+                timezone_str=acct_cfg.get("timezone"),
                 merge_clusters=m_clusters,
                 merge_primary_notes_dir=m_primary_dir,
                 full_resync=args.full_resync,
@@ -952,9 +1002,14 @@ def main() -> int:
             "conversations/daily_notes" if (args.merge_primary or cfg["merge_primary"]) else None
         )
 
+        acct_key = str(cfg.get("user") or args.account or "").strip() or (
+            f"slot{cfg['slot']}" if cfg.get("slot") is not None else None
+        )
         res = sync_google_calendars(
             token,
             target_ids,
+            account_key=acct_key,
+            timezone_str=cfg.get("timezone"),
             merge_clusters=merge_clusters,
             merge_primary_notes_dir=merge_primary_dir,
             full_resync=args.full_resync,

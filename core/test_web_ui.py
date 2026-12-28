@@ -286,6 +286,56 @@ class TestWebUI(unittest.TestCase):
             self._req("/api/onboard/nonexistent/test", method="POST", body={})
         self.assertEqual(ctx_err.exception.code, 404)
 
+    def test_gcal_default_account_picks_busiest_primary_and_dedups_shared_calendars(self):
+        # Configure Slot 1 (empty primary + shared holiday) and Slot 2 (busy work primary + shared holiday)
+        with open(self.env_path, "w", encoding="utf-8") as ef:
+            ef.write(
+                'AIM_GCAL_1_USER="empty@example.com"\n'
+                'AIM_GCAL_1_TOKEN_FILE="/tmp/t1.json"\n'
+                'AIM_GCAL_1_CALENDAR_IDS="empty@example.com,en.usa#holiday@group.v.calendar.google.com"\n'
+                'AIM_GCAL_1_PRIMARY_CALENDAR_ID="empty@example.com"\n'
+                'AIM_GCAL_1_TIMEZONE="America/New_York"\n'
+                'AIM_GCAL_2_USER="work@example.com"\n'
+                'AIM_GCAL_2_TOKEN_FILE="/tmp/t2.json"\n'
+                'AIM_GCAL_2_CALENDAR_IDS="work@example.com,en.usa#holiday@group.v.calendar.google.com"\n'
+                'AIM_GCAL_2_PRIMARY_CALENDAR_ID="work@example.com"\n'
+                'AIM_GCAL_2_TIMEZONE="America/New_York"\n'
+            )
+        manifest_path = os.path.join(self.test_dir, "conversations", "gcal_archive", ".gcal_sync_manifest.json")
+        with open(manifest_path, "w", encoding="utf-8") as mf:
+            json.dump(
+                {
+                    "calendars": {
+                        "empty@example.com::empty@example.com": {"calendar_id": "empty@example.com", "active_events": 0},
+                        "empty@example.com::en.usa#holiday@group.v.calendar.google.com": {
+                            "calendar_id": "en.usa#holiday@group.v.calendar.google.com",
+                            "active_events": 317,
+                        },
+                        "work@example.com::work@example.com": {"calendar_id": "work@example.com", "active_events": 1448},
+                        "work@example.com::en.usa#holiday@group.v.calendar.google.com": {
+                            "calendar_id": "en.usa#holiday@group.v.calendar.google.com",
+                            "active_events": 317,
+                        },
+                    }
+                },
+                mf,
+            )
+
+        st, _, raw = self._req("/api/gcal/accounts")
+        self.assertEqual(st, 200)
+        payload = json.loads(raw)
+        self.assertEqual(payload["default_account"], "work@example.com")
+        by_user = {a["user"]: a for a in payload["accounts"]}
+        self.assertEqual(by_user["work@example.com"]["primary_active_events"], 1448)
+        self.assertEqual(by_user["empty@example.com"]["primary_active_events"], 0)
+
+        st, _, ov_raw = self._req("/api/overview")
+        self.assertEqual(st, 200)
+        ov = json.loads(ov_raw)
+        # Shared holiday calendar counted once: 0 + 1448 + 317 = 1765 across 3 unique calendars
+        self.assertEqual(ov["counts"]["gcal_calendars"], 3)
+        self.assertEqual(ov["counts"]["gcal_active_events"], 1765)
+
 
 if __name__ == "__main__":
     unittest.main()

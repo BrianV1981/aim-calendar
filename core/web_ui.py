@@ -288,19 +288,35 @@ class WebUIContext:
                 return s
         return None
 
-    def get_overview(self) -> Dict[str, Any]:
-        conv = os.path.join(self.repo_root, "conversations")
-        sources = self.discover_sources()
-        gcal_manifest_path = os.path.join(conv, "gcal_archive", ".gcal_sync_manifest.json")
-        gcal_cals = {}
+    def _load_gcal_manifest(self) -> Dict[str, Dict[str, Any]]:
+        gcal_manifest_path = os.path.join(self.repo_root, "conversations", "gcal_archive", ".gcal_sync_manifest.json")
         if os.path.isfile(gcal_manifest_path):
             try:
                 with open(gcal_manifest_path, "r", encoding="utf-8") as mf:
-                    gcal_cals = json.load(mf).get("calendars") or {}
+                    cals = json.load(mf).get("calendars")
+                    if isinstance(cals, dict):
+                        return cals
             except Exception:
-                gcal_cals = {}
+                pass
+        return {}
 
-        gcal_total_events = sum(int(v.get("active_events") or 0) for v in gcal_cals.values() if isinstance(v, dict))
+    def get_overview(self) -> Dict[str, Any]:
+        conv = os.path.join(self.repo_root, "conversations")
+        sources = self.discover_sources()
+        gcal_cals = self._load_gcal_manifest()
+
+        # Deduplicate shared calendars (e.g. en.usa#holiday synced by multiple accounts under acct::cal_id)
+        unique_cal_counts: Dict[str, int] = {}
+        for k, v in gcal_cals.items():
+            if not isinstance(v, dict):
+                continue
+            cid = str(v.get("calendar_id") or (k.split("::", 1)[1] if "::" in k else k))
+            cnt = int(v.get("active_events") or 0)
+            if cid not in unique_cal_counts or cnt > unique_cal_counts[cid]:
+                unique_cal_counts[cid] = cnt
+
+        gcal_total_events = sum(unique_cal_counts.values())
+        gcal_unique_count = len(unique_cal_counts)
         email_archive_root = os.path.join(conv, "email_archive")
         email_archived_accounts = (
             sorted(d for d in os.listdir(email_archive_root) if os.path.isdir(os.path.join(email_archive_root, d)))
@@ -329,7 +345,7 @@ class WebUIContext:
                 "clusters": sum(1 for s in sources if s["kind"] == "cluster"),
                 "mailboxes": sum(1 for s in sources if s["kind"] == "mailbox"),
                 "email_archived_accounts": email_archived_accounts,
-                "gcal_calendars": len(gcal_cals),
+                "gcal_calendars": gcal_unique_count,
                 "gcal_active_events": gcal_total_events,
                 "lancedb_ready": os.path.isdir(os.path.join(self.repo_root, "talker_cartridge.lance")),
             },
@@ -505,18 +521,52 @@ class WebUIContext:
     def list_gcal_accounts(self) -> List[Dict[str, Any]]:
         env = self._env_dict()
         accts = load_gcal_accounts_from_env(env)
-        return [
-            {
-                "slot": a["slot"],
-                "user": a["user"],
-                "primary_calendar_id": a["primary_calendar_id"],
-                "calendar_ids": a["calendar_ids"],
-                "merge_clusters": a["merge_clusters"],
-                "timezone": a["timezone"],
-                "has_token_file": bool(a.get("token_file") and os.path.isfile(str(a["token_file"]))),
-            }
-            for a in accts
-        ]
+        gcal_cals = self._load_gcal_manifest()
+
+        def _lookup_cal_events(user: str, cal_id: str) -> int:
+            acct_key = f"{user.strip().lower()}::{cal_id}" if user else cal_id
+            entry = gcal_cals.get(acct_key) or gcal_cals.get(cal_id)
+            if isinstance(entry, dict):
+                return int(entry.get("active_events") or 0)
+            return 0
+
+        enriched: List[Dict[str, Any]] = []
+        for a in accts:
+            user = str(a.get("user") or "")
+            primary_id = str(a.get("primary_calendar_id") or "primary")
+            cids = list(a.get("calendar_ids") or [])
+            primary_ev = _lookup_cal_events(user, primary_id)
+            if primary_ev == 0 and primary_id == "primary" and user:
+                primary_ev = _lookup_cal_events(user, user)
+            total_ev = sum(_lookup_cal_events(user, cid) for cid in cids)
+            enriched.append(
+                {
+                    "slot": a["slot"],
+                    "user": user,
+                    "primary_calendar_id": primary_id,
+                    "calendar_ids": cids,
+                    "merge_clusters": a["merge_clusters"],
+                    "timezone": a["timezone"],
+                    "has_token_file": bool(a.get("token_file") and os.path.isfile(str(a["token_file"]))),
+                    "primary_active_events": primary_ev,
+                    "total_active_events": total_ev,
+                }
+            )
+        return enriched
+
+    def get_default_gcal_account(self, accounts: Optional[List[Dict[str, Any]]] = None) -> Optional[str]:
+        accts = accounts if accounts is not None else self.list_gcal_accounts()
+        if not accts:
+            return None
+        best = max(
+            accts,
+            key=lambda a: (
+                int(a.get("primary_active_events") or 0),
+                int(a.get("total_active_events") or 0),
+                -int(a.get("slot") or 999),
+            ),
+        )
+        return str(best.get("user") or "") or None
 
     def gcal_list_events(
         self,
@@ -754,7 +804,8 @@ def make_handler_class(ctx: WebUIContext):
                     return
 
                 if path == "/api/gcal/accounts":
-                    self._send_json(200, {"accounts": ctx.list_gcal_accounts()})
+                    accts = ctx.list_gcal_accounts()
+                    self._send_json(200, {"accounts": accts, "default_account": ctx.get_default_gcal_account(accts)})
                     return
 
                 if path == "/api/gcal/events":

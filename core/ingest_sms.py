@@ -61,8 +61,10 @@ def append_to_daily_files(buffer, output_dir):
                     f.write("\n")
 
             for log in logs:
-                if log["content"] not in existing_content:
-                    f.write(f"- {log['content']}\n")
+                raw_content = str(log["content"])
+                formatted = raw_content if raw_content.startswith("- ") else f"- {raw_content}"
+                if raw_content not in existing_content and formatted not in existing_content:
+                    f.write(f"{formatted}\n")
 
 
 def extract_mms_parts(elem, timestamp_ms, media_dir, output_dir, md5_cache, bundle_root=None):

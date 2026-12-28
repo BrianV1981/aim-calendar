@@ -1372,7 +1372,7 @@
             return searchDemo(qs.get('q') || '', qs.get('source') || '', Number(qs.get('limit') || 30));
           }
 
-          if (p === '/api/gcal/accounts') return { accounts: DEMO.gcal_accounts };
+          if (p === '/api/gcal/accounts') return { accounts: DEMO.gcal_accounts, default_account: DEMO.gcal_accounts[0].user };
 
           if (p === '/api/gcal/events' && method === 'GET') {
             const acct = qs.get('account') || DEMO.gcal_accounts[0].user;
@@ -2266,7 +2266,7 @@
         return;
       }
       sel.innerHTML = state.gcalAccounts.map(a => `<option value="${esc(a.user)}">${esc(a.user)} (Slot ${a.slot})</option>`).join('');
-      const preferred = state.gcalAccounts[0];
+      const preferred = (data.default_account && state.gcalAccounts.find(a => a.user === data.default_account)) || state.gcalAccounts[0];
       sel.value = preferred.user;
       const now = new Date();
       const pad = n => String(n).padStart(2, '0');

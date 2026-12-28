@@ -299,6 +299,30 @@ class TestAimRecorderSchemaV2(unittest.TestCase):
             self.assertEqual(len(copied_files), 1)
             self.assertTrue(copied_files[0].endswith(photo_name))
 
+    def test_schema_v2_prefers_started_at_iso_local_time_over_utc_filename(self):
+        """Schema v2 started_at_iso converted to local time overrides raw UTC filename timestamps."""
+        from datetime import datetime
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            props_dir = os.path.join(tmpdir, ".props")
+            os.makedirs(props_dir, exist_ok=True)
+            stem = "memo_20261228-165850_utc_named"
+            iso_val = "2026-12-28T16:58:55Z"
+            with open(os.path.join(props_dir, f"{stem}.json"), "w", encoding="utf-8") as sf:
+                json.dump(
+                    {
+                        "schema_version": "2.0",
+                        "recorder": "aim-recorder",
+                        "source_type": "memo",
+                        "started_at_iso": iso_val,
+                        "duration_ms": 12000,
+                    },
+                    sf,
+                )
+            meta = get_metadata(f"{stem}.m4a", props_dir=props_dir)
+            expected_local = datetime.fromisoformat("2026-12-28T16:58:55+00:00").astimezone().strftime("%Y%m%d-%H%M%S")
+            self.assertEqual(meta["date"], expected_local)
+
 
 if __name__ == "__main__":
     unittest.main()

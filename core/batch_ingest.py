@@ -256,7 +256,7 @@ def get_metadata(amr_filename, props_dir=PROPS_DIR):
             elif legacy_callee:
                 metadata["callee"] = legacy_callee
 
-            if metadata["date"] in ("unknown", "") and props.get("started_at_iso"):
+            if props.get("started_at_iso"):
                 parsed_date = _parse_iso_to_compact_date(props.get("started_at_iso"))
                 if parsed_date:
                     metadata["date"] = parsed_date

@@ -436,6 +436,104 @@ class TestGCalClientAndWizard(unittest.TestCase):
         self.assertIn("Keep strictly isolated (Recommended)", joined)
         self.assertIn("Eastern Time (America/New_York)", joined)
 
+    def test_account_scoped_sync_token_prevents_shared_holiday_collision(self):
+        """Two accounts syncing the same shared calendar (e.g. US Holidays) keep independent syncToken cursors."""
+        shared_cal = "en.usa#holiday@group.v.calendar.google.com"
+        hol_ev = {
+            "id": "hol_nyd",
+            "status": "confirmed",
+            "summary": "New Year's Day",
+            "start": {"date": "2027-01-01"},
+            "end": {"date": "2027-01-02"},
+        }
+        sess1 = MagicMock()
+        sess1.get.side_effect = [
+            _mock_response({"items": [{"id": shared_cal, "summary": "Holidays in United States", "timeZone": "America/New_York"}]}),
+            _mock_response({"items": [hol_ev], "nextSyncToken": "tok_acct1_v1"}),
+            _mock_response({"items": [{"id": shared_cal, "summary": "Holidays in United States", "timeZone": "America/New_York"}]}),
+            _mock_response({"items": [], "nextSyncToken": "tok_acct1_v2"}),
+        ]
+        sess2 = MagicMock()
+        sess2.get.side_effect = [
+            _mock_response({"items": [{"id": shared_cal, "summary": "Holidays in United States", "timeZone": "America/New_York"}]}),
+            _mock_response({"items": [hol_ev], "nextSyncToken": "tok_acct2_v1"}),
+            _mock_response({"items": [{"id": shared_cal, "summary": "Holidays in United States", "timeZone": "America/New_York"}]}),
+            _mock_response({"items": [], "nextSyncToken": "tok_acct2_v2"}),
+        ]
+
+        # Initial pull for both accounts
+        r1 = sync_google_calendars(
+            "t1", [shared_cal], account_key="acct1@example.com",
+            archive_dir=self.archive_dir, vault_dir=self.vault_dir, manifest_path=self.manifest_path, http_session=sess1,
+        )
+        r2 = sync_google_calendars(
+            "t2", [shared_cal], account_key="acct2@example.com",
+            archive_dir=self.archive_dir, vault_dir=self.vault_dir, manifest_path=self.manifest_path, http_session=sess2,
+        )
+        self.assertEqual(r1["events_fetched"], 1)
+        self.assertEqual(r2["events_fetched"], 1)
+
+        with open(self.manifest_path, "r", encoding="utf-8") as mf:
+            manifest = json.load(mf)["calendars"]
+        self.assertEqual(manifest[f"acct1@example.com::{shared_cal}"]["sync_token"], "tok_acct1_v1")
+        self.assertEqual(manifest[f"acct2@example.com::{shared_cal}"]["sync_token"], "tok_acct2_v1")
+
+        # Second incremental sync passes each account's OWN syncToken (zero collision!)
+        r1_delta = sync_google_calendars(
+            "t1", [shared_cal], account_key="acct1@example.com",
+            archive_dir=self.archive_dir, vault_dir=self.vault_dir, manifest_path=self.manifest_path, http_session=sess1,
+        )
+        r2_delta = sync_google_calendars(
+            "t2", [shared_cal], account_key="acct2@example.com",
+            archive_dir=self.archive_dir, vault_dir=self.vault_dir, manifest_path=self.manifest_path, http_session=sess2,
+        )
+        self.assertEqual(r1_delta["events_fetched"], 0)
+        self.assertEqual(r2_delta["events_fetched"], 0)
+        self.assertEqual(sess1.get.call_args_list[3].kwargs["params"]["syncToken"], "tok_acct1_v1")
+        self.assertEqual(sess2.get.call_args_list[3].kwargs["params"]["syncToken"], "tok_acct2_v1")
+
+    def test_utc_z_datetime_converts_to_local_tz_and_no_double_bullet_in_cluster(self):
+        """UTC 'Z' timestamps convert to target local timezone (including cross-midnight day key) and cluster merges never double-bullet."""
+        utc_ev = {
+            "id": "ev_utc_1",
+            "status": "confirmed",
+            "summary": "Late Evening Roof Estimate",
+            "start": {"dateTime": "2026-12-29T02:30:00Z"},
+            "end": {"dateTime": "2026-12-29T03:30:00Z"},
+        }
+        formatted = format_gcal_event_for_daily_note(
+            utc_ev, calendar_label="Work Schedule", timezone_str="America/New_York"
+        )
+        self.assertIsNotNone(formatted)
+        day_key, _, line = formatted
+        self.assertEqual(day_key, "2026-12-28")
+        self.assertIn("**[09:30 PM] Google Calendar**", line)
+        self.assertIn("09:30 PM–10:30 PM", line)
+
+        sess = MagicMock()
+        sess.get.side_effect = [
+            _mock_response({"items": [{"id": "work@example.com", "summary": "Work Schedule", "timeZone": "America/New_York"}]}),
+            _mock_response({"items": [utc_ev], "nextSyncToken": "tok_utc_1"}),
+        ]
+        sync_google_calendars(
+            "t1",
+            ["work@example.com"],
+            account_key="work@example.com",
+            timezone_str="America/New_York",
+            archive_dir=self.archive_dir,
+            vault_dir=self.vault_dir,
+            manifest_path=self.manifest_path,
+            merge_clusters=["business"],
+            clusters_dir=self.clusters_dir,
+            http_session=sess,
+        )
+        cluster_note = os.path.join(self.clusters_dir, "business", "daily_notes", "2026-12-28.md")
+        self.assertTrue(os.path.isfile(cluster_note))
+        with open(cluster_note, "r", encoding="utf-8") as cf:
+            txt = cf.read()
+        self.assertNotIn("- - **[", txt)
+        self.assertIn("- **[09:30 PM] Google Calendar**", txt)
+
 
 if __name__ == "__main__":
     unittest.main()
