@@ -276,6 +276,7 @@
     .kbd {
       font-family: var(--font-mono); font-size: 10.5px; padding: 2px 6px; border-radius: 5px;
       background: var(--bg-subtle); border: 1px solid var(--border-hairline); color: var(--text-secondary);
+      white-space: nowrap; flex-shrink: 0;
     }
 
     .nav-section-label {
@@ -379,6 +380,7 @@
     .btn-ghost-cyan:hover { background: rgba(var(--accent-secondary-rgb), 0.12); border-color: var(--accent-secondary); }
     .btn-danger { color: var(--accent-rose); border-color: rgba(251, 113, 133, 0.32); }
     .btn-danger:hover { background: rgba(251, 113, 133, 0.12); border-color: var(--accent-rose); }
+    .btn.mobile-menu-btn { display: none; }
 
     /* Content Area */
     .content { padding: 22px 24px 48px; max-width: 1440px; width: 100%; margin: 0 auto; }
@@ -452,16 +454,24 @@
       font-family: var(--font-mono); font-size: 11.5px; cursor: pointer; transition: all 0.12s ease;
     }
     .cal-cell.empty { background: transparent; cursor: default; }
-    .cal-cell.has-data { color: var(--text-primary); border-color: rgba(var(--accent-rgb), 0.25); }
-    .cal-cell.has-data::after {
-      content: ""; width: 4px; height: 4px; border-radius: 50%; background: var(--accent); margin-top: 2px;
-    }
+    .cal-cell.has-data { color: var(--text-primary); border-color: rgba(var(--accent-rgb), 0.25); background: rgba(var(--accent-rgb), 0.05); }
     .cal-cell:not(.empty):hover { border-color: var(--accent); transform: translateY(-1px); }
     .cal-cell.selected {
       background: var(--accent); color: var(--accent-fg); font-weight: 800; border-color: var(--accent);
       box-shadow: 0 0 14px rgba(var(--accent-rgb), 0.35);
     }
-    .cal-cell.selected::after { background: var(--accent-fg); }
+    .cal-dots { display: flex; gap: 2px; margin-top: 2px; height: 4px; align-items: center; }
+    .cal-dots i { width: 4px; height: 4px; border-radius: 50%; background: var(--accent); display: block; }
+    .cal-cell.selected .cal-dots i { background: var(--accent-fg); }
+
+    /* Daily Note Frontmatter Strip */
+    .frontmatter-bar {
+      font-family: var(--font-mono); font-size: 11px; color: var(--text-muted);
+      background: var(--bg-input); border: 1px solid var(--border-hairline);
+      border-radius: 9px; padding: 8px 12px; margin-bottom: 12px;
+      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;
+    }
+    .frontmatter-bar code { color: var(--accent); font-family: var(--font-mono); }
 
     /* Filter Chips & Form Controls */
     .chips { display: flex; gap: 6px; flex-wrap: wrap; }
@@ -495,9 +505,10 @@
       border-left: 3px solid var(--accent); transition: border-color 0.14s ease, transform 0.14s ease;
     }
     .entry-card:hover { border-color: var(--border-strong); }
-    .entry-card.type-call { border-left-color: var(--accent); }
-    .entry-card.type-sms, .entry-card.type-mms { border-left-color: var(--accent-secondary); }
-    .entry-card.type-email { border-left-color: var(--accent-violet); }
+    .entry-card.type-call { border-left-color: var(--accent-violet); }
+    .entry-card.type-sms { border-left-color: var(--accent); }
+    .entry-card.type-mms { border-left-color: var(--accent-amber); }
+    .entry-card.type-email { border-left-color: var(--accent-secondary); }
     .entry-card.type-gcal { border-left-color: var(--accent-amber); }
 
     .entry-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 5px; }
@@ -506,9 +517,10 @@
       font-family: var(--font-mono); font-size: 10px; font-weight: 700; padding: 2px 7px;
       border-radius: 6px; text-transform: uppercase; letter-spacing: 0.04em;
     }
-    .tag-call { background: rgba(var(--accent-rgb), 0.13); color: var(--accent); }
-    .tag-sms, .tag-mms { background: rgba(var(--accent-secondary-rgb), 0.13); color: var(--accent-secondary); }
-    .tag-email { background: rgba(167, 139, 250, 0.15); color: var(--accent-violet); }
+    .tag-call { background: rgba(167, 139, 250, 0.15); color: var(--accent-violet); }
+    .tag-sms { background: rgba(var(--accent-rgb), 0.13); color: var(--accent); }
+    .tag-mms { background: rgba(251, 191, 36, 0.15); color: var(--accent-amber); }
+    .tag-email { background: rgba(var(--accent-secondary-rgb), 0.14); color: var(--accent-secondary); }
     .tag-gcal { background: rgba(251, 191, 36, 0.15); color: var(--accent-amber); }
     .tag-note { background: var(--bg-subtle); color: var(--text-secondary); }
     .entry-time { font-family: var(--font-mono); font-size: 11.5px; color: var(--text-muted); }
@@ -517,8 +529,46 @@
     .entry-details {
       margin-top: 7px; font-size: 12.5px; color: var(--text-secondary); white-space: pre-wrap;
       background: var(--bg-subtle); padding: 9px 11px; border-radius: 8px;
-      max-height: 200px; overflow-y: auto; word-break: break-word;
+      max-height: 220px; overflow-y: auto; word-break: break-word;
       border: 1px solid var(--border-hairline);
+    }
+    /* Speaker-Diarized Call Transcript Box */
+    .transcript-box {
+      margin-top: 9px; background: rgba(167, 139, 250, 0.06);
+      border: 1px solid rgba(167, 139, 250, 0.24); border-radius: 9px;
+      padding: 10px 12px; font-size: 12.5px; max-height: 240px; overflow-y: auto;
+    }
+    .transcript-line { margin: 4px 0; line-height: 1.5; color: var(--text-primary); }
+    .spk-a { font-family: var(--font-mono); color: var(--accent); font-weight: 700; }
+    .spk-b { font-family: var(--font-mono); color: var(--accent-violet); font-weight: 700; }
+    .spk-c { font-family: var(--font-mono); color: var(--accent-secondary); font-weight: 700; }
+
+    /* MMS Visual Context Card (locomo-v2) */
+    .mms-vision-card {
+      margin-top: 9px; display: grid; grid-template-columns: 152px 1fr; gap: 12px; align-items: center;
+      background: rgba(251, 191, 36, 0.055); border: 1px solid rgba(251, 191, 36, 0.26);
+      border-radius: 10px; padding: 10px;
+    }
+    .mms-vision-card.no-thumb { grid-template-columns: 1fr; }
+    @media (max-width: 640px) { .mms-vision-card { grid-template-columns: 1fr; } }
+    .mms-vision-thumb {
+      width: 100%; height: 96px; border-radius: 7px; object-fit: cover; cursor: zoom-in;
+      border: 1px solid rgba(251, 191, 36, 0.35); background: var(--bg-input);
+      transition: transform 0.15s ease, border-color 0.15s ease;
+    }
+    .mms-vision-thumb:hover { transform: scale(1.03); border-color: var(--accent-amber); }
+    .visual-quote {
+      border-left: 2.5px solid var(--accent-amber); padding-left: 11px;
+      font-size: 12.5px; color: var(--text-primary); line-height: 1.5;
+    }
+    .visual-quote strong {
+      display: block; font-family: var(--font-mono); font-size: 11px;
+      color: var(--accent-amber); margin-bottom: 3px;
+    }
+    .score-pill {
+      font-family: var(--font-mono); font-size: 10.5px; font-weight: 700;
+      color: var(--accent); background: rgba(var(--accent-rgb), 0.12);
+      border: 1px solid rgba(var(--accent-rgb), 0.28); padding: 2px 8px; border-radius: 999px;
     }
     .media-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
     .media-thumb {
@@ -734,7 +784,7 @@
             <svg class="ic" viewBox="0 0 24 24"><line x1="4" x2="20" y1="6" y2="6"/><line x1="4" x2="20" y1="12" y2="12"/><line x1="4" x2="20" y1="18" y2="18"/></svg>
           </button>
           <span class="page-title" id="topbarTitle">Command Cockpit</span>
-          <span class="live-beacon"><span class="beacon-dot"></span> LIVE SYNC</span>
+          <span class="live-beacon" id="liveBeacon"><span class="beacon-dot"></span> <span id="liveBeaconLabel">LIVE SYNC</span></span>
         </div>
         <div class="topbar-right">
           <button class="btn" id="refreshBtn" title="Refresh all live telemetry">
@@ -795,7 +845,7 @@
               <div class="panel-head">
                 <span class="panel-title">
                   <svg class="ic" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
-                  Upcoming Work Jobs (ops@example.com)
+                  <span id="cockpitScheduleTitle">Upcoming Schedule</span>
                 </span>
                 <button class="btn btn-sm" onclick="switchView('view-schedule')">Open Full Scheduler →</button>
               </div>
@@ -856,6 +906,10 @@
                   </div>
                 </div>
               </div>
+              <div class="frontmatter-bar" id="timelineFrontmatter">
+                <div>tags: <code>[daily-note, calendar, timeline, exocortex]</code></div>
+                <div>indexed: <code>talker_cartridge.lance (nomic-embed-text + FTS)</code></div>
+              </div>
               <div id="timelineFeed"></div>
             </div>
           </div>
@@ -890,7 +944,7 @@
                 </div>
 
                 <label class="field-lbl" for="evLocation">Location / Address</label>
-                <input id="evLocation" placeholder="418 Pelican Way #80, Clearwater FL" />
+                <input id="evLocation" placeholder="418 Pelican Way, Suite 100" />
 
                 <label class="field-lbl" for="evDescription">Notes / Tap-to-Call Phone / Price</label>
                 <textarea id="evDescription" rows="3" placeholder="Customer phone, scope, gate code..."></textarea>
@@ -1056,9 +1110,9 @@
                       Archive verbatim .eml backups (AIM_EMAIL_ARCHIVE_RAW=1)
                     </label>
                     <label class="field-lbl" for="wizEmailMerge">Merge into Primary Daily Notes (CSV; blank = isolated-only)</label>
-                    <input id="wizEmailMerge" placeholder="e.g. team_work,ops_work" />
+                    <input id="wizEmailMerge" placeholder="e.g. ops,sales" />
                     <label class="field-lbl" for="wizEmailClusters">Named Clusters JSON (AIM_EMAIL_CLUSTERS_JSON)</label>
-                    <textarea id="wizEmailClusters" rows="3" placeholder='{"business":["team_work","ops_work"]}' style="font-family:var(--font-mono);font-size:12px"></textarea>
+                    <textarea id="wizEmailClusters" rows="3" placeholder='{"business":["ops","sales"]}' style="font-family:var(--font-mono);font-size:12px"></textarea>
                     <div style="margin-top:10px">
                       <button class="btn btn-primary btn-sm" id="wizEmailRoutingSaveBtn" type="button">Save Isolation &amp; Cluster Routing</button>
                     </div>
@@ -1218,6 +1272,7 @@
 
   <div class="toast" id="toast"></div>
 
+  <!-- AIM_DEMO_ADAPTER_SLOT -->
   <script>
     // Official aim-connect deterministic palette (agentColors.js DNA)
     const VAULT_PALETTE = [
@@ -1270,6 +1325,9 @@
     }
 
     async function api(path, opts = {}) {
+      if (window.__AIM_DEMO_ADAPTER__ && typeof window.__AIM_DEMO_ADAPTER__.handle === 'function') {
+        return await window.__AIM_DEMO_ADAPTER__.handle(path, opts);
+      }
       const res = await fetch(path, opts);
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
@@ -1859,6 +1917,14 @@
         </div>
       `;
 
+      const fm = document.getElementById('timelineFrontmatter');
+      if (fm) {
+        fm.innerHTML = `
+          <div>note: <code>${esc(data.date)}.md</code> · vault: <code>${esc(s.id || state.activeSource)}</code></div>
+          <div>indexed: <code>talker_cartridge.lance (nomic-embed-text + FTS)</code></div>
+        `;
+      }
+
       renderMonthGrid(data.month, data.month_days || {}, data.date);
       renderTimelineFeed();
       renderCockpitRecent();
@@ -1871,18 +1937,22 @@
         el.innerHTML = `<div class="muted">No entries on ${esc(state.activeDate || 'latest day')}.</div>`;
         return;
       }
-      el.innerHTML = slice.map(e => `
-        <div class="entry-card type-${esc(e.type)}" style="cursor:pointer" onclick="switchView('view-timeline')">
+      el.innerHTML = slice.map(e => {
+        const hasVision = /\[Visual Context/i.test(e.details || '');
+        const visualType = (hasVision && e.type === 'sms') ? 'mms' : e.type;
+        return `
+        <div class="entry-card type-${esc(visualType)}" style="cursor:pointer" onclick="switchView('view-timeline')">
           <div class="entry-top">
             <div class="entry-meta">
-              <span class="tag tag-${esc(e.type)}">${esc(e.kind)}</span>
-              ${e.time ? `<span class="entry-time">${esc(e.time)}</span>` : ''}
+              ${e.time ? `<span class="entry-time">[${esc(e.time)}]</span>` : ''}
+              <span class="tag tag-${esc(visualType)}">${esc(e.kind)}</span>
               ${e.actor ? `<span class="entry-actor">${esc(e.actor)}</span>` : ''}
             </div>
           </div>
           <div class="entry-summary">${esc(e.summary.slice(0, 180))}</div>
         </div>
-      `).join('');
+      `;
+      }).join('');
     }
 
     function renderMonthGrid(monthStr, monthDays, selectedDate) {
@@ -1897,7 +1967,9 @@
         const ds = `${y}-${String(m).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
         const cnt = monthDays[ds] || 0;
         const cls = ['cal-cell', cnt ? 'has-data' : '', ds === selectedDate ? 'selected' : ''].join(' ');
-        html += `<button class="${cls}" data-date="${ds}" title="${cnt ? cnt + ' entries' : 'No entries'}">${d}</button>`;
+        const dotCount = cnt >= 10 ? 3 : (cnt >= 4 ? 2 : (cnt > 0 ? 1 : 0));
+        const dots = dotCount ? `<span class="cal-dots">${'<i></i>'.repeat(dotCount)}</span>` : '';
+        html += `<button class="${cls}" data-date="${ds}" title="${cnt ? cnt + ' entries' : 'No entries'}"><span>${d}</span>${dots}</button>`;
       }
       const grid = document.getElementById('calGrid');
       grid.innerHTML = html;
@@ -1916,6 +1988,58 @@
     document.getElementById('prevMonthBtn').addEventListener('click', () => shiftMonth(-1));
     document.getElementById('nextMonthBtn').addEventListener('click', () => shiftMonth(1));
 
+    const SPEAKER_LINE_RE = /^(?:\*\*)?(?:\[(?:SPEAKER_(\d+)|Unknown)\]|Speaker\s+([A-Z0-9]+)(?:\s*\([^)]*\))?)(?:\*\*)?\s*:\s*(.*)$/i;
+    const VISUAL_CTX_RE = /^\[Visual Context(?:[^\]]*)\]:?\s*(.*)$/i;
+
+    function renderStructuredEntryBody(e) {
+      const rawLines = String(e.details || '').split('\n').map(l => l.trim()).filter(Boolean);
+      const media = Array.isArray(e.media) ? [...e.media] : [];
+      const speakerLines = [];
+      const visualLines = [];
+      const plainLines = [];
+
+      for (const ln of rawLines) {
+        const vm = ln.match(VISUAL_CTX_RE);
+        if (vm) {
+          visualLines.push({ header: ln.slice(0, ln.indexOf(']') + 1), text: vm[1] || ln });
+          continue;
+        }
+        const sm = ln.match(SPEAKER_LINE_RE);
+        if (sm) {
+          const spkIdx = sm[1] !== undefined ? Number(sm[1]) : (sm[2] ? sm[2].toUpperCase().charCodeAt(0) - 65 : 2);
+          const colonIdx = ln.indexOf(':');
+          const label = ln.slice(0, colonIdx + 1).replace(/\*\*/g, '');
+          const text = ln.slice(colonIdx + 1).trim();
+          const cls = spkIdx === 0 ? 'spk-a' : (spkIdx === 1 ? 'spk-b' : 'spk-c');
+          speakerLines.push(`<div class="transcript-line"><span class="${cls}">${esc(label)}</span> ${esc(text)}</div>`);
+          continue;
+        }
+        plainLines.push(ln);
+      }
+
+      let out = '';
+      if (visualLines.length) {
+        const leadThumb = media.length ? media.shift() : null;
+        const vHtml = visualLines.map(v => `<strong>&gt; ${esc(v.header)}</strong>${esc(v.text)}`).join('<div style="height:6px"></div>');
+        out += `
+          <div class="mms-vision-card ${leadThumb ? '' : 'no-thumb'}">
+            ${leadThumb ? `<img class="mms-vision-thumb" src="${esc(leadThumb)}" loading="lazy" onclick="openLightbox('${esc(leadThumb)}')" alt="MMS attachment"/>` : ''}
+            <div class="visual-quote">${vHtml}</div>
+          </div>
+        `;
+      }
+      if (speakerLines.length) {
+        out += `<div class="transcript-box">${speakerLines.join('')}</div>`;
+      }
+      if (plainLines.length) {
+        out += `<div class="entry-details">${esc(plainLines.join('\n'))}</div>`;
+      }
+      if (media.length) {
+        out += `<div class="media-row">${media.map(u => `<img class="media-thumb" src="${esc(u)}" loading="lazy" onclick="openLightbox('${esc(u)}')" alt="attachment"/>`).join('')}</div>`;
+      }
+      return out;
+    }
+
     function renderTimelineFeed() {
       const q = (document.getElementById('inlineFilter').value || '').trim().toLowerCase();
       const filtered = state.entries.filter(e => {
@@ -1931,20 +2055,24 @@
         el.innerHTML = `<div class="muted" style="padding:18px 0">No matching entries on ${esc(state.activeDate)}.</div>`;
         return;
       }
-      el.innerHTML = filtered.map(e => `
-        <div class="entry-card type-${esc(e.type)}">
-          <div class="entry-top">
-            <div class="entry-meta">
-              <span class="tag tag-${esc(e.type)}">${esc(e.kind)}</span>
-              ${e.time ? `<span class="entry-time">${esc(e.time)}</span>` : ''}
-              ${e.actor ? `<span class="entry-actor">${esc(e.actor)}</span>` : ''}
+      el.innerHTML = filtered.map(e => {
+        const hasVision = /\[Visual Context/i.test(e.details || '');
+        const visualType = (hasVision && e.type === 'sms') ? 'mms' : e.type;
+        return `
+          <div class="entry-card type-${esc(visualType)}">
+            <div class="entry-top">
+              <div class="entry-meta">
+                ${e.time ? `<span class="entry-time">[${esc(e.time)}]</span>` : ''}
+                <span class="tag tag-${esc(visualType)}">${esc(e.kind)}</span>
+                ${e.actor ? `<span class="entry-actor">${esc(e.actor)}</span>` : ''}
+              </div>
+              ${e.meta ? `<span class="entry-time">${esc(e.meta)}</span>` : ''}
             </div>
+            <div class="entry-summary">${esc(e.summary)}</div>
+            ${renderStructuredEntryBody(e)}
           </div>
-          <div class="entry-summary">${esc(e.summary)}</div>
-          ${e.details ? `<div class="entry-details">${esc(e.details)}</div>` : ''}
-          ${(e.media && e.media.length) ? `<div class="media-row">${e.media.map(u => `<img class="media-thumb" src="${esc(u)}" loading="lazy" onclick="openLightbox('${esc(u)}')" alt="attachment"/>`).join('')}</div>` : ''}
-        </div>
-      `).join('');
+        `;
+      }).join('');
     }
     document.getElementById('inlineFilter').addEventListener('input', renderTimelineFeed);
     document.querySelectorAll('#typeChips .chip').forEach(ch => {
@@ -1966,7 +2094,7 @@
         return;
       }
       sel.innerHTML = state.gcalAccounts.map(a => `<option value="${esc(a.user)}">${esc(a.user)} (Slot ${a.slot})</option>`).join('');
-      const preferred = state.gcalAccounts.find(a => a.user.toLowerCase().includes('ops_work@gmail')) || state.gcalAccounts[0];
+      const preferred = state.gcalAccounts[0];
       sel.value = preferred.user;
       const now = new Date();
       const pad = n => String(n).padStart(2, '0');
@@ -2014,6 +2142,8 @@
         const data = await api(`/api/gcal/events?account=${encodeURIComponent(acct)}&days=${encodeURIComponent(days)}`);
         state.liveEvents = data.events || [];
         document.getElementById('schedSubtitle').textContent = `${data.account} · ${data.calendar_id} (${data.timezone})`;
+        const cTitle = document.getElementById('cockpitScheduleTitle');
+        if (cTitle) cTitle.textContent = `Upcoming Schedule (${data.account || 'Primary'})`;
         renderEventCards(state.liveEvents, 'scheduleFeed', 50);
         renderEventCards(state.liveEvents, 'cockpitScheduleFeed', 6);
       } catch (err) {
@@ -2132,6 +2262,11 @@
               <div class="entry-meta">
                 <span class="tag tag-${esc(r.type)}">${esc(r.source)}</span>
                 <span class="entry-time">${esc(r.date || r.session_id)}</span>
+                ${r.actor ? `<span class="entry-actor">${esc(r.actor)}</span>` : ''}
+              </div>
+              <div style="display:flex;align-items:center;gap:8px">
+                ${r.score ? `<span class="score-pill">${esc(r.score)}</span>` : ''}
+                <span class="btn btn-sm">Open Day →</span>
               </div>
             </div>
             <div class="entry-summary">${esc(r.snippet)}</div>
@@ -2211,8 +2346,39 @@
 
     async function boot() {
       try {
+        const params = new URLSearchParams(window.location.search);
+        const paramTheme = params.get('theme');
+        if (paramTheme && THEME_META[paramTheme]) applyTheme(paramTheme);
+
+        if (window.__AIM_DEMO_MODE__) {
+          const lbl = document.getElementById('liveBeaconLabel');
+          if (lbl) lbl.textContent = 'INTERACTIVE DEMO';
+          const bcn = document.getElementById('liveBeacon');
+          if (bcn) bcn.title = '1-to-1 Browser Preview of local :8766 Web UI powered by synthetic PII-free data';
+        }
+
         await Promise.all([loadOverview(), loadSources(), loadGCalAccounts(), loadUserGuide()]);
         await Promise.all([loadTimeline(), loadSchedule()]);
+
+        const paramView = params.get('view');
+        const viewMap = {
+          cockpit: 'view-cockpit',
+          timeline: 'view-timeline',
+          schedule: 'view-schedule',
+          search: 'view-search',
+          control: 'view-control',
+          onboarding: 'view-control',
+          guide: 'view-guide',
+        };
+        if (paramView && viewMap[paramView.toLowerCase()]) {
+          switchView(viewMap[paramView.toLowerCase()]);
+        }
+        const paramQuery = params.get('q');
+        if (paramQuery) {
+          switchView('view-search');
+          document.getElementById('searchInput').value = paramQuery;
+          document.getElementById('searchForm').dispatchEvent(new Event('submit'));
+        }
       } catch (err) {
         showToast(`Load error: ${err.message}`, true);
       }

@@ -1,9 +1,10 @@
 # A.I.M. Calendar
 
 [![MIT License](https://img.shields.io/badge/License-MIT-00FFA3.svg?style=flat-square&labelColor=050505)](LICENSE)
+[![CI](https://github.com/BrianV1981/aim-calendar/actions/workflows/ci.yml/badge.svg)](https://github.com/BrianV1981/aim-calendar/actions/workflows/ci.yml)
 [![Version](https://img.shields.io/badge/Release-v1.4.0-00FFA3.svg?style=flat-square&labelColor=050505)](CHANGELOG.md)
 [![User Guide](https://img.shields.io/badge/DOCS-Operator_%26_User's_Guide-00B8FF?style=flat-square&labelColor=050505)](docs/USER_GUIDE.md)
-[![Try Interactive Demo](https://img.shields.io/badge/LIVE_DEMO-Interactive_Browser_Preview-00FFA3?style=for-the-badge&logo=googlechrome&logoColor=050505&labelColor=050505)](https://brianv1981.github.io/aim-calendar/)
+[![Try Interactive Demo](https://img.shields.io/badge/LIVE_DEMO-1%3A1_Interactive_Web_UI-00FFA3?style=for-the-badge&logo=googlechrome&logoColor=050505&labelColor=050505)](https://brianv1981.github.io/aim-calendar/?view=timeline)
 
 > **Actual Intelligent Memory Calendar** — A Local-First Chronological Exocortex, Headless Background Pipeline, and Optional Emerald Matrix Dashboard.
 
@@ -12,32 +13,36 @@
 > **Headless-First Design:** The entire system runs 100% autonomously in the background via `systemd`, CLI onboarding (`core/onboard.py`), LanceDB RAG, email/calendar sync, and LLM prompts. The standalone **Emerald Matrix Web UI** (`http://127.0.0.1:8766`) and Obsidian Vault are optional visual polish built over the exact same contracts (and mount cleanly inside `aim-connect` via `aim-plugin.json`). See the complete **[Operator & User's Guide](docs/USER_GUIDE.md)** (also built into both the CLI dashboard and Web UI).
 
 <p align="center">
-  <a href="https://brianv1981.github.io/aim-calendar/">
-    <img src="docs/screenshots/emerald-matrix-showcase.png" alt="Try the interactive A.I.M. Calendar Exocortex browser preview" width="880" />
+  <a href="https://brianv1981.github.io/aim-calendar/?view=timeline">
+    <img src="docs/screenshots/emerald-matrix-showcase.png" alt="A.I.M. Calendar 1-to-1 Emerald Matrix Timeline &amp; Vaults Web UI" width="900" />
   </a>
   <br />
-  <sub><a href="https://brianv1981.github.io/aim-calendar/"><strong>Click to try the interactive browser preview</strong></a> · <a href="docs/USER_GUIDE.md"><strong>Read the Operator &amp; User's Guide</strong></a></sub>
+  <sub><a href="https://brianv1981.github.io/aim-calendar/?view=timeline"><strong>Launch 1-to-1 Interactive Web UI Preview</strong></a> (generated directly from <code>core/web/index.html</code> with synthetic data) · <a href="docs/USER_GUIDE.md"><strong>Read the Operator &amp; User's Guide</strong></a></sub>
 </p>
 
 ---
 
-## 🖼️ Visual Walkthrough
+## 🖼️ Visual Walkthrough (1-to-1 With Live `:8766` Web UI)
 
 <table>
   <tr>
     <td width="50%" align="center">
-      <a href="https://brianv1981.github.io/aim-calendar/"><img src="docs/screenshots/lancedb-rag-search.png" alt="LanceDB Hybrid Semantic + Lexical RAG Search" /></a>
-      <br /><sub><strong>LanceDB Hybrid RAG</strong> — semantic + lexical search across calls, SMS/RCS, MMS visual captions, emails, and cluster namespaces</sub>
+      <a href="https://brianv1981.github.io/aim-calendar/?view=cockpit"><img src="docs/screenshots/command-cockpit.png" alt="Command Cockpit KPIs, Live Schedule &amp; Activity Stream" /></a>
+      <br /><sub><strong>Command Cockpit</strong> — refractive glass KPIs, upcoming Google Calendar jobs, latest activity stream &amp; 4 <code>aim-connect</code> themes</sub>
     </td>
     <td width="50%" align="center">
-      <a href="https://brianv1981.github.io/aim-calendar/"><img src="docs/screenshots/onboarding-wizard-oauth.png" alt="Modular CLI & Web Onboarding Wizard & Direct Delta Sync v1" /></a>
-      <br /><sub><strong>Modular CLI &amp; Web Onboarding Wizard</strong> — 1-click Google Browser OAuth (Email + Calendar), JSON Contract v1.0, and live <code>:8765</code> ingest</sub>
+      <a href="https://brianv1981.github.io/aim-calendar/?view=search&amp;q=tile+roof+quote+gate+code"><img src="docs/screenshots/lancedb-rag-search.png" alt="Exocortex Hybrid Search Across LanceDB &amp; Isolated Vaults" /></a>
+      <br /><sub><strong>Exocortex Search</strong> — LanceDB hybrid search across diarized calls, SMS/RCS, MMS vision captions, emails &amp; isolated vaults</sub>
     </td>
   </tr>
   <tr>
-    <td colspan="2" align="center">
-      <a href="https://brianv1981.github.io/aim-calendar/"><img src="docs/screenshots/calendar-intelligence.png" alt="Bi-Directional Google Calendar & Dual-Track Intelligence" width="760" /></a>
-      <br /><sub><strong>Bi-Directional Google Calendar &amp; Dual-Track Intelligence</strong> — live event CRUD + custom popup/email notices alongside Retrospective Dossiers &amp; Prospective Appointments</sub>
+    <td width="50%" align="center">
+      <a href="https://brianv1981.github.io/aim-calendar/?view=control"><img src="docs/screenshots/onboarding-wizard-oauth.png" alt="Interactive Onboarding Wizard &amp; Control Center" /></a>
+      <br /><sub><strong>Onboarding &amp; Control</strong> — shared CLI/Web JSON Contract v1.0 for 1-click Gmail/GCal OAuth, Option B clusters &amp; <code>aim-plugin.json</code></sub>
+    </td>
+    <td width="50%" align="center">
+      <a href="https://brianv1981.github.io/aim-calendar/?view=schedule"><img src="docs/screenshots/calendar-intelligence.png" alt="Bi-Directional Google Calendar Scheduler &amp; Notices" /></a>
+      <br /><sub><strong>Schedule &amp; Notices</strong> — live multi-account Google Calendar CRUD with multi-choice popup &amp; email reminders</sub>
     </td>
   </tr>
 </table>

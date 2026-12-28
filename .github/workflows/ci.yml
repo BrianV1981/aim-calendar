@@ -33,6 +33,11 @@ jobs:
       - name: Shell syntax check (sync_daemon.sh)
         run: bash -n core/sync_daemon.sh
 
+      - name: Verify 1-to-1 live Web UI & GitHub Pages demo parity
+        env:
+          PYTHONPATH: .
+        run: python core/build_demo_docs.py --check
+
       - name: Run full test suite (pytest)
         env:
           PYTHONPATH: .
