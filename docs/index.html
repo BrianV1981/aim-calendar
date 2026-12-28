@@ -1,0 +1,1360 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>A.I.M. Calendar — Interactive Exocortex Preview</title>
+  <style>
+    :root {
+      --bg: #05070a;
+      --bg-elev: #0b1017;
+      --card: #0f1620;
+      --card-hover: #141e2b;
+      --border: rgba(0, 255, 163, 0.16);
+      --border-soft: rgba(148, 163, 184, 0.14);
+      --emerald: #00ffa3;
+      --emerald-dim: rgba(0, 255, 163, 0.12);
+      --cyan: #38bdf8;
+      --cyan-dim: rgba(56, 189, 248, 0.12);
+      --violet: #a78bfa;
+      --violet-dim: rgba(167, 139, 250, 0.13);
+      --amber: #fbbf24;
+      --amber-dim: rgba(251, 191, 36, 0.13);
+      --rose: #fb7185;
+      --text: #e6edf3;
+      --muted: #8b9bb0;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+      --sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background:
+        radial-gradient(900px 420px at 12% -10%, rgba(0, 255, 163, 0.08), transparent 60%),
+        radial-gradient(760px 380px at 88% 0%, rgba(56, 189, 248, 0.06), transparent 55%),
+        var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      line-height: 1.5;
+    }
+
+    /* Top Header */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: rgba(5, 7, 10, 0.88);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .logo {
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, rgba(0, 255, 163, 0.22), rgba(56, 189, 248, 0.16));
+      border: 1px solid var(--emerald);
+      display: grid;
+      place-items: center;
+      font-family: var(--mono);
+      font-weight: 800;
+      font-size: 14px;
+      color: var(--emerald);
+      box-shadow: 0 0 18px rgba(0, 255, 163, 0.22);
+    }
+
+    .brand-title {
+      font-weight: 700;
+      font-size: 16px;
+      letter-spacing: 0.03em;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .badge-live {
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 600;
+      color: #05070a;
+      background: var(--emerald);
+      padding: 2px 7px;
+      border-radius: 999px;
+      letter-spacing: 0.04em;
+    }
+
+    .brand-sub {
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .telemetry-strip {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-family: var(--mono);
+      font-size: 11px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: var(--card);
+      border: 1px solid var(--border-soft);
+      color: var(--muted);
+    }
+
+    .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--emerald);
+      box-shadow: 0 0 8px var(--emerald);
+    }
+
+    /* Navigation Tabs */
+    .nav-wrap {
+      max-width: 1380px;
+      margin: 12px auto 0;
+      padding: 0 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .ic {
+      width: 15px;
+      height: 15px;
+      flex: none;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    .tabs {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .tab-btn {
+      appearance: none;
+      border: 1px solid var(--border-soft);
+      background: var(--bg-elev);
+      color: var(--muted);
+      font-family: var(--sans);
+      font-size: 13px;
+      font-weight: 600;
+      padding: 9px 15px;
+      border-radius: 10px;
+      cursor: pointer;
+      transition: all 0.16s ease;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .tab-btn:hover {
+      border-color: var(--border);
+      color: var(--text);
+      background: var(--card);
+    }
+
+    .tab-btn.active {
+      background: var(--emerald-dim);
+      border-color: var(--emerald);
+      color: var(--emerald);
+      box-shadow: 0 0 18px rgba(0, 255, 163, 0.12);
+    }
+
+    .demo-banner-note {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--muted);
+      background: rgba(15, 22, 32, 0.8);
+      border: 1px solid var(--border-soft);
+      border-radius: 8px;
+      padding: 6px 11px;
+    }
+
+    /* Main Container */
+    .main {
+      max-width: 1380px;
+      margin: 16px auto 36px;
+      padding: 0 24px;
+    }
+
+    .view { display: none; }
+    .view.active { display: block; }
+
+    /* View 1: Timeline Layout */
+    .timeline-grid {
+      display: grid;
+      grid-template-columns: 330px 1fr;
+      gap: 18px;
+      align-items: start;
+    }
+
+    @media (max-width: 960px) {
+      .timeline-grid { grid-template-columns: 1fr; }
+    }
+
+    .panel {
+      background: var(--card);
+      border: 1px solid var(--border-soft);
+      border-radius: 14px;
+      overflow: hidden;
+    }
+
+    .panel-emerald {
+      border-color: var(--border);
+    }
+
+    .panel-head {
+      padding: 13px 16px;
+      border-bottom: 1px solid var(--border-soft);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      background: rgba(255, 255, 255, 0.015);
+    }
+
+    .panel-title {
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: 0.03em;
+      text-transform: uppercase;
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .panel-body { padding: 16px; }
+
+    /* Obsidian Calendar Widget */
+    .cal-month {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 12px;
+      font-weight: 700;
+      font-size: 14px;
+    }
+
+    .cal-month span {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--emerald);
+      background: var(--emerald-dim);
+      padding: 2px 8px;
+      border-radius: 6px;
+    }
+
+    .cal-weekdays, .cal-days {
+      display: grid;
+      grid-template-columns: repeat(7, 1fr);
+      gap: 5px;
+      text-align: center;
+    }
+
+    .cal-weekdays div {
+      font-family: var(--mono);
+      font-size: 10px;
+      color: var(--muted);
+      padding-bottom: 4px;
+    }
+
+    .cal-day {
+      aspect-ratio: 1;
+      border-radius: 8px;
+      border: 1px solid transparent;
+      background: rgba(255, 255, 255, 0.02);
+      color: var(--muted);
+      font-size: 12px;
+      font-family: var(--mono);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 3px;
+      cursor: default;
+      position: relative;
+    }
+
+    .cal-day.empty { background: transparent; }
+
+    .cal-day.has-data {
+      color: var(--text);
+      background: rgba(0, 255, 163, 0.05);
+      border-color: rgba(0, 255, 163, 0.18);
+      cursor: pointer;
+      transition: all 0.14s ease;
+    }
+
+    .cal-day.has-data:hover {
+      background: rgba(0, 255, 163, 0.14);
+      border-color: var(--emerald);
+    }
+
+    .cal-day.selected {
+      background: var(--emerald);
+      color: #05070a;
+      font-weight: 800;
+      border-color: var(--emerald);
+      box-shadow: 0 0 14px rgba(0, 255, 163, 0.35);
+    }
+
+    .cal-dots {
+      display: flex;
+      gap: 2px;
+    }
+
+    .cal-dots i {
+      width: 4px;
+      height: 4px;
+      border-radius: 50%;
+      background: var(--emerald);
+      display: block;
+    }
+
+    .cal-day.selected .cal-dots i { background: #05070a; }
+
+    .vault-stats {
+      margin-top: 14px;
+      padding-top: 14px;
+      border-top: 1px solid var(--border-soft);
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    .stat-box {
+      background: var(--bg-elev);
+      border: 1px solid var(--border-soft);
+      border-radius: 10px;
+      padding: 9px 11px;
+    }
+
+    .stat-val {
+      font-family: var(--mono);
+      font-weight: 700;
+      font-size: 15px;
+      color: var(--emerald);
+    }
+
+    .stat-lbl {
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .filter-row {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .chip {
+      border: 1px solid var(--border-soft);
+      background: var(--bg-elev);
+      color: var(--muted);
+      font-family: var(--mono);
+      font-size: 11px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+
+    .chip.active {
+      border-color: var(--emerald);
+      color: var(--emerald);
+      background: var(--emerald-dim);
+    }
+
+    /* Daily Note Frontmatter + Entries */
+    .frontmatter {
+      font-family: var(--mono);
+      font-size: 11.5px;
+      color: var(--muted);
+      background: var(--bg-elev);
+      border: 1px solid var(--border-soft);
+      border-radius: 10px;
+      padding: 10px 13px;
+      margin-bottom: 14px;
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .frontmatter code { color: var(--emerald); }
+
+    .timeline-list {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .entry {
+      background: var(--bg-elev);
+      border: 1px solid var(--border-soft);
+      border-left: 3px solid var(--emerald);
+      border-radius: 11px;
+      padding: 13px 15px;
+      transition: border-color 0.15s ease;
+    }
+
+    .entry.type-call { border-left-color: var(--violet); }
+    .entry.type-mms { border-left-color: var(--amber); }
+    .entry.type-email { border-left-color: var(--cyan); }
+    .entry.type-sms { border-left-color: var(--emerald); }
+
+    .entry-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-bottom: 6px;
+    }
+
+    .entry-meta {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      font-size: 13px;
+    }
+
+    .time-tag {
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--text);
+      font-weight: 700;
+    }
+
+    .type-pill {
+      font-family: var(--mono);
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 999px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .pill-call { background: var(--violet-dim); color: var(--violet); }
+    .pill-sms { background: var(--emerald-dim); color: var(--emerald); }
+    .pill-mms { background: var(--amber-dim); color: var(--amber); }
+    .pill-email { background: var(--cyan-dim); color: var(--cyan); }
+
+    .party { font-weight: 600; color: var(--text); }
+    .sub-tag { font-family: var(--mono); font-size: 11px; color: var(--muted); }
+
+    .entry-body {
+      font-size: 13.5px;
+      color: #d6e0ea;
+      margin: 4px 0 0;
+    }
+
+    /* Transcript box */
+    .transcript-box {
+      margin-top: 10px;
+      background: rgba(167, 139, 250, 0.06);
+      border: 1px solid rgba(167, 139, 250, 0.22);
+      border-radius: 9px;
+      padding: 10px 12px;
+      font-size: 12.5px;
+    }
+
+    .transcript-line { margin: 4px 0; }
+    .spk-a { font-family: var(--mono); color: var(--emerald); font-weight: 700; }
+    .spk-b { font-family: var(--mono); color: var(--violet); font-weight: 700; }
+
+    /* MMS Visual Context Card */
+    .mms-card {
+      margin-top: 10px;
+      display: grid;
+      grid-template-columns: 148px 1fr;
+      gap: 12px;
+      align-items: center;
+      background: rgba(251, 191, 36, 0.05);
+      border: 1px solid rgba(251, 191, 36, 0.22);
+      border-radius: 10px;
+      padding: 10px;
+    }
+
+    @media (max-width: 600px) {
+      .mms-card { grid-template-columns: 1fr; }
+    }
+
+    .mms-thumb {
+      width: 100%;
+      height: 88px;
+      border-radius: 7px;
+      overflow: hidden;
+      border: 1px solid rgba(251, 191, 36, 0.3);
+      background: #0d1724;
+    }
+
+    .visual-quote {
+      border-left: 2px solid var(--amber);
+      padding-left: 10px;
+      font-size: 12.5px;
+      color: #fde68a;
+    }
+
+    .visual-quote strong {
+      display: block;
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--amber);
+      margin-bottom: 3px;
+    }
+
+    /* View 2: RAG Search */
+    .rag-search-bar {
+      display: flex;
+      gap: 10px;
+      margin-bottom: 12px;
+      flex-wrap: wrap;
+    }
+
+    .rag-input {
+      flex: 1;
+      min-width: 240px;
+      background: var(--bg-elev);
+      border: 1px solid var(--border);
+      color: var(--text);
+      font-family: var(--mono);
+      font-size: 14px;
+      padding: 11px 14px;
+      border-radius: 10px;
+      outline: none;
+    }
+
+    .rag-input:focus {
+      box-shadow: 0 0 0 3px rgba(0, 255, 163, 0.16);
+    }
+
+    .btn-emerald {
+      background: var(--emerald);
+      color: #05070a;
+      border: none;
+      font-weight: 700;
+      font-size: 13px;
+      padding: 10px 16px;
+      border-radius: 10px;
+      cursor: pointer;
+    }
+
+    .btn-ghost {
+      background: var(--bg-elev);
+      color: var(--text);
+      border: 1px solid var(--border-soft);
+      font-weight: 600;
+      font-size: 12px;
+      padding: 7px 12px;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+
+    .btn-ghost:hover { border-color: var(--emerald); color: var(--emerald); }
+
+    .rag-result {
+      background: var(--bg-elev);
+      border: 1px solid var(--border-soft);
+      border-radius: 11px;
+      padding: 13px 15px;
+      margin-bottom: 10px;
+    }
+
+    .score-bar {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--emerald);
+      background: var(--emerald-dim);
+      padding: 2px 8px;
+      border-radius: 999px;
+    }
+
+    /* View 3: Onboarding & Delta Sync */
+    .two-col {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 18px;
+    }
+
+    @media (max-width: 960px) {
+      .two-col { grid-template-columns: 1fr; }
+    }
+
+    .terminal-box {
+      background: #040609;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 13px 14px;
+      font-family: var(--mono);
+      font-size: 12px;
+      color: #c9d7e6;
+      white-space: pre-wrap;
+      min-height: 225px;
+      line-height: 1.55;
+    }
+
+    .t-green { color: var(--emerald); }
+    .t-cyan { color: var(--cyan); }
+    .t-amber { color: var(--amber); }
+    .t-muted { color: var(--muted); }
+
+    .provider-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+
+    .provider-btn {
+      background: var(--bg-elev);
+      border: 1px solid var(--border-soft);
+      border-radius: 10px;
+      padding: 10px;
+      color: var(--text);
+      text-align: left;
+      cursor: pointer;
+      font-size: 12px;
+    }
+
+    .provider-btn.selected {
+      border-color: var(--emerald);
+      background: var(--emerald-dim);
+    }
+
+    .provider-btn strong { display: block; margin-bottom: 2px; }
+    .provider-btn span { font-family: var(--mono); font-size: 10.5px; color: var(--muted); }
+
+    .bundle-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 12px;
+      background: var(--bg-elev);
+      border: 1px solid var(--border-soft);
+      border-radius: 9px;
+      margin-bottom: 8px;
+      font-family: var(--mono);
+      font-size: 11.5px;
+    }
+
+    /* View 4: Calendar Intelligence */
+    .dossier-card {
+      background: var(--bg-elev);
+      border: 1px solid var(--border-soft);
+      border-radius: 11px;
+      padding: 14px 16px;
+      margin-bottom: 12px;
+    }
+
+    .dossier-card h4 {
+      margin: 0 0 6px;
+      font-size: 14px;
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .hash-tag {
+      font-family: var(--mono);
+      font-size: 10.5px;
+      color: var(--cyan);
+      background: var(--cyan-dim);
+      padding: 2px 7px;
+      border-radius: 6px;
+    }
+
+    .footer {
+      max-width: 1380px;
+      margin: 0 auto 28px;
+      padding: 0 24px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .footer a { color: var(--emerald); text-decoration: none; }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo">AIM</div>
+      <div>
+        <div class="brand-title">
+          A.I.M. CALENDAR
+          <span class="badge-live">v1.3.0 PREVIEW</span>
+        </div>
+        <div class="brand-sub">Self-Hosted Chronological Exocortex • Calls + SMS/RCS + Binary MMS Vision + IMAP Email + LanceDB RAG</div>
+      </div>
+    </div>
+    <div class="telemetry-strip">
+      <span class="pill"><span class="dot"></span>Delta Receiver :8765</span>
+      <span class="pill">Whisper large-v3 + Pyannote</span>
+      <span class="pill">LanceDB Hybrid RAG</span>
+      <span class="pill">100% Local • Synthetic Demo Data</span>
+    </div>
+  </header>
+
+  <div class="nav-wrap">
+    <nav class="tabs" role="tablist">
+      <button class="tab-btn active" data-tab="timeline"><svg class="ic" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>Exocortex Timeline</button>
+      <button class="tab-btn" data-tab="rag"><svg class="ic" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>LanceDB Hybrid RAG</button>
+      <button class="tab-btn" data-tab="onboard"><svg class="ic" viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>Onboarding Wizard &amp; Delta Sync</button>
+      <button class="tab-btn" data-tab="calendar"><svg class="ic" viewBox="0 0 24 24"><path d="M8 2v4M16 2v4M3 10h18M5 6h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z"/><path d="M9 16l2 2 4-4"/></svg>Dual-Track Calendar Sync</button>
+    </nav>
+    <div class="demo-banner-note">Zero-install browser preview • All names, messages &amp; phone logs are 100% fictional</div>
+  </div>
+
+  <main class="main">
+    <!-- TAB 1: EXOCORTEX TIMELINE -->
+    <section id="view-timeline" class="view active">
+      <div class="timeline-grid">
+        <aside class="panel panel-emerald">
+          <div class="panel-head">
+            <div class="panel-title"><svg class="ic" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="3" y1="10" x2="21" y2="10"/></svg>Obsidian Calendar Vault</div>
+            <span class="sub-tag">Dec 2026</span>
+          </div>
+          <div class="panel-body">
+            <div class="cal-month">
+              <div>December 2026</div>
+              <span>4 sample days</span>
+            </div>
+            <div class="cal-weekdays">
+              <div>Su</div><div>Mo</div><div>Tu</div><div>We</div><div>Th</div><div>Fr</div><div>Sa</div>
+            </div>
+            <div class="cal-days" id="cal-grid"></div>
+
+            <div class="vault-stats">
+              <div class="stat-box">
+                <div class="stat-val">2,168</div>
+                <div class="stat-lbl">Daily Notes</div>
+              </div>
+              <div class="stat-box">
+                <div class="stat-val">15,761</div>
+                <div class="stat-lbl">TalkerACR Calls</div>
+              </div>
+              <div class="stat-box">
+                <div class="stat-val">7,976</div>
+                <div class="stat-lbl">MD5 Media Files</div>
+              </div>
+              <div class="stat-box">
+                <div class="stat-val">175k+</div>
+                <div class="stat-lbl">LanceDB Chunks</div>
+              </div>
+            </div>
+          </div>
+        </aside>
+
+        <div class="panel">
+          <div class="panel-head">
+            <div class="panel-title" id="note-heading"><svg class="ic" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg><span>Daily Note — 2026-12-27.md</span></div>
+            <div class="filter-row" id="stream-filters">
+              <button class="chip active" data-filter="all">All Streams</button>
+              <button class="chip" data-filter="call">Calls</button>
+              <button class="chip" data-filter="sms">SMS/RCS</button>
+              <button class="chip" data-filter="mms">MMS Vision</button>
+              <button class="chip" data-filter="email">Email</button>
+            </div>
+          </div>
+          <div class="panel-body">
+            <div class="frontmatter">
+              <div>tags: <code>[daily-note, calendar, timeline, exocortex]</code></div>
+              <div>indexed: <code>talker_cartridge.lance (nomic-embed-text + FTS)</code></div>
+            </div>
+            <div class="timeline-list" id="timeline-entries"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: LANCEDB HYBRID RAG -->
+    <section id="view-rag" class="view">
+      <div class="panel panel-emerald">
+        <div class="panel-head">
+          <div class="panel-title"><svg class="ic" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>LanceDB Hybrid Semantic + Lexical RAG Search</div>
+          <span class="sub-tag">talker_cartridge.lance • 768-dim nomic-embed-text + BM25 FTS</span>
+        </div>
+        <div class="panel-body">
+          <div class="rag-search-bar">
+            <input id="rag-query" class="rag-input" type="text" value="tile roof quote gate code" placeholder="Search calls, SMS/RCS, MMS visual captions, and emails..." />
+            <button id="rag-run" class="btn-emerald">Search Exocortex</button>
+          </div>
+          <div class="filter-row" style="margin-bottom: 14px;">
+            <span class="sub-tag" style="align-self:center; margin-right:4px;">Try query:</span>
+            <button class="chip rag-preset" data-q="tile roof quote">tile roof quote</button>
+            <button class="chip rag-preset" data-q="gate code">gate code</button>
+            <button class="chip rag-preset" data-q="Visual Context driveway">Visual Context driveway</button>
+            <button class="chip rag-preset" data-q="Tuesday 9:30">Tuesday 9:30</button>
+            <button class="chip rag-preset" data-q="invoice pdf">invoice pdf</button>
+          </div>
+          <div id="rag-results"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: MODULAR ONBOARDING WIZARD & DELTA SYNC -->
+    <section id="view-onboard" class="view">
+      <div class="two-col">
+        <div class="panel panel-emerald">
+          <div class="panel-head">
+            <div class="panel-title"><svg class="ic" viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>Modular CLI Onboarding Wizard (core/onboard.py)</div>
+            <button id="toggle-schema-btn" class="btn-ghost">View --schema --json</button>
+          </div>
+          <div class="panel-body">
+            <div class="provider-grid" id="provider-grid">
+              <button class="provider-btn selected" data-provider="gmail">
+                <strong>Gmail / Workspace</strong>
+                <span>1-Click Browser OAuth</span>
+              </button>
+              <button class="provider-btn" data-provider="bluehost">
+                <strong>Bluehost / cPanel</strong>
+                <span>mail.&lt;domain&gt;:993</span>
+              </button>
+              <button class="provider-btn" data-provider="outlook">
+                <strong>Outlook / M365</strong>
+                <span>IMAP TLS :993</span>
+              </button>
+            </div>
+            <div style="display:flex; gap:8px; margin-bottom:12px; flex-wrap:wrap;">
+              <button id="run-oauth-sim" class="btn-emerald" style="display:inline-flex;align-items:center;gap:6px;"><svg class="ic" viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"/></svg>Simulate Browser OAuth &amp; Live IMAP Probe</button>
+              <span class="pill" style="border-color:var(--border); color:var(--emerald);">Contract v1.0 • Zero Monolith</span>
+            </div>
+            <div class="terminal-box" id="onboard-terminal"></div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <div class="panel-title"><svg class="ic" viewBox="0 0 24 24"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/></svg>Direct HTTP/Tailscale Delta Sync v1 (:8765)</div>
+            <button id="sim-delta-btn" class="btn-ghost">+ Simulate Live Phone Push</button>
+          </div>
+          <div class="panel-body">
+            <div class="filter-row" style="margin-bottom:12px;">
+              <span class="pill"><span class="dot"></span>POST /api/v1/delta (SHA-256 ACK)</span>
+              <span class="pill">prod-primary → Auto-Diarize &amp; LanceDB</span>
+              <span class="pill">dev-phone → Isolated Staging</span>
+            </div>
+            <div id="delta-feed"></div>
+            <div class="frontmatter" style="margin-top:12px; margin-bottom:0;">
+              <div>systemd: <code>aim-sync.service --once --run-diarize</code></div>
+              <div>pipeline: <code>Delta → Whisper/Pyannote → LanceDB → Calendar</code></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: DUAL-TRACK CALENDAR INTELLIGENCE -->
+    <section id="view-calendar" class="view">
+      <div class="two-col">
+        <div class="panel panel-emerald">
+          <div class="panel-head">
+            <div class="panel-title"><svg class="ic" viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>Track A: Retrospective Daily Dossiers</div>
+            <span class="sub-tag">A.I.M. Activity Log (aim_activity_log.ics)</span>
+          </div>
+          <div class="panel-body">
+            <div class="dossier-card">
+              <h4>
+                <span>2026-12-27 — Daily Communications Dossier</span>
+                <span class="hash-tag">aim_event_id: 9f4c2a7b8e110d3f22a8c901</span>
+              </h4>
+              <p class="entry-body">
+                <strong>Summary:</strong> Confirmed Tuesday 9:30 AM barrel-tile soft wash at 418 Pelican Way (Jordan Miller) after reviewing two MMS roof photos showing heavy black algae on the north slope. Gate code #4821 logged; emailed itemized $685 estimate PDF and archived raw .eml copy.
+              </p>
+              <div style="margin-top:8px; display:flex; gap:6px; flex-wrap:wrap;">
+                <span class="type-pill pill-call">1 Golden Call</span>
+                <span class="type-pill pill-mms">1 MMS Vision Caption</span>
+                <span class="type-pill pill-email">1 Archived Email</span>
+                <span class="sub-tag">2 spam calls filtered (GARBAGE)</span>
+              </div>
+            </div>
+            <div class="dossier-card">
+              <h4>
+                <span>2026-12-22 — Daily Communications Dossier</span>
+                <span class="hash-tag">aim_event_id: 3b71e904d218a6f055c2e419</span>
+              </h4>
+              <p class="entry-body">
+                <strong>Summary:</strong> Completed follow-up with Maya Chen regarding HOA clubhouse paver sealing. Verified driveway rust-stain photo via local vision model and delivered final invoice receipt.
+              </p>
+              <div style="margin-top:8px; display:flex; gap:6px; flex-wrap:wrap;">
+                <span class="type-pill pill-call">1 Golden Call</span>
+                <span class="type-pill pill-sms">2 RCS Texts</span>
+                <span class="type-pill pill-email">1 Invoice Email</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <div class="panel-title"><svg class="ic" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>Track B: Prospective Appointments</div>
+            <span class="sub-tag">A.I.M. Appointments (.ics + GCal v3)</span>
+          </div>
+          <div class="panel-body">
+            <div class="dossier-card" style="border-left:3px solid var(--emerald);">
+              <h4>
+                <span>Tue 2026-12-29 • 9:30 AM — Barrel-Tile Soft Wash</span>
+                <span class="hash-tag">UPSERTED • GCal v3</span>
+              </h4>
+              <p class="entry-body">
+                <strong>Client:</strong> Jordan Miller • 418 Pelican Way (Gate #4821)<br/>
+                <strong>Source Evidence:</strong> Diarized call transcript (10:14 AM) + MMS roof photo caption + confirmed quote email ($685).
+              </p>
+            </div>
+            <div class="dossier-card" style="border-left:3px solid var(--cyan);">
+              <h4>
+                <span>Wed 2026-12-30 • 1:00 PM — HOA Clubhouse Walkthrough</span>
+                <span class="hash-tag">UPSERTED • .ics Export</span>
+              </h4>
+              <p class="entry-body">
+                <strong>Client:</strong> Maya Chen • Harbor Crest HOA<br/>
+                <strong>Source Evidence:</strong> Unlocked RCS confirmation (2026-12-22) + follow-up email thread.
+              </p>
+            </div>
+            <div class="frontmatter" style="margin-bottom:0;">
+              <div>dedup: <code>extendedProperties.private.aim_event_id</code></div>
+              <div>zero-oauth read: <code>GCAL_SECRET_ICAL_URL</code></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div>A.I.M. Calendar • MIT Licensed • 100% Local Exocortex Pipeline</div>
+    <div>
+      <a href="https://github.com/BrianV1981/aim-calendar">GitHub Repo</a> ·
+      <a href="https://github.com/BrianV1981/aim-mobile-backup">aim-mobile-backup (Android)</a>
+    </div>
+  </footer>
+
+  <script>
+    const DAYS_DATA = {
+      "2026-12-27": [
+        {
+          type: "mms",
+          time: "10:12 AM",
+          party: "Jordan Miller (Binary MMS via Delta Sync v1)",
+          badge: "media/mms_9f4a21c8.jpg • MD5 Deduped",
+          body: "Here is the north slope right above the two-car garage.",
+          visualCaption: "Single-story residential Spanish barrel-tile roof under overcast light showing dark gloeocapsa magma algae streaking along the north-facing pitch above a concrete driveway and trimmed shrubs."
+        },
+        {
+          type: "call",
+          time: "10:14 AM",
+          party: "Jordan Miller (+1-555-0142)",
+          badge: "Incoming Call • 3m 42s • GOLDEN",
+          body: "Speaker-diarized TalkerACR call transcript automatically interleaved via Whisper large-v3 + Pyannote 3.1.",
+          transcript: [
+            ["Speaker B (Client)", "Hi! I sent over a couple photos of our barrel-tile roof—there's dark algae on the north side above the garage."],
+            ["Speaker A (Operator)", "Got them right here. That's a straightforward soft wash—$685 including rinsing all the landscaping around the driveway."],
+            ["Speaker B (Client)", "Sounds great. Can we lock in Tuesday December 29th at 9:30 AM? Gate code is 4821."]
+          ]
+        },
+        {
+          type: "sms",
+          time: "10:19 AM",
+          party: "Jordan Miller (Unlocked RCS)",
+          badge: "RCS • Delta Sync v1",
+          body: "Awesome, just saw the quote email hit my inbox. See you Tuesday at 9:30 AM! Gate code is #4821."
+        },
+        {
+          type: "email",
+          time: "10:21 AM",
+          party: "Estimate #2048 — 418 Pelican Way Roof Soft Wash",
+          badge: "Gmail IMAP XOAUTH2 • .eml Archived",
+          body: "Outbound quote sent ($685.00 itemized soft wash + plant pre-rinse). Verbatim RFC-5322 copy saved to conversations/email_archive/."
+        }
+      ],
+      "2026-12-22": [
+        {
+          type: "call",
+          time: "02:05 PM",
+          party: "Maya Chen — Harbor Crest HOA (+1-555-0199)",
+          badge: "Outgoing Call • 2m 18s • GOLDEN",
+          body: "Confirmed clubhouse walkway & paver sealing walkthrough for Wednesday Dec 30 at 1:00 PM.",
+          transcript: [
+            ["Speaker A (Operator)", "Hi Maya, following up on the clubhouse paver sealing quote—does Wednesday the 30th at 1:00 PM work for the walkthrough?"],
+            ["Speaker B (Client)", "Wednesday at 1:00 PM is perfect. I'll also email over the signed vendor PDF beforehand."]
+          ]
+        },
+        {
+          type: "mms",
+          time: "02:11 PM",
+          party: "Maya Chen (Binary MMS)",
+          badge: "media/mms_4c88d10b.jpg • locomo-v2",
+          body: "Quick shot of the rust stain near the pool entry pavers.",
+          visualCaption: "Interlocking travertine patio pavers next to an aluminum pool gate with orange irrigation rust staining across roughly four square feet."
+        },
+        {
+          type: "email",
+          time: "03:40 PM",
+          party: "Re: Harbor Crest HOA — Invoice PDF & Walkthrough",
+          badge: "Bluehost IMAP • Attachment MD5 Linked",
+          body: "Attached signed vendor compliance form and invoice PDF (conversations/media/hoa_invoice_8c21.pdf)."
+        }
+      ],
+      "2026-12-18": [
+        {
+          type: "sms",
+          time: "09:15 AM",
+          party: "Sam Ortiz (+1-555-0177)",
+          badge: "SMS • Inbound",
+          body: "Morning! Checking if you have an opening next week for a full exterior house wash and gutter brightening."
+        },
+        {
+          type: "call",
+          time: "09:28 AM",
+          party: "Sam Ortiz (+1-555-0177)",
+          badge: "Outgoing Call • 1m 54s • GOLDEN",
+          body: "Quoted $425 exterior soft wash; client reviewing schedule with spouse.",
+          transcript: [
+            ["Speaker A (Operator)", "For a two-story stucco home plus gutter brightening we're right at $425, takes about two hours."],
+            ["Speaker B (Client)", "Great, let me check with my wife tonight and text you back a day."]
+          ]
+        }
+      ],
+      "2026-12-14": [
+        {
+          type: "email",
+          time: "08:04 AM",
+          party: "New Lead: Website Contact Form — Roof Cleaning",
+          badge: "Lead Allowlist Protected • IMAP",
+          body: "Automated lead form bypassed bulk newsletter filter via DEFAULT_LEAD_ALLOWLIST_TERMS ('contact form', 'roof cleaning')."
+        },
+        {
+          type: "sms",
+          time: "08:19 AM",
+          party: "Devon Brooks (+1-555-0124)",
+          badge: "SMS • Outbound",
+          body: "Hi Devon, thanks for reaching out via our site! Happy to stop by tomorrow afternoon for a free roof wash estimate."
+        }
+      ]
+    };
+
+    let activeDay = "2026-12-27";
+    let activeFilter = "all";
+
+    function renderCalendar() {
+      const grid = document.getElementById("cal-grid");
+      grid.innerHTML = "";
+      // Dec 2026 starts on Tuesday (offset 2)
+      for (let i = 0; i < 2; i++) {
+        const blank = document.createElement("div");
+        blank.className = "cal-day empty";
+        grid.appendChild(blank);
+      }
+      for (let d = 1; d <= 31; d++) {
+        const key = `2026-12-${String(d).padStart(2, "0")}`;
+        const cell = document.createElement("div");
+        const items = DAYS_DATA[key];
+        cell.className = "cal-day" + (items ? " has-data" : "") + (key === activeDay ? " selected" : "");
+        cell.innerHTML = `<span>${d}</span>` + (items ? `<div class="cal-dots">${items.slice(0, 3).map(() => "<i></i>").join("")}</div>` : "");
+        if (items) {
+          cell.addEventListener("click", () => {
+            activeDay = key;
+            renderCalendar();
+            renderTimeline();
+          });
+        }
+        grid.appendChild(cell);
+      }
+    }
+
+    function renderTimeline() {
+      const headingSpan = document.querySelector("#note-heading span");
+      if (headingSpan) headingSpan.textContent = `Daily Note — ${activeDay}.md`;
+      const container = document.getElementById("timeline-entries");
+      const items = (DAYS_DATA[activeDay] || []).filter(i => activeFilter === "all" || i.type === activeFilter);
+      container.innerHTML = items.map(item => {
+        const pillCls = `pill-${item.type}`;
+        const labelMap = { call: "Diarized Call", sms: "SMS / RCS", mms: "MMS + Vision", email: "IMAP Email" };
+        let extra = "";
+        if (item.transcript) {
+          extra = `<div class="transcript-box">${item.transcript.map(([spk, txt]) =>
+            `<div class="transcript-line"><span class="${spk.startsWith("Speaker A") ? "spk-a" : "spk-b"}">${spk}:</span> ${txt}</div>`
+          ).join("")}</div>`;
+        }
+        if (item.visualCaption) {
+          extra = `
+            <div class="mms-card">
+              <div class="mms-thumb">
+                <svg viewBox="0 0 160 96" width="100%" height="100%" xmlns="http://www.w3.org/2000/svg">
+                  <defs>
+                    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stop-color="#1e293b"/>
+                      <stop offset="100%" stop-color="#0f172a"/>
+                    </linearGradient>
+                  </defs>
+                  <rect width="160" height="96" fill="url(#sky)"/>
+                  <polygon points="14,56 80,22 146,56" fill="#7c2d12" stroke="#f59e0b" stroke-width="1.2"/>
+                  <polygon points="44,41 80,24 116,41" fill="rgba(15,23,42,0.58)"/>
+                  <rect x="26" y="56" width="108" height="32" fill="#334155"/>
+                  <rect x="52" y="64" width="56" height="24" fill="#1e293b" stroke="#64748b"/>
+                  <circle cx="24" cy="82" r="9" fill="#065f46"/>
+                  <circle cx="136" cy="82" r="9" fill="#065f46"/>
+                  <text x="8" y="13" fill="#00ffa3" font-family="monospace" font-size="8">BINARY MMS • MD5 OK</text>
+                </svg>
+              </div>
+              <div class="visual-quote">
+                <strong>&gt; [Visual Context — locomo-v2 / qwen2.5vl:3b]:</strong>
+                ${item.visualCaption}
+              </div>
+            </div>`;
+        }
+        return `
+          <article class="entry type-${item.type}">
+            <div class="entry-top">
+              <div class="entry-meta">
+                <span class="time-tag">[${item.time}]</span>
+                <span class="type-pill ${pillCls}">${labelMap[item.type]}</span>
+                <span class="party">${item.party}</span>
+              </div>
+              <span class="sub-tag">${item.badge}</span>
+            </div>
+            <p class="entry-body">${item.body}</p>
+            ${extra}
+          </article>`;
+      }).join("") || `<p class="sub-tag">No entries for this filter on ${activeDay}.</p>`;
+    }
+
+    // RAG Search
+    function runRagSearch() {
+      const q = (document.getElementById("rag-query").value || "").toLowerCase().trim();
+      const terms = q.split(/\s+/).filter(Boolean);
+      const hits = [];
+      for (const [day, list] of Object.entries(DAYS_DATA)) {
+        for (const item of list) {
+          const hay = [
+            day, item.party, item.badge, item.body, item.visualCaption || "",
+            ...(item.transcript || []).map(t => t.join(" "))
+          ].join(" ").toLowerCase();
+          let score = 0;
+          for (const t of terms) {
+            if (hay.includes(t)) score += 1;
+          }
+          if (!terms.length || score > 0) {
+            const norm = terms.length ? Math.min(0.99, 0.72 + (score / terms.length) * 0.25) : 0.88;
+            hits.push({ day, item, score: norm });
+          }
+        }
+      }
+      hits.sort((a, b) => b.score - a.score);
+      const out = document.getElementById("rag-results");
+      out.innerHTML = hits.map(h => `
+        <div class="rag-result">
+          <div class="entry-top">
+            <div class="entry-meta">
+              <span class="time-tag">[Date: ${h.day}]</span>
+              <span class="type-pill pill-${h.item.type}">${h.item.type.toUpperCase()}</span>
+              <span class="party">${h.item.party}</span>
+            </div>
+            <div style="display:flex; gap:8px; align-items:center;">
+              <span class="score-bar">hybrid ${(h.score * 100).toFixed(1)}%</span>
+              <button class="btn-ghost jump-day" data-day="${h.day}">Open Day →</button>
+            </div>
+          </div>
+          <p class="entry-body">${h.item.visualCaption ? `[Visual Context] ${h.item.visualCaption}` : h.item.body}</p>
+        </div>`).join("") || `<p class="sub-tag">No matching fragments found for "${q}".</p>`;
+
+      out.querySelectorAll(".jump-day").forEach(btn => {
+        btn.addEventListener("click", () => {
+          activeDay = btn.dataset.day;
+          activeFilter = "all";
+          switchTab("timeline");
+          renderCalendar();
+          renderTimeline();
+        });
+      });
+    }
+
+    // Onboarding Wizard Simulator
+    let selectedProvider = "gmail";
+    let showingSchema = false;
+
+    const SCHEMA_JSON = JSON.stringify({
+      contract: "aim-onboarding-wizard",
+      contract_version: "1.0",
+      tool: {
+        id: "aim-calendar",
+        name: "A.I.M. Calendar",
+        entrypoint: "core/onboard.py",
+        protocol: {
+          schema_cmd: "python3 core/onboard.py --schema --json",
+          test_cmd: "python3 core/onboard.py <module> --test --json",
+          apply_cmd: "python3 core/onboard.py <module> --apply --json",
+          payload_transport: "stdin_json",
+          secrets_policy: "never_in_argv_never_in_stdout"
+        }
+      },
+      modules: [{ id: "email", actions: ["oauth_browser", "add", "update", "remove", "dry_run"] }]
+    }, null, 2);
+
+    function renderOnboardTerminal(ran = false) {
+      const box = document.getElementById("onboard-terminal");
+      if (showingSchema) {
+        box.textContent = SCHEMA_JSON;
+        return;
+      }
+      if (selectedProvider === "gmail") {
+        box.innerHTML = ran
+          ? `<span class="t-cyan">$ python3 core/onboard.py email</span>
+[*] Selected: Gmail / Google Workspace [Browser OAuth supported]
+[*] Using Google OAuth Desktop client: ~/.config/aim-google/credentials.json
+[*] Launching native browser popup (PKCE S256 + 127.0.0.1 loopback)...
+<span class="t-green">[OK]</span> Browser callback received &amp; CSRF state verified!
+<span class="t-green">[OK]</span> IMAP XOAUTH2 verified on imap.gmail.com:993 (ops@example.com)
+     [OK] INBOX: 1,420 messages
+     [OK] [Gmail]/Sent Mail: 618 messages
+<span class="t-green">[SUCCESS]</span> Saved slot AIM_IMAP_1_* (AUTH=oauth2, chmod 0600)
+          Token stored in gitignored conversations/.oauth_tokens/`
+          : `<span class="t-cyan">$ python3 core/onboard.py email</span>
+  Status: No IMAP mailboxes configured
+  Google OAuth Client: <span class="t-green">READY</span> (~/.config/aim-google/credentials.json)
+
+  Provider: <span class="t-green">1) Gmail / Google Workspace [Browser OAuth supported]</span>
+  Method:   <span class="t-green">1) Sign in with Google via Browser Popup (Recommended)</span>
+            2) 16-character Google App Password (manual)
+
+<span class="t-muted">Click "Simulate Browser OAuth" above to preview the live flow.</span>`;
+      } else if (selectedProvider === "bluehost") {
+        box.innerHTML = `<span class="t-cyan">$ python3 core/onboard.py email</span>
+[*] Selected: Bluehost / cPanel Domain Mail
+[*] Email: sales@example-softwash.com
+[*] Auto-inferred IMAP host: <span class="t-green">mail.example-softwash.com:993</span>
+[*] App / Mailbox password: <span class="t-muted">(input hidden via getpass)</span>
+<span class="t-green">[OK]</span> Live TLS IMAP login succeeded! (INBOX: 312, INBOX.Sent: 184)
+<span class="t-green">[SUCCESS]</span> Saved to .env (chmod 0600) + AIM_EMAIL_ARCHIVE_RAW=1`;
+      } else {
+        box.innerHTML = `<span class="t-cyan">$ python3 core/onboard.py email</span>
+[*] Selected: Outlook / Microsoft 365
+[*] IMAP host: <span class="t-green">outlook.office365.com:993</span>
+[*] Verifying TLS IMAP folders before saving...
+<span class="t-green">[OK]</span> Connection verified! Safe dry-run preview ready.`;
+      }
+    }
+
+    // Delta Sync Live Feed
+    const DELTA_BUNDLES = [
+      { id: "delta_prod-primary_20261228T010011Z", dev: "prod-primary", size: "42 MB", detail: "sms=18 mms=41 audio=64", status: "PROD INGESTED • STAGING CLEANED" },
+      { id: "delta_prod-primary_20261228T005957Z", dev: "prod-primary", size: "53 MB", detail: "sms=24 mms=39 audio=71", status: "QUEUED → aim_diarize (tmux)" },
+      { id: "delta_dev-phone_20261227T235925Z", dev: "dev-phone", size: "5.7 MB", detail: "sms=2 mms=13 audio=3", status: "ISOLATED STAGING (PROD SAFE)" }
+    ];
+
+    function renderDeltaFeed() {
+      document.getElementById("delta-feed").innerHTML = DELTA_BUNDLES.map(b => `
+        <div class="bundle-row">
+          <div>
+            <div style="color:var(--text); font-weight:700;">${b.id}.zip</div>
+            <div style="color:var(--muted);">${b.dev} • ${b.size} • ${b.detail}</div>
+          </div>
+          <span class="type-pill ${b.dev === "prod-primary" ? "pill-sms" : "pill-mms"}">${b.status}</span>
+        </div>`).join("");
+    }
+
+    function switchTab(tabId) {
+      document.querySelectorAll(".tab-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === tabId));
+      document.querySelectorAll(".view").forEach(v => v.classList.toggle("active", v.id === `view-${tabId}`));
+    }
+
+    document.querySelectorAll(".tab-btn").forEach(btn => {
+      btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+    });
+
+    document.querySelectorAll("#stream-filters .chip").forEach(chip => {
+      chip.addEventListener("click", () => {
+        activeFilter = chip.dataset.filter;
+        document.querySelectorAll("#stream-filters .chip").forEach(c => c.classList.toggle("active", c === chip));
+        renderTimeline();
+      });
+    });
+
+    document.getElementById("rag-run").addEventListener("click", runRagSearch);
+    document.getElementById("rag-query").addEventListener("input", runRagSearch);
+    document.querySelectorAll(".rag-preset").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.getElementById("rag-query").value = btn.dataset.q;
+        runRagSearch();
+      });
+    });
+
+    document.querySelectorAll("#provider-grid .provider-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        selectedProvider = btn.dataset.provider;
+        showingSchema = false;
+        document.querySelectorAll("#provider-grid .provider-btn").forEach(b => b.classList.toggle("selected", b === btn));
+        renderOnboardTerminal(false);
+      });
+    });
+
+    document.getElementById("run-oauth-sim").addEventListener("click", () => {
+      showingSchema = false;
+      renderOnboardTerminal(true);
+    });
+
+    document.getElementById("toggle-schema-btn").addEventListener("click", () => {
+      showingSchema = !showingSchema;
+      renderOnboardTerminal(false);
+    });
+
+    let simCounter = 1;
+    document.getElementById("sim-delta-btn").addEventListener("click", () => {
+      DELTA_BUNDLES.unshift({
+        id: `delta_prod-primary_20261228T01050${simCounter++}Z`,
+        dev: "prod-primary",
+        size: "1.4 MB",
+        detail: "sms=3 mms=2 audio=1 (SHA-256 OK)",
+        status: "200 ACCEPTED • MARKER ARMED"
+      });
+      if (DELTA_BUNDLES.length > 5) DELTA_BUNDLES.pop();
+      renderDeltaFeed();
+    });
+
+    renderCalendar();
+    renderTimeline();
+    runRagSearch();
+    renderOnboardTerminal(true);
+    renderDeltaFeed();
+  </script>
+</body>
+</html>

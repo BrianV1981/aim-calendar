@@ -1,9 +1,43 @@
 # A.I.M. Calendar
-> **Actual Intelligent Memory Calendar (`v1.3.0`)**
 
-An Enterprise Chronological Exocortex and Multimodal RAG Pipeline.
+[![MIT License](https://img.shields.io/badge/License-MIT-00FFA3.svg?style=flat-square&labelColor=050505)](LICENSE)
+[![Version](https://img.shields.io/badge/Release-v1.3.0-00FFA3.svg?style=flat-square&labelColor=050505)](CHANGELOG.md)
+[![Try Interactive Demo](https://img.shields.io/badge/LIVE_DEMO-Interactive_Browser_Preview-00FFA3?style=for-the-badge&logo=googlechrome&logoColor=050505&labelColor=050505)](https://brianv1981.github.io/aim-calendar/)
+
+> **Actual Intelligent Memory Calendar** — An Enterprise Chronological Exocortex and Multimodal RAG Pipeline.
 
 **A.I.M. Calendar** is a zero-touch, self-hosted intelligence layer that automatically weaves disparate communication streams—SMS/RCS messages, binary MMS media, phone call logs, speaker-diarized call audio transcripts, and business emails—into a unified chronological timeline (Obsidian Daily Notes), a searchable multimodal vector database (LanceDB), and structured calendar feeds (`.ics` / Google Calendar).
+
+<p align="center">
+  <a href="https://brianv1981.github.io/aim-calendar/">
+    <img src="docs/screenshots/emerald-matrix-showcase.png" alt="Try the interactive A.I.M. Calendar Exocortex browser preview" width="880" />
+  </a>
+  <br />
+  <sub><a href="https://brianv1981.github.io/aim-calendar/"><strong>Click to try the interactive browser preview</strong></a> — explore the Exocortex Calendar Timeline, LanceDB Hybrid RAG search, Modular Onboarding Wizard (Browser OAuth), and Dual-Track Calendar Sync with zero install (100% synthetic sample data).</sub>
+</p>
+
+---
+
+## 🖼️ Visual Walkthrough
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <a href="https://brianv1981.github.io/aim-calendar/"><img src="docs/screenshots/lancedb-rag-search.png" alt="LanceDB Hybrid Semantic + Lexical RAG Search" /></a>
+      <br /><sub><strong>LanceDB Hybrid RAG</strong> — semantic + lexical search across calls, SMS/RCS, MMS visual captions, and emails</sub>
+    </td>
+    <td width="50%" align="center">
+      <a href="https://brianv1981.github.io/aim-calendar/"><img src="docs/screenshots/onboarding-wizard-oauth.png" alt="Modular CLI Onboarding Wizard & Direct Delta Sync v1" /></a>
+      <br /><sub><strong>Modular Onboarding Wizard &amp; Delta Sync v1</strong> — 1-click Google Browser OAuth (XOAUTH2), JSON Contract v1.0, and live `:8765` ingest</sub>
+    </td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center">
+      <a href="https://brianv1981.github.io/aim-calendar/"><img src="docs/screenshots/calendar-intelligence.png" alt="Dual-Track Retrospective Dossiers & Prospective Appointments" width="760" /></a>
+      <br /><sub><strong>Dual-Track Calendar Intelligence</strong> — Retrospective Daily Dossiers (<code>A.I.M. Activity Log</code>) + Prospective Appointments (<code>A.I.M. Appointments</code>)</sub>
+    </td>
+  </tr>
+</table>
 
 ---
 
