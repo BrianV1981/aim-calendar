@@ -316,6 +316,24 @@ class TestGCalClientAndWizard(unittest.TestCase):
         self.assertIn("create", proc.stdout)
         self.assertIn("sync", proc.stdout)
 
+    def test_onboard_main_interactive_signature_calls_gcal_wizard(self):
+        """onboard.py passes input_fn, getpass_fn, and output_fn to GCalWizard.run_interactive."""
+        import core.onboard as onboard_mod
+
+        env_path = os.path.join(self.test_dir, ".env")
+        output_lines = []
+        with patch("core.wizards.gcal_wizard.discover_google_oauth_client", return_value=None):
+            rc = onboard_mod.main(
+                ["gcal", "--env-file", env_path],
+                input_fn=lambda prompt="": "",
+                getpass_fn=lambda prompt="": "",
+                output_fn=output_lines.append,
+            )
+        self.assertEqual(rc, 1)
+        joined = "\n".join(output_lines)
+        self.assertIn("Google Calendar Onboarding Wizard", joined)
+        self.assertIn("No Google Desktop OAuth credentials.json found", joined)
+
 
 if __name__ == "__main__":
     unittest.main()
