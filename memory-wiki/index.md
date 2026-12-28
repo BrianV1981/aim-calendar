@@ -7,6 +7,7 @@ Welcome to the **A.I.M. Calendar** Knowledge Base. This repository manages the l
 *   [Multimodal MMS Translation Pipeline](pages/mms_multimodal_translation.md) - Hybrid/offline `locomo-v2` vision translation (`core/llm_provider.py` + `core/translate_media.py`), `.visual_translation_cache.json`, and `> [Visual Context: ...]` injection.
 *   [Calendar Intelligence & Cloud Synchronization](pages/calendar_intelligence_sync.md) - Dual-track Retrospective Daily Dossiers (`A.I.M. Activity Log`) and Prospective Appointments (`A.I.M. Appointments`), `.ics` export, and deterministic Google Calendar API v3 upsert (`core/calendar_sync.py`).
 *   [Obsidian Calendar UI & Vault Integration](pages/obsidian_calendar_integration.md) - Turnkey vault architecture, Calendar community plugin preconfiguration, and daily notes frontmatter tag standards.
+*   [Modular Onboarding Wizard & JSON Plugin Contract v1](pages/onboarding_wizard_contract.md) - CLI-first modular wizard (`core/onboard.py`), declarative JSON plugin contract for unified A.I.M. Hub UIs, atomic `0600` `.env` store, Email IMAP presets, and browser-popup Google OAuth 2.0 (PKCE + SASL `XOAUTH2`).
 *   [Antigravity UI & Media Guidelines](pages/antigravity_ui_guidelines.md) - Rules for sharing and rendering playable audio files in the Windows 11/Android UI.
 
 ## Data Processing Runbooks

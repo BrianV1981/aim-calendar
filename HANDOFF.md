@@ -1,8 +1,8 @@
 # A.I.M. Calendar — Engineering Handoff
 
-> **Updated:** 2026-12-26T08:15:00-05:00
-> **Updated by:** Agent (Session ID: 37ea2104-72c1-4480-8c23-24d90175557f)
-> **Priority Mission:** Complete Live Android `dev-phone` → `aim-receiver.service` (`:8765`) Smoke Push with `aim-mobile-backup`, Configure Production IMAP Email Credentials in `.env`, and Clean Up Superseded `workspace/issue-21`
+> **Updated:** 2026-12-27T20:06:00-05:00
+> **Updated by:** Agent (Session ID: 9622a7ac-63b7-4cea-a21f-ef64b4d69ce1)
+> **Priority Mission:** Monitor Live `prod-primary` Auto-Diarization (`701` New Calls) & LanceDB Indexing, Complete Live Email Onboarding via `python3 core/onboard.py email` (Browser OAuth), Promote Docs Issue `#31`, and Clean Up Superseded `workspace/issue-21`
 > **Operator:** Brian Vasquez (`@BrianV1981`)
 
 ---
@@ -10,126 +10,117 @@
 ## 0. COMPLETED WORK (DO NOT REVISIT)
 | Session | Work | Status |
 |---------|------|--------|
-| ab0e0351 | **Rebrand & OS Migration:** Completely demolished legacy `aim-agy_os`, installed the new `joshua_os`, and successfully forced a clean git tree push to `main` without the 158MB `venv` bloat. | ✅ RESOLVED |
-| ab0e0351 | **11GB Payload Discovery:** Ran detached background analytics on the 11GB XML file, proving it contains ~22,000 embedded Base64 payloads (PDFs, vCards, MP4s, AMRs, JPEGs). Validates Issue #1 logic. | ✅ RESOLVED |
-| ab0e0351 | **Data Boundary Diagnosis:** Investigated LanceDB blindspots. Proved that LanceDB cannot answer queries about August/September because the `talker_cartridge.lance` vector DB only contains audio processed up to July 10, 2026. The new audio doesn't even exist on the local drive yet. | ✅ RESOLVED |
-| 46a36164 | **Issue #4 (Background Sync Daemon):** Implemented `core/sync_daemon.sh` with rclone syncing for audio and SMS, auto-unzipping, flock lock safety, systemd user service/timer (`aim-sync.timer` running every 15m), and comprehensive 8-test suite in `core/test_sync_daemon.py`. Promoted to `main`. | ✅ RESOLVED |
-| 46a36164 | **Issue #1 (MMS Base64 Extraction):** Refactored `core/ingest_sms.py` to stream-parse `<mms>` tags, extract Base64 rich media payloads (images, video, audio, PDFs) into `conversations/media/` with MD5 hash deduplication, embed relative Markdown links, and preserve multiline entries in chronological sorting. Tested with 6 unit tests in `core/test_ingest_sms.py`. Promoted to `main`. | ✅ RESOLVED |
-| 46a36164 | **Issue #2 (LanceDB Daily Notes Vector Injection):** Implemented `core/ingest_to_lancedb.py` with sliding window temporal chunking, date anchoring (`[Date: YYYY-MM-DD]`), multiline bullet group preservation, idempotent session tracking against `talker_cartridge.lance` table `fragments` (`type: "daily_note"`), 768-dim `nomic-embed-text` embeddings, table optimization, and FTS indexing. Tested with 3 unit tests in `core/test_ingest_to_lancedb.py`. Promoted to `main`. | ✅ RESOLVED |
-| 46a36164 | **Issue #3 (Obsidian Calendar UI & Vault Integration):** Implemented `core/obsidian_vault.py` with turnkey `.obsidian/` vault generation, Liam Cain's official Calendar community plugin preconfigured, and standardized YAML frontmatter across 2,031 Daily Notes with tags (`daily-note`, `calendar`, `timeline`, `exocortex`). Tested with 6 unit tests in `core/test_obsidian_vault.py`. Promoted to `main`. | ✅ RESOLVED |
-| 46a36164 | **Issues #5 & #7 (Memory Wiki Architecture Updates):** Formalized architecture and operational runbooks in `memory-wiki/pages/architecture.md` and `memory-wiki/pages/obsidian_calendar_integration.md`. Promoted to `main`. | ✅ RESOLVED |
-| 46a36164 | **Open Source Migration (Issues #8–#11):** Stripped hardcoded user-specific paths, replaced with dynamic `AIM_MEMORY_PATH` variables, ignored `joshua_os`, and unified local directory as `aim-calendar`. Wiki fully updated. | ✅ RESOLVED |
-| e6e0b99 | **Audit Pass 1 & 2 Remediation (Issues #15–#19 / CAL-001–CAL-013):** Rewrote `README.md`/`AGENTS.md`, scrubbed secrets/PII across git history, implemented incremental XML manifest tracking (`.processed_xml_manifest.json`) and superseded backup pruning (~192 GB reclaimed locally), wired diarized call transcript interleaving into Daily Notes, and deduplicated systemd logging. | ✅ RESOLVED |
-| e6e0b99 | **Phase 2 Multimodal Visual Translation & Calendar Sync (Issues #13–#14):** Implemented `core/llm_provider.py` (`AIM_LLM_PROVIDER=auto|ollama|gemini`), `core/translate_media.py` (`locomo-v2` cache + `> [Visual Context: ...]` injection), and `core/calendar_sync.py` (dual-track Retrospective Dossiers & Prospective Appointments, `.ics` feeds, and deterministic Google Calendar API v3 upsert). | ✅ RESOLVED |
-| 37ea2104 | **Issue #20 (`42e7e53`) & Wiki Topology (`4310dc7`, `b166fb4`):** Reconciled 7-phase `architecture.md`, created `calendar_intelligence_sync.md` and `storage_topology_and_sync_strategy.md` (3-tier Cold Backup vs. Cloud Dropzone vs. Active Workspace, Android 2,000-call rolling cap, Rolling 7-Day SMS diff strategy, Monthly Call-Log Anchor policy). | ✅ RESOLVED |
-| 37ea2104 | **Cloud Dropzone Cleanup & Secondary App Isolation:** Reclaimed `225.84 GiB` of verified superseded cumulative SMS/call backups from remote Drive (keeping latest SMS + monthly call-log anchors), restored secondary custom app backup folder intact from Drive Trash, and isolated it from live ingestion via untracked `.env` (`GDRIVE_ADFREE_SMS_PATH="${GDRIVE_SMS_PATH}"`). | ✅ RESOLVED |
-| 37ea2104 | **Catch-Up Audio Import & Issue #23 OOM Safeguards (`aa0aa0d`):** Imported `1,521` non-overlapping `.amr` + `.props` calls (`2026-07-11` → `2026-11-10`, total `15,060`), completed Stages 1–2 (`15,060` drafted, `+1,154` Golden), hardened `core/batch_diarize.py` with 10-min audio chunking, `gc.collect()` + `malloc_trim(0)`, 4-thread cap, and smallest-first ordering (`47/47` tests passing), launched OOM-safe `aim_diarize` `tmux` watchdog, and filed cross-repo `BrianV1981/Ad-Free-SMS-Backup-Restore#24`. | ✅ RESOLVED |
-| 37ea2104 | **Issue #24 AMR Frame Duration Fix (`c2ae857`) & 100% Catch-Up Diarization Completion (`600e448`):** Implemented exact RFC 4867 AMR-NB/AMR-WB 20ms frame counting and `wave` EOF guards in `core/batch_diarize.py` (`51/51` unit tests passing), completed all `11,622 / 11,622` Golden call diarizations (`0` errors, `0` quarantined), backfilled `talker_cartridge.lance` to `175,211` fragments (`11,333` audio sessions + `2,146 / 2,146` Daily Notes through `2026-12-05`), and documented quiet-caller `dynaudnorm` + `vad_filter=False` audio recovery. | ✅ RESOLVED |
-| 37ea2104 | **Permanent `aim-google` OAuth Refresh & Cross-Repo SMTP Decoupling Ticket:** Re-authenticated `ops@example.com` permanently in `~/.config/aim-google/bin/aim-google` (`--services=calendar,gmail --readonly --force-consent --manual`) and opened private ticket `BrianV1981/aim-example#249` (pre-phase to `#238`) for decoupling `WP Mail SMTP` from paid `mailer@work.example.com` Workspace seat using Bluehost SMTP. | ✅ RESOLVED |
-| 37ea2104 | **Issues #25, #26, #27, #28 Promoted to `origin/main` (`f6c2a54`) & Live Receiver Deployed:** Shipped Delta Sync v1 HTTP/Tailscale receiver (`core/ingest_receiver.py`, binary MMS in `core/ingest_sms.py`, `e76cb99`), harness-agnostic IMAP email ingestion & `.eml` archiver (`core/ingest_email.py` wired into `core/sync_daemon.sh`, `48874bb`), Zero-OAuth `.ics` Calendar read docs (`README.md`, `8d992b2`), and direct CLI `sys.path` import fix (`f6c2a54`). Verified **`65/65`** unit tests passing on `main`, locked Delta Sync v1 contract via A-Mail with `aim-sms` & `aim-mobile-backup`, configured untracked `.env`, and deployed live `aim-receiver.service` (`active`, `0.0.0.0:8765`, `/api/v1/health` OK). | ✅ RESOLVED |
+| ab0e0351 | **Rebrand & OS Migration:** Replaced legacy `aim-agy_os` with `joshua_os`, analyzed 11GB XML MMS payloads (~22,000 Base64 attachments), and diagnosed LanceDB horizon boundaries. | ✅ RESOLVED |
+| 46a36164 | **Core Pipelines (Issues #1–#11):** Built `core/sync_daemon.sh` (`aim-sync.timer`), streaming MMS Base64 extraction (`core/ingest_sms.py`), LanceDB Daily Notes vector injection (`core/ingest_to_lancedb.py`), turnkey Obsidian Calendar vault (`core/obsidian_vault.py`), and Open Source path decoupling (`AIM_MEMORY_PATH`). | ✅ RESOLVED |
+| e6e0b99 | **Audit Remediation & Phase 2 Intelligence (Issues #13–#19):** Scrubbed secrets/PII across git history, added incremental XML manifest & backup pruning (~192 GB reclaimed), wired diarized transcript interleaving, built `core/llm_provider.py` + `core/translate_media.py` (`locomo-v2`) + `core/calendar_sync.py` (Retrospective Dossiers + Prospective Appointments + `.ics` + GCal upsert). | ✅ RESOLVED |
+| 37ea2104 | **OOM/EOF Diarization Hardening & Catch-Up (`#20`, `#23`, `#24`):** Hardened `core/batch_diarize.py` with 10-min chunking, `malloc_trim(0)`, 4-thread cap, and RFC-4867 exact AMR frame duration + `wave` EOF guards; completed `11,622 / 11,622` Golden diarizations (`0` errors) and backfilled `talker_cartridge.lance` (`175,211` fragments). Reclaimed `225.84 GiB` on Drive. | ✅ RESOLVED |
+| 37ea2104 | **Delta Sync v1 Receiver, IMAP Email & Zero-OAuth iCal (`#25`–`#28`, `f6c2a54`):** Shipped `core/ingest_receiver.py` (port `8765`, `aim-receiver.service`), `core/ingest_email.py` + `.eml` archiver, `GCAL_SECRET_ICAL_URL` docs, and CLI `sys.path` fixes; permanently refreshed `ops@example.com` in `aim-google` and filed `BrianV1981/aim-example#249`. | ✅ RESOLVED |
+| 9622a7ac | **Modular CLI Onboarding Wizard, JSON Plugin Contract v1 & Browser-Popup Google OAuth 2.0 (`#29`, `3187170`, `659cdbe`):** Built `core/onboard.py`, `core/wizards/` (`base.py`, `env_store.py`, `email_wizard.py`, `oauth_flow.py`), `docs/ONBOARDING_WIZARD_CONTRACT.md`, and native SASL `XOAUTH2` support in `core/ingest_email.py`. Auto-discovers `~/.config/aim-google/credentials.json` and launches native Windows 11 browser via PowerShell `Start-Process`. Promoted to `main` (`82/82` tests). | ✅ RESOLVED |
+| 9622a7ac | **Zero-Touch Delta → Diarization / LanceDB / Calendar Wiring (`#30`, `b74624c`) & Live `prod-primary` Cutover:** Stress-tested all `33` real `dev-phone` bundles in `/tmp` sandbox (`0` errors, `13,319` XML records, `1,408` media links / `0` broken, `10/10` `.amr`+`.props`, `delta=0` re-ingest idempotency). Added `_INGEST_LOCK`, flock-safe `.pending_pipeline.json`, `prod-primary` staging auto-cleanup, `.venv/bin/python3` resolution in `core/sync_daemon.sh`, and `--once --run-diarize` in `aim-sync.service`. Verified **`84/84`** tests on `main`, restarted live services, and received wife's live `prod-primary` catch-up (`10` ZIPs, `767 MB`, `+2,891` SMS/MMS/Call records through `2026-12-27.md`, `+246` media, `+701` TalkerACR `.amr` + `.props`). | ✅ RESOLVED |
 
 ---
 
 ## 1. PROJECT IDENTITY
-A.I.M. Calendar (Actual Intelligent Memory Calendar) is an Enterprise Exocortex that unifies chronological phone call transcripts, SMS/MMS logs, visual media descriptions, and structured calendar events into a searchable, multimodal vector database (LanceDB) and Obsidian/Google Calendar timeline.
+A.I.M. Calendar (Actual Intelligent Memory Calendar) is an Enterprise Exocortex that unifies chronological phone call transcripts, SMS/RCS/MMS logs, emails, visual media descriptions, and structured calendar events into a searchable, multimodal vector database (LanceDB) and Obsidian/Google Calendar timeline.
 
 ### Your Knowledge Base
 *   **Root Documentation:** `/path/to/aim-calendar/memory-wiki/index.md`
-*   **Architecture (7 Phases + OOM/EOF-Safe Diarization):** `/path/to/aim-calendar/memory-wiki/pages/architecture.md`
+*   **Architecture (7 Phases + Zero-Touch Delta Sync):** `/path/to/aim-calendar/memory-wiki/pages/architecture.md`
+*   **Modular Onboarding Wizard & JSON Plugin Contract v1:** `/path/to/aim-calendar/memory-wiki/pages/onboarding_wizard_contract.md`
 *   **LanceDB Cartridge & Windows 11 Ollama Runbook:** `/path/to/aim-calendar/memory-wiki/pages/lancedb_cartridge.md`
 *   **Storage Topology & Diff Sync Strategy:** `/path/to/aim-calendar/memory-wiki/pages/storage_topology_and_sync_strategy.md`
 *   **MMS Visual Translation (`locomo-v2`):** `/path/to/aim-calendar/memory-wiki/pages/mms_multimodal_translation.md`
 *   **Calendar Intelligence & Cloud Sync:** `/path/to/aim-calendar/memory-wiki/pages/calendar_intelligence_sync.md`
 *   **Obsidian Integration:** `/path/to/aim-calendar/memory-wiki/pages/obsidian_calendar_integration.md`
-*   **Joshua OS Rules:** `/path/to/aim-calendar/AGENTS.md` (MUST READ for GitOps workflow `aim fix` / `aim promote`)
+*   **Joshua OS Rules:** `/path/to/aim-calendar/AGENTS.md` (MUST READ for GitOps workflow `./aim fix` / `./aim promote`)
 
 ---
 
-## 2. YOUR MISSION: LIVE `dev-phone` DELTA SYNC SMOKE TEST, IMAP EMAIL ACTIVATION & HOUSEKEEPING
-`aim-calendar` `main` (`f6c2a54`) has **`65/65`** unit tests passing, `aim-sync.timer` is `active`, and the self-hosted Delta Sync v1 receiver (`aim-receiver.service`) is **live on port `8765`** (`{"status": "ok", "service": "aim-calendar-receiver", "version": "1.0"}`). The next milestone is closing the end-to-end live pipeline across Android Delta Sync and IMAP email so post-`2026-12-02` SMS/MMS, post-`2026-11-10` TalkerACR audio, and business emails flow automatically into Daily Notes and LanceDB.
+## 2. YOUR MISSION: VERIFY LIVE `prod-primary` AUTO-DIARIZATION, ONBOARD EMAIL & FINISH DOCS/HOUSEKEEPING
+`aim-calendar` `main` (`b74624c`) has **`84/84`** unit tests passing, `aim-receiver.service` (`:8765`) and `aim-sync.timer` (`--once --run-diarize`) are live, and wife's business Galaxy S23 (`prod-primary`) has completed its first live Delta Sync v1 catch-up (`+2,891` SMS/MMS/Calls through `2026-12-27.md` + `+701` new TalkerACR `.amr` recordings).
 
 ### Execution Queue (in order)
-#### 1️⃣ End-to-End `dev-phone` Smoke Push with `aim-mobile-backup` (Port `8765`)
-**Problem:** `aim-receiver.service` is live on `0.0.0.0:8765` with `AIM_ALLOWED_DEVICES="dev-phone,prod-primary"` and `AIM_PROD_DEVICES="prod-primary"`, but the first real Android test bundle from `aim-mobile-backup` (`Ad-Free-SMS-Backup-Restore#24`) has not yet been pushed over LAN/Tailscale.
-**Fix:** With Operator approval (`--operator-approved`), notify `aim-mobile-backup` via A-Mail (omit `--wake` — Windows 11 `agy-desktop-sidecar`) that port `8765` is live, verify Windows Firewall allows inbound TCP `8765` if testing from phone over LAN (`192.168.4.20:8765`) or Tailscale, and verify the first `dev-phone` ZIP lands in `conversations/delta_inbox/dev-phone/` and extracts strictly into `conversations/delta_staging/dev-phone/` without touching production Daily Notes or `TalkerACR/All/`.
-**Key files:** `/path/to/aim-calendar/core/ingest_receiver.py`, `/path/to/aim-calendar/.env`, `/path/to/.config/systemd/user/aim-receiver.service`
+#### 1️⃣ Verify Live `aim-sync.service` Consumption & `aim_diarize` Progress (`701` New `prod-primary` Calls)
+**Problem:** `.pending_pipeline.json` is armed (`sms_records: 2891`, `audio_files: 701`) for the `aim-sync.timer` tick (`20:07:20 EST`). Need empirical confirmation that `sync_daemon.sh` consumed the marker, ran `translate_media.py` → `ingest_to_lancedb.py` → `calendar_sync.py`, and spawned detached `tmux` session `aim_diarize` cleanly using `.venv/bin/python3` without OOM.
+**Fix:** Check `sync_daemon.log`, `conversations/delta_inbox/.pending_pipeline.json`, `tmux ls`, and `conversations_diarized/` count to confirm zero-touch execution.
+**Key files:** `/path/to/aim-calendar/sync_daemon.log`, `/path/to/aim-calendar/conversations/delta_inbox/.pending_pipeline.json`, `/path/to/aim-calendar/core/sync_daemon.sh`
 
-#### 2️⃣ Activate Production IMAP Email Ingestion & `.eml` Vault Archiving (Issue #26)
-**Problem:** `core/ingest_email.py` is shipped and wired into `core/sync_daemon.sh`, but no `EMAIL_IMAP_*` credentials are configured in untracked `.env` yet, so business emails (`ops@example.com` and paid Workspace accounts pending migration like `team@work.example.com`) are not yet being ingested into Daily Notes or archived verbatim to `.eml`.
-**Fix:** When Operator supplies Gmail App Passwords / Bluehost IMAP credentials, add `EMAIL_IMAP_*` / `EMAIL_ARCHIVE_RAW=1` to untracked `.env`, run a `--dry-run` / initial `--archive-raw` pass of `/path/to/aim-calendar/.venv/bin/python3 core/ingest_email.py`, and verify chronological interleaving + LanceDB re-indexing.
-**Key files:** `/path/to/aim-calendar/core/ingest_email.py`, `/path/to/aim-calendar/core/sync_daemon.sh`, `/path/to/aim-calendar/.env`
+#### 2️⃣ Connect Business Email(s) via New Browser-Popup OAuth Wizard (Issue #29)
+**Problem:** Email pipeline (`core/ingest_email.py`) and onboarding wizard (`core/onboard.py email`) are live on `main` and auto-detect `~/.config/aim-google/credentials.json` (`google_oauth_client_ready: true`), but `0` mailboxes are configured in `.env` yet.
+**Fix:** Operator runs `python3 core/onboard.py email` (Option `1` Gmail → Option `1` Browser OAuth popup) to authorize `ops@example.com` and/or `team@work.example.com` (with `AIM_EMAIL_ARCHIVE_RAW=1`), verify live `XOAUTH2` IMAP + dry-run preview, and confirm automatic ingestion on the next `aim-sync.timer` cycle.
+**Key files:** `/path/to/aim-calendar/core/onboard.py`, `/path/to/aim-calendar/core/wizards/email_wizard.py`, `/path/to/aim-calendar/core/wizards/oauth_flow.py`
 
-#### 3️⃣ Clean Up Superseded Worktree `workspace/issue-21` & Close Issue #21
-**Problem:** Earlier handoff worktree `/path/to/aim-calendar/workspace/issue-21` (`fix/issue-21`, open Issue #21) was never promoted and is superseded by direct-to-`main` handoff updates (`AGENTS.md` §9).
-**Fix:** With Operator confirmation, remove `workspace/issue-21` (`git worktree remove workspace/issue-21 && git branch -D fix/issue-21`) and close Issue #21 (`gh issue close 21 --repo BrianV1981/aim-calendar`).
-**Key files:** `/path/to/aim-calendar/workspace/issue-21`
+#### 3️⃣ Promote Docs Issue `#31` (`v1.3.0` `README.md`, `CHANGELOG.md`, `VERSION`) & Housekeeping
+**Problem:** `workspace/issue-31` (`fix/issue-31` @ `d52a877`) is committed and awaiting Operator promotion consent; earlier superseded worktree `workspace/issue-21` (`fix/issue-21`, Issue `#21`) still exists.
+**Fix:** Upon Operator confirmation, promote `fix/issue-31` to `main` (close Issue `#31`), and optionally remove `workspace/issue-21` + close Issue `#21`.
+**Key files:** `/path/to/aim-calendar/workspace/issue-31`, `/path/to/aim-calendar/workspace/issue-21`
 
 ---
 
 ## 3. DETAILED ANALYSIS / BREAKDOWN
-Current verified data horizons & runtime state as of `2026-12-26 08:15 EST`:
+Current verified data horizons & runtime state as of `2026-12-27 20:06 EST`:
 1. **Live Services:**
-   * `aim-receiver.service`: `active (running)`, `enabled`, bound to `0.0.0.0:8765` (`14.0M` RAM), `GET http://127.0.0.1:8765/api/v1/health` → `200 {"status": "ok", "service": "aim-calendar-receiver", "version": "1.0"}`, LAN IP `192.168.4.20`.
-   * `aim-sync.timer`: `active` (runs `core/sync_daemon.sh` every 15m).
-2. **TalkerACR Audio (`TalkerACR/All/`):** `15,060` `.amr` + `15,060` `.props/*.json` (`2023-08-21` → `2026-11-10`; zero overlap between original `13,539` and imported `1,521`).
-3. **Draft & Diarized Transcripts (`conversations/`, `conversations_diarized/`):** `15,060 / 15,060` drafted (`11,622` Golden, `3,349` Garbage, `89` empty/unclassified); `11,622 / 11,622` Golden diarized (`100%`, uniform `model: large-v3 + pyannote`, `0` errors, `0` quarantined).
-4. **SMS / MMS / Call Logs (`conversations/daily_notes/` & `conversations/media/`):** `2,166` Daily Notes (`2020-10-05.md` → `2026-12-25.md`); `7,730` unique MD5 media files; Call Logs synced through `2026-12-25`; SMS/MMS last synced `2026-12-02` (`sms-20261202045641.xml`).
-5. **LanceDB (`talker_cartridge.lance`) & OAuth:** Vector DB + FTS active; `ops@example.com` permanently re-authorized in `~/.config/aim-google/bin/aim-google` (`calendar,gmail`, readonly).
+   * `aim-receiver.service`: `active (running)`, `enabled`, bound to `0.0.0.0:8765`, `GET http://127.0.0.1:8765/api/v1/health` → `200 OK`, LAN IP `192.168.4.20`, Windows Hyper-V firewall TCP `8765` open.
+   * `aim-sync.timer`: `active` (every 15m); `aim-sync.service` executes `/bin/bash /path/to/aim-calendar/core/sync_daemon.sh --once --run-diarize`.
+2. **TalkerACR Audio (`TalkerACR/All/`):** **`15,761`** `.amr` + **`15,761`** `.props/*.json` (`15,060` historical through `2026-11-10` + **`701`** newly synced `prod-primary` calls through `2026-12-27`, exact 1:1 parity).
+3. **Draft & Diarized Transcripts (`conversations/`, `conversations_diarized/`):** `15,060` historical drafted / `11,622 / 11,622` historical Golden diarized (`100%`, uniform `large-v3 + pyannote`); `701` new `prod-primary` recordings queued for automated `aim_diarize`.
+4. **SMS / MMS / Call Logs (`conversations/daily_notes/` & `conversations/media/`):** **`2,168`** Daily Notes (`2020-10-05.md` → **`2026-12-27.md`**); **`7,976`** unique MD5 media files (`+246` from `prod-primary`).
+5. **Delta Sync Vault (`conversations/delta_inbox/`):**
+   * `prod-primary/`: `10` verified ZIPs (`767 MB`), `delta_staging/prod-primary/` auto-cleaned (`0` bloat).
+   * `dev-phone/`: `33` verified ZIPs (`1.3 GB`, including `10` `.amr` + `.props` calls) — **INTENTIONALLY PRESERVED** per Operator instruction (Brian's personal S23 archive for future personal calendar track).
+6. **Onboarding & OAuth:** `core/onboard.py` (`v1.0` JSON contract) live on `main`; `~/.config/aim-google/credentials.json` auto-detected (`google_oauth_client_ready: true`).
 
 ---
 
 ## 4. IMPLEMENTATION STRATEGY
-1. **Maintain GitOps Integrity:** Application code changes MUST strictly adhere to `./aim fix <issue>` and `./aim promote` (`AGENTS.md` §8), while `memory-wiki/` and `HANDOFF.md` push directly to `origin/main` (`AGENTS.md` §9).
-2. **Preserve Test Suite Health:** Always run `/path/to/aim-calendar/.venv/bin/python3 -u -m unittest discover -s core -p "test_*.py"` (`65/65` currently passing) before promoting any branch.
-3. **Respect Python Venv Separation:** Audio ML scripts (`batch_ingest.py`, `batch_diarize.py`, `build_cartridge.py`) and `aim-receiver.service` MUST run under `/path/to/aim-calendar/.venv/bin/python3` (which has `faster_whisper`, `pyannote`, `lancedb`, `yaml`).
-4. **A-Mail Cross-OS Protocol (`AGENTS.md` §8c):** Both `aim-sms` and `aim-mobile-backup` run on Windows 11 (`driver=agy-desktop-sidecar`) — ALWAYS omit `--wake` when messaging them from WSL2, and require `--operator-approved` before initiating new outbound dispatches.
+1. **Maintain GitOps Integrity:** Application code/tracked docs MUST use `./aim fix <issue>` and `./aim promote` (`AGENTS.md` §8); `memory-wiki/` and `HANDOFF.md` push directly to `origin/main` (`AGENTS.md` §9).
+2. **Preserve Test Suite Health:** Always run `/path/to/aim-calendar/.venv/bin/python3 -u -m unittest discover -s core -p "test_*.py"` (`84/84` currently passing) before promoting any branch.
+3. **Keep `aim-mobile-backup` Decoupled on Windows 11:** Operator confirmed `BrianV1981/aim-mobile-backup` (`v0.5.2`, `7dbac25`) stays in its own Windows 11 repo/agent; wireless ADB deployment is also callable directly from WSL2 via `/mnt/c/Users/operator/AppData/Local/Android/Sdk/platform-tools/adb.exe` if ever needed.
+4. **A-Mail Cross-OS Protocol (`AGENTS.md` §8c):** Always omit `--wake` when messaging Windows 11 `agy-desktop-sidecar` agents (`aim-mobile-backup`, `aim-sms`) and require `--operator-approved` for new outbound dispatches.
 
 ---
 
 ## 5. THE CRITICAL TRAPS & WARNINGS
 > **⚠️ EPISTEMIC / OPERATIONAL WARNINGS**
-*   **WSL2 15 GB RAM Ceiling:** Never run `core/batch_diarize.py` without `--chunk-seconds 600 --cpu-threads 4` (defaults since `aa0aa0d`). Unchunked 35–127 min calls spike Pyannote + Whisper `large-v3` past 6+ GB and trigger Linux `global_oom` alongside Docker/Chrome.
-*   **Production Device Isolation on Port `8765`:** `.env` sets `AIM_ALLOWED_DEVICES="dev-phone,prod-primary"` and `AIM_PROD_DEVICES="prod-primary"`. Never add test devices to `AIM_PROD_DEVICES` — only `prod-primary` writes into `conversations/daily_notes/`, `conversations/media/`, and `TalkerACR/All/`.
-*   **Windows Firewall for Inbound LAN/Tailscale TCP `8765`:** WSL2 mirrors `127.0.0.1` and LAN ports with Windows 11, but inbound connections from an Android phone to `192.168.4.20:8765` or Tailscale IP `:8765` may require a Windows Defender Firewall inbound allow rule for TCP `8765`.
-*   **`aim-projects` Default Repo Trap:** Bare `./aim projects` defaults to `BrianV1981/aim-joshua` (not `aim-calendar`); always verify repo/project target before mutating board state.
-*   **Android 2,000-Call Rolling Cap & Secondary App Isolation:** `calls-*.xml` retains ~3.5 months on-device (never prune monthly anchor `calls-*.xml` on Drive); `.env` keeps `GDRIVE_ADFREE_SMS_PATH="${GDRIVE_SMS_PATH}"`.
-*   **PII & Secret Hygiene (`CAL-001`):** Never commit `AIM_DELTA_TOKEN`, IMAP passwords, API keys, personal phone numbers, or customer names to tracked files; keep secrets strictly in untracked `.env` (view token locally via `grep AIM_DELTA_TOKEN .env`).
-*   **Quiet-Caller Silero VAD Clipping:** On `.amr` phone calls with quiet remote-caller audio, `vad_filter=True` can clip remote speech. Recover full remote speech in memory via `ffmpeg -af dynaudnorm=f=150:g=15 -ar 16000 -ac 1 -f s16le -` piped to `faster_whisper` (`vad_filter=False`).
-*   **Windows 11 Ollama Mirrored Mode:** WSL2 shares `127.0.0.1:11434` with Windows 11 Ollama; keep WSL `ollama.service` disabled and check `%LOCALAPPDATA%\Ollama\app.log` if embeddings hit `Connection refused` ("Ghost Tray UI").
+*   **NEVER Delete `dev-phone` Bundles:** Operator explicitly instructed to **preserve** `conversations/delta_inbox/dev-phone/` (`33` bundles) — that is Brian's personal Galaxy S23 archive for a future personal/multi-user calendar track.
+*   **WSL2 15 GB RAM Ceiling:** Never run `core/batch_diarize.py` without `--chunk-seconds 600 --cpu-threads 4` (defaults since `aa0aa0d`).
+*   **Production Device Isolation on Port `8765`:** `.env` sets `AIM_ALLOWED_DEVICES="dev-phone,prod-primary"` and `AIM_PROD_DEVICES="prod-primary"`. Never add `dev-phone` to `AIM_PROD_DEVICES` until multi-user/namespace separation is designed.
+*   **`aim-projects` Default Repo Trap:** Bare `./aim projects` defaults to `BrianV1981/aim-joshua`; always pass `--repo BrianV1981/aim-calendar` with `gh`.
+*   **PII & Secret Hygiene (`CAL-001`):** Never commit `AIM_DELTA_TOKEN`, IMAP passwords, OAuth token JSONs (`conversations/.oauth_tokens/`), or personal phone numbers/names to tracked files.
+*   **Windows 11 Ollama Mirrored Mode:** Keep WSL `ollama.service` disabled (`127.0.0.1:11434` mirrors Windows 11 Ollama); check `%LOCALAPPDATA%\Ollama\app.log` if embeddings hit `Connection refused`.
 *   **Root Unstaged Exoskeleton Shim:** Local root `.gitignore` and `aim` carry unstaged `joshua_os` shim diffs (plus untracked `diarize_errors.log.pre_issue24`) — never use `git add .`; stash `.gitignore aim` before running `./aim promote` and pop afterward.
 
 ---
 
 ## 6. KEY PATHS
-*   **Delta Sync v1 Receiver & Service:** `/path/to/aim-calendar/core/ingest_receiver.py`, `/path/to/aim-calendar/core/test_ingest_receiver.py`, `/path/to/.config/systemd/user/aim-receiver.service`
-*   **IMAP Email Ingestion & `.eml` Archiver:** `/path/to/aim-calendar/core/ingest_email.py`, `/path/to/aim-calendar/core/test_ingest_email.py`
-*   **Daemon/Cron Entrypoint:** `/path/to/aim-calendar/core/sync_daemon.sh` (`aim-sync.timer` every 15m)
+*   **Modular Onboarding CLI & Wizards:** `/path/to/aim-calendar/core/onboard.py`, `/path/to/aim-calendar/core/wizards/` (`base.py`, `env_store.py`, `email_wizard.py`, `oauth_flow.py`), `/path/to/aim-calendar/docs/ONBOARDING_WIZARD_CONTRACT.md`
+*   **Delta Sync v1 Receiver & Service:** `/path/to/aim-calendar/core/ingest_receiver.py`, `/path/to/.config/systemd/user/aim-receiver.service`
+*   **IMAP Email Ingestion & `.eml` Archiver:** `/path/to/aim-calendar/core/ingest_email.py`, `/path/to/aim-calendar/conversations/.oauth_tokens/`
+*   **Daemon/Cron Entrypoint:** `/path/to/aim-calendar/core/sync_daemon.sh`, `/path/to/.config/systemd/user/aim-sync.service`
 *   **OOM-Safe Diarizer & Tests:** `/path/to/aim-calendar/core/batch_diarize.py`, `/path/to/aim-calendar/core/test_batch_diarize.py`
 *   **XML & Transcript Ingestion:** `/path/to/aim-calendar/core/ingest_sms.py`
-*   **Hybrid LLM/Vision Provider & Translator:** `/path/to/aim-calendar/core/llm_provider.py`, `/path/to/aim-calendar/core/translate_media.py`
+*   **Hybrid LLM/Vision Provider & Calendar Sync:** `/path/to/aim-calendar/core/llm_provider.py`, `/path/to/aim-calendar/core/translate_media.py`, `/path/to/aim-calendar/core/calendar_sync.py`
 *   **Vectorization (LanceDB):** `/path/to/aim-calendar/core/build_cartridge.py`, `/path/to/aim-calendar/core/ingest_to_lancedb.py`
-*   **Calendar Intelligence & GCal Sync:** `/path/to/aim-calendar/core/calendar_sync.py`
 *   **Local Secrets/Overrides (Untracked):** `/path/to/aim-calendar/.env`
-*   **Data Vault & Cartridge:** `/path/to/aim-calendar/conversations/`, `/path/to/aim-calendar/conversations_diarized/`, `/path/to/aim-calendar/talker_cartridge.lance`
 
 ---
 
 ## 7. THE FULL PICTURE / WHAT COMES AFTER
-1. **Immediate (End-to-End Delta Sync Smoke Test):** Validate live Android `dev-phone` push from `aim-mobile-backup` (`Ad-Free-SMS-Backup-Restore#24`) to `aim-receiver.service` (`:8765`), then promote `prod-primary` once verified to replace clunky Google Drive XML snapshots for SMS, binary MMS, Calls, and TalkerACR audio.
-2. **Short-Term (Email Ingestion & Workspace Seat Retirement):** Configure `EMAIL_IMAP_*` in `.env` to ingest `ops@example.com` and archive `team@work.example.com` verbatim (`--archive-raw` `.eml`) before retiring paid Google Workspace seats (alongside `BrianV1981/aim-example#249` / `#238` for `mailer@work.example.com`).
-3. **Housekeeping:** Remove superseded `workspace/issue-21` and close Issue #21 upon Operator confirmation; optionally fix two `ResourceWarning: unclosed file` lines in `core/test_ingest_email.py` (`L407`, `L477`) in a future PR.
+1. **Immediate (Business Calendar Live Closure):** Confirm `prod-primary`'s `701` new calls finish `aim_diarize` cleanly and connect business email(s) via `python3 core/onboard.py email` (Browser OAuth popup + `AIM_EMAIL_ARCHIVE_RAW=1` for Workspace seat archival).
+2. **Next Feature Track (Parked Multi-Person / Team Unified Calendar Architecture):** Once the single business calendar is 100% humming, design per-person/per-phone calendar namespaces (e.g., separating Brian's preserved `dev-phone` personal calendar from the business calendar) with an optional shared unified team calendar view where an LLM can coordinate schedules across multiple team members.
+3. **Ecosystem Hub Plug-In:** Connect `core/onboard.py --schema --json` into a single unified A.I.M. Control Center (e.g., `aim-connect`) using the v1.0 JSON plugin contract.
 
 ---
 
 ## 8. OPERATOR PREFERENCES
-*   **Uniform Local Audio Archive:** Operator prefers keeping all call transcripts 100% local (`large-v3 + pyannote`) rather than mixing cloud ASR APIs.
-*   **Harness-Agnostic Pipelines:** Avoid locking email/calendar/SMS ingestion into vendor- or harness-specific features (prefer standard IMAP, `.ics`, HTTP/Tailscale ZIP contracts).
-*   **Zero Phone Deletions & Strict Production Isolation:** Handset retains full multi-year customer history; dev phone tests must stay isolated from production Daily Notes and `TalkerACR/All/`.
-*   **Zero-UI Agentic Execution & Strict GitOps:** Explicit Operator consent required before promoting code branches to `main` or sending new outbound A-Mail dispatches; never silently mutate production/backup data.
+*   **Uniform Local Audio Archive:** Keep all call transcripts 100% local (`large-v3 + pyannote`).
+*   **Anti-Monolith Modular Ecosystem:** Keep A.I.M. repos decoupled (`aim-mobile-backup` stays on Windows 11); integrate via lightweight JSON contracts (`core/onboard.py --schema --json`) rather than monolithic UIs.
+*   **Zero Phone Deletions & Preserve `dev-phone`:** Keep Brian's `dev-phone` archive intact and never mutate/delete handset data.
+*   **Explicit Promotion Consent:** Always ask before running `./aim promote` on code/doc branches or sending new outbound A-Mail dispatches.
 
 ---
 
 ## 9. IMMEDIATE NEXT STEPS
-1. Verify baseline repo, services, and test health: `git status --short && systemctl --user is-active aim-receiver.service aim-sync.timer && curl -sS http://127.0.0.1:8765/api/v1/health && /path/to/aim-calendar/.venv/bin/python3 -u -m unittest discover -s core -p "test_*.py"` (`65/65` expected OK).
-2. Check A-Mail inbox at turn boundary (`aim-mail --mailbox-dir "/mnt/c/Users/operator/.aim/mailbox" check aim-calendar`) for any `aim-mobile-backup` or `aim-sms` updates.
-3. Ask Operator whether to (a) ping `aim-mobile-backup` via A-Mail to run the first `dev-phone` smoke push against port `8765`, (b) configure `EMAIL_IMAP_*` in `.env` for live email ingestion / `.eml` archiving, or (c) remove superseded `workspace/issue-21` and close Issue #21.
+1. Check `sync_daemon.log`, `conversations/delta_inbox/.pending_pipeline.json`, and `tmux ls` to verify `aim-sync.service` consumed the `prod-primary` marker (`+2,891` recs / `+701` audio) and launched `aim_diarize`.
+2. Promote `workspace/issue-31` (`fix/issue-31` @ `d52a877`, `v1.3.0` `README.md` / `CHANGELOG.md` / `VERSION`) once Operator approves.
+3. Guide Operator through `python3 core/onboard.py email` to authorize business email via the Windows browser OAuth popup.
