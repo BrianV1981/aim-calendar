@@ -60,10 +60,12 @@ class TestDemoParity(unittest.TestCase):
             self.assertIn(token, live_html, f"Missing {token} in core/web/index.html")
             self.assertIn(token, docs_html, f"Missing {token} in docs/index.html")
 
-        # No broken root-relative SVG links in static GitHub Pages build
+        # No broken root-relative SVG links or host filesystem path leaks in static GitHub Pages build
         self.assertNotIn('src="/icon.svg"', docs_html)
         self.assertNotIn('href="/favicon.svg"', docs_html)
         self.assertIn("data:image/svg+xml;base64,", docs_html)
+        self.assertNotIn("/home/", docs_html)
+        self.assertNotIn("/Users/", docs_html)
 
     def test_zero_private_pii_in_live_ui_and_demo(self):
         forbidden = re.compile(

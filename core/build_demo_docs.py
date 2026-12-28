@@ -93,7 +93,8 @@ def _build_demo_payload(repo_root: str) -> Dict[str, object]:
     with open(plugin_path, "r", encoding="utf-8") as pf:
         plugin = json.load(pf)
 
-    user_guide = load_user_guide(repo_root)
+    user_guide = dict(load_user_guide(repo_root))
+    user_guide["path"] = "docs/USER_GUIDE.md"
     roof_thumb = _build_synthetic_roof_svg()
     paver_thumb = _build_synthetic_paver_svg()
 
