@@ -396,6 +396,32 @@ trigger_downstream_pipelines() {
                 log "[WARN] core/calendar_sync.py finished with warnings/errors (see $LOG_FILE)."
             }
         fi
+        # 1c. Composable Named Clusters (each cluster gets its own LanceDB namespace + Calendar)
+        if [ -d "${REPO_ROOT}/conversations/clusters" ]; then
+            for cluster_dir in "${REPO_ROOT}/conversations/clusters"/*; do
+                [ -d "${cluster_dir}/daily_notes" ] || continue
+                local cluster_name
+                cluster_name="$(basename "$cluster_dir")"
+                if [ -f "${REPO_ROOT}/core/ingest_to_lancedb.py" ]; then
+                    log "[PIPELINE] Indexing cluster '${cluster_name}' into LanceDB (namespace cluster:${cluster_name})..."
+                    (cd "$REPO_ROOT" && "$PYTHON_BIN" "core/ingest_to_lancedb.py" \
+                        --input-dir "${cluster_dir}/daily_notes" \
+                        --namespace "cluster:${cluster_name}" >> "$LOG_FILE" 2>&1) || {
+                        log "[WARN] LanceDB indexing for cluster '${cluster_name}' finished with warnings/errors."
+                    }
+                fi
+                if [ -f "${REPO_ROOT}/core/calendar_sync.py" ]; then
+                    log "[PIPELINE] Running calendar_sync.py for cluster '${cluster_name}'..."
+                    (cd "$REPO_ROOT" && "$PYTHON_BIN" "core/calendar_sync.py" \
+                        --notes-dir "${cluster_dir}/daily_notes" \
+                        --calendar-dir "${cluster_dir}/calendar" \
+                        --state-file "${cluster_dir}/calendar/.calendar_state.json" \
+                        --recent 3 >> "$LOG_FILE" 2>&1) || {
+                        log "[WARN] calendar_sync.py for cluster '${cluster_name}' finished with warnings/errors."
+                    }
+                fi
+            done
+        fi
     fi
 
     # 2. Full Audio Ingestion, Classification, Diarization & Cartridge Pipeline Trigger

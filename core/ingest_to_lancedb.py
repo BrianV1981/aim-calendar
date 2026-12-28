@@ -202,7 +202,8 @@ def ingest_daily_notes(
     force: bool = False,
     dry_run: bool = False,
     batch_size: int = 200,
-    embed_fn: Optional[Callable[[str], List[float]]] = None
+    embed_fn: Optional[Callable[[str], List[float]]] = None,
+    namespace: Optional[str] = None,
 ) -> int:
     """
     Scans Daily Notes, chunks them chronologically, and injects them
@@ -282,12 +283,13 @@ def ingest_daily_notes(
 
     for idx, filepath in enumerate(files, 1):
         filename = os.path.basename(filepath)
+        session_key = f"{namespace}::{filename}" if namespace else filename
         try:
             file_size = os.path.getsize(filepath)
         except OSError:
             continue
 
-        if filename in completed_files and not force:
+        if session_key in completed_files and not force:
             recorded_meta = manifest["notes"].get(filename)
             if recorded_meta is None:
                 # Bootstrap existing indexed note size without re-embedding
@@ -306,16 +308,17 @@ def ingest_daily_notes(
             continue
 
         # If force re-indexing or re-indexing a modified Daily Note, remove prior entries for this file
-        if not dry_run and filename in completed_files:
+        if not dry_run and session_key in completed_files:
             try:
-                table.delete(f"session_id = '{filename}'")
+                safe_key = session_key.replace("'", "''")
+                table.delete(f"session_id = '{safe_key}'")
             except Exception:
                 pass
 
         chunks = chunk_daily_note(entries, date_str=date_str)
 
         if dry_run:
-            print(f"[DRY-RUN] {filename} -> {len(chunks)} chunks planned.")
+            print(f"[DRY-RUN] {session_key} -> {len(chunks)} chunks planned.")
             total_chunks_inserted += len(chunks)
             processed_files += 1
             continue
@@ -326,7 +329,7 @@ def ingest_daily_notes(
 
             vec = embed_fn(chunk_text)
             if not vec or len(vec) != 768:
-                print(f"[WARN] Failed to generate 768-dim embedding for chunk in {filename}. Skipping chunk.")
+                print(f"[WARN] Failed to generate 768-dim embedding for chunk in {session_key}. Skipping chunk.")
                 continue
 
             payload_meta = {
@@ -335,16 +338,18 @@ def ingest_daily_notes(
                 "chunk_index": str(chunk_meta.get("chunk_index", 0)),
                 "contacts": chunk_meta.get("contacts", [])
             }
+            if namespace:
+                payload_meta["namespace"] = namespace
 
             batch_records.append({
                 "fragment_id": current_id,
-                "session_id": filename,
+                "session_id": session_key,
                 "type": "daily_note",
                 "content": chunk_text,
                 "timestamp": date_str,
                 "metadata": json.dumps(payload_meta),
                 "parent_id": 0,
-                "source_db": "aim_memory",
+                "source_db": namespace if namespace else "aim_memory",
                 "vector": vec
             })
             current_id += 1
@@ -431,6 +436,7 @@ def main():
     parser.add_argument("--force", action="store_true", help="Force re-indexing of already processed files.")
     parser.add_argument("--dry-run", action="store_true", help="Simulate parsing and chunking without embedding.")
     parser.add_argument("--batch-size", type=int, default=200, help="Batch size for LanceDB writes.")
+    parser.add_argument("--namespace", default=None, help="Optional logical namespace (e.g. 'cluster:business' or 'mailbox:brianv1981') to isolate session_id and source_db.")
     args = parser.parse_args()
 
     db_path = resolve_repo_path(args.db_path)
@@ -444,7 +450,8 @@ def main():
         single_file=args.file,
         force=args.force,
         dry_run=args.dry_run,
-        batch_size=args.batch_size
+        batch_size=args.batch_size,
+        namespace=args.namespace,
     )
 
 

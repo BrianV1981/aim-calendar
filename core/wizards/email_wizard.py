@@ -26,6 +26,8 @@ from core.ingest_email import (
     _quote_imap_folder,
     discover_default_folders,
     ingest_emails,
+    load_email_clusters_from_env,
+    load_merge_accounts_from_env,
 )
 from core.wizards.base import WizardModule
 from core.wizards.env_store import EnvStore
@@ -348,6 +350,9 @@ class EmailWizard(WizardModule):
             summary = f"{len(slots)} mailbox(es) configured ({archive_lbl})"
             state = "ready"
 
+        merge_accounts = sorted(load_merge_accounts_from_env(env))
+        clusters = load_email_clusters_from_env(env)
+
         return {
             "module": self.id,
             "configured": configured,
@@ -356,6 +361,9 @@ class EmailWizard(WizardModule):
             "details": {
                 "account_count": len(slots),
                 "archive_raw": archive_raw,
+                "isolation_mode": "per_mailbox",
+                "merge_accounts": merge_accounts,
+                "clusters": clusters,
                 "google_oauth_client_ready": bool(oauth_client),
                 "google_oauth_client_source": oauth_client["source"] if oauth_client else None,
                 "accounts": slots,

@@ -70,6 +70,63 @@ REPLY_HEADER_RE = re.compile(
     re.IGNORECASE,
 )
 IMAP_LIST_RE = re.compile(r'^\((?P<flags>[^)]*)\)\s+"?(?P<delim>[^"\s]+)"?\s+(?P<name>.+)$')
+EML_UID_RE = re.compile(r"_uid(\d+)_")
+DEFAULT_CHECKPOINT_EVERY = 250
+
+
+def load_merge_accounts_from_env(env: Optional[Dict[str, str]] = None) -> Set[str]:
+    """
+    Loads opt-in account slugs/emails allowed to merge into the primary Daily Notes
+    (Option B). Empty by default so all mailboxes remain isolated unless explicitly opted in.
+    """
+    if env is None:
+        repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+        merged = load_dotenv_into_dict(os.path.join(repo_root, ".env"))
+        merged.update(os.environ)
+        env = merged
+    raw = _parse_csv_list(env.get("AIM_EMAIL_MERGE_ACCOUNTS"))
+    return {item.strip().lower() for item in (raw or []) if item.strip()}
+
+
+def load_email_clusters_from_env(env: Optional[Dict[str, str]] = None) -> Dict[str, List[str]]:
+    """
+    Loads composable mailbox clusters from AIM_EMAIL_CLUSTERS_JSON (or AIM_CLUSTERS_JSON),
+    mapping cluster name -> list of member account slugs/emails.
+    Example: {"business": ["team_work", "ops_work"], "personal": ["brianv1981"]}
+    """
+    if env is None:
+        repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+        merged = load_dotenv_into_dict(os.path.join(repo_root, ".env"))
+        merged.update(os.environ)
+        env = merged
+    raw_json = (env.get("AIM_EMAIL_CLUSTERS_JSON") or env.get("AIM_CLUSTERS_JSON") or "").strip()
+    if not raw_json:
+        return {}
+    clusters: Dict[str, List[str]] = {}
+    try:
+        parsed = json.loads(raw_json)
+        if isinstance(parsed, dict):
+            for cname, members in parsed.items():
+                if not isinstance(cname, str) or not cname.strip():
+                    continue
+                if isinstance(members, str):
+                    members = _parse_csv_list(members) or []
+                if isinstance(members, list):
+                    clean_members = [str(m).strip().lower() for m in members if str(m).strip()]
+                    if clean_members:
+                        clusters[_sanitize_slug(cname)] = clean_members
+    except Exception as exc:
+        print(f"[WARN] Invalid AIM_EMAIL_CLUSTERS_JSON: {exc}")
+    return clusters
+
+
+def _account_matches_members(acct_slug: str, user: str, members: Set[str]) -> bool:
+    if not members:
+        return False
+    lowered = {m.lower() for m in members}
+    if "*" in lowered or "all" in lowered:
+        return True
+    return acct_slug.lower() in lowered or user.lower() in lowered
 
 
 def load_dotenv_into_dict(dotenv_path: str) -> Dict[str, str]:
@@ -668,6 +725,130 @@ def test_imap_connections(
     return 0 if failures == 0 else 1
 
 
+class _EmailSink:
+    """Represents a single isolated Daily Notes + Media + Manifest target (mailbox, primary, or cluster)."""
+
+    def __init__(
+        self,
+        name: str,
+        notes_dir: str,
+        media_dir: str,
+        manifest_path: str,
+        dry_run: bool = False,
+        cluster_members: Optional[List[str]] = None,
+        cluster_meta_path: Optional[str] = None,
+    ):
+        self.name = name
+        self.notes_dir = notes_dir
+        self.media_dir = media_dir
+        self.manifest_path = manifest_path
+        self.manifest = load_email_manifest(manifest_path)
+        self.folders_state: Dict[str, dict] = self.manifest.setdefault("folders", {})
+        self.seen_message_ids: Dict[str, str] = self.manifest.setdefault("message_ids", {})
+        self.md5_cache: Dict[str, str] = _build_md5_cache(media_dir) if not dry_run else {}
+        self.buffer: Dict[str, List[dict]] = defaultdict(list)
+        self.touched_days: Set[str] = set()
+        self.dirty_manifest: bool = False
+        self.cluster_members = cluster_members
+        self.cluster_meta_path = cluster_meta_path
+
+        if not dry_run:
+            os.makedirs(self.notes_dir, exist_ok=True)
+            if self.cluster_meta_path and self.cluster_members is not None:
+                os.makedirs(os.path.dirname(os.path.abspath(self.cluster_meta_path)), exist_ok=True)
+                meta_payload = {
+                    "cluster": self.name,
+                    "members": list(self.cluster_members),
+                    "updated_at": datetime.now(timezone.utc).isoformat(),
+                }
+                tmp_meta = f"{self.cluster_meta_path}.tmp"
+                with open(tmp_meta, "w", encoding="utf-8") as mf:
+                    json.dump(meta_payload, mf, indent=2, sort_keys=True)
+                os.replace(tmp_meta, self.cluster_meta_path)
+
+    def record_folder_cursor(self, state_key: str, uidvalidity: str, last_uid: int) -> None:
+        prev = self.folders_state.get(state_key, {})
+        prev_uid = int(prev.get("last_uid") or 0)
+        effective_uid = max(prev_uid, last_uid)
+        effective_uv = uidvalidity or str(prev.get("uidvalidity") or "")
+        if effective_uid > prev_uid or (effective_uv and effective_uv != prev.get("uidvalidity")):
+            self.folders_state[state_key] = {
+                "uidvalidity": effective_uv,
+                "last_uid": effective_uid,
+                "updated_at": datetime.now(timezone.utc).isoformat(),
+            }
+            self.dirty_manifest = True
+
+    def flush(self, dry_run: bool = False) -> None:
+        if dry_run:
+            return
+        if self.buffer:
+            append_to_daily_files(self.buffer, self.notes_dir)
+            sort_daily_note_files(self.touched_days)
+            self.buffer.clear()
+            self.touched_days.clear()
+        if self.dirty_manifest:
+            save_email_manifest(self.manifest_path, self.manifest)
+            self.dirty_manifest = False
+
+
+def _route_email_to_sink(
+    sink: _EmailSink,
+    raw_msg_bytes: bytes,
+    account_user: str,
+    is_sent_folder: bool,
+    preview: Dict[str, object],
+    include_bulk: bool,
+    dry_run: bool,
+    allowlist_terms: Optional[Tuple[str, ...]],
+    blocklist_terms: Optional[Tuple[str, ...]],
+) -> str:
+    """
+    Routes a single email into one sink with Message-ID dedup, bulk filtering, and attachment persistence.
+    Returns one of: 'ingested', 'duplicate', 'filtered_bulk'.
+    """
+    msg_id = str(preview["message_id"])
+
+    if msg_id in sink.seen_message_ids:
+        return "duplicate"
+
+    if not include_bulk and is_bulk_or_newsletter(
+        preview["message"],
+        account_user=account_user,
+        is_sent_folder=is_sent_folder,
+        allowlist_terms=allowlist_terms,
+        blocklist_terms=blocklist_terms,
+    ):
+        if not dry_run:
+            sink.seen_message_ids[msg_id] = f"filtered:{preview['day_key']}"
+            sink.dirty_manifest = True
+        return "filtered_bulk"
+
+    parsed = parse_email_bytes(
+        raw_msg_bytes,
+        account_user=account_user,
+        media_dir=sink.media_dir,
+        notes_dir=sink.notes_dir,
+        md5_cache=sink.md5_cache,
+        is_sent_folder=is_sent_folder,
+        save_attachments=(not dry_run),
+    )
+
+    day_key = str(parsed["day_key"])
+    if not dry_run:
+        sink.buffer[day_key].append(
+            {
+                "timestamp_ms": parsed["timestamp_ms"],
+                "content": parsed["daily_entry"],
+            }
+        )
+        sink.touched_days.add(os.path.join(sink.notes_dir, f"{day_key}.md"))
+        sink.seen_message_ids[msg_id] = day_key
+        sink.dirty_manifest = True
+
+    return "ingested"
+
+
 def ingest_emails(
     accounts: Optional[List[Dict[str, object]]] = None,
     notes_dir: str = "conversations/daily_notes",
@@ -682,19 +863,27 @@ def ingest_emails(
     allowlist_terms: Optional[Tuple[str, ...]] = None,
     blocklist_terms: Optional[Tuple[str, ...]] = None,
     imap_factory: Optional[Callable[[str, int], object]] = None,
-) -> Dict[str, int]:
+    mailboxes_dir: Optional[str] = None,
+    merge_accounts: Optional[Set[str]] = None,
+    clusters: Optional[Dict[str, List[str]]] = None,
+    clusters_dir: str = "conversations/clusters",
+    checkpoint_every: int = DEFAULT_CHECKPOINT_EVERY,
+) -> Dict[str, object]:
     """
     Polls configured IMAP accounts incrementally, optionally saves verbatim .eml files,
-    interleaves clean email timelines into Daily Notes, and updates the manifest atomically.
+    routes clean email timelines into isolated per-mailbox vaults (Option B), opt-in primary
+    Daily Notes, and composable named clusters, with periodic atomic checkpointing.
     """
     if accounts is None:
         accounts = load_accounts_from_env()
 
-    summary = {
+    summary: Dict[str, object] = {
         "accounts": len(accounts),
         "fetched": 0,
         "archived_raw": 0,
         "ingested": 0,
+        "primary_ingested": 0,
+        "cluster_ingested": 0,
         "filtered_bulk": 0,
         "skipped_duplicate": 0,
         "errors": 0,
@@ -704,28 +893,69 @@ def ingest_emails(
         return summary
 
     factory = imap_factory or (lambda host, port: imaplib.IMAP4_SSL(host, port))
-    manifest = load_email_manifest(manifest_path)
-    folders_state: Dict[str, dict] = manifest.setdefault("folders", {})
-    seen_message_ids: Dict[str, str] = manifest.setdefault("message_ids", {})
-
     since_dt: Optional[datetime] = None
     imap_since_str: Optional[str] = None
     if since_date:
         since_dt = datetime.strptime(since_date, "%Y-%m-%d")
         imap_since_str = since_dt.strftime("%d-%b-%Y")
 
-    md5_cache = _build_md5_cache(media_dir) if not dry_run else {}
-    buffer = defaultdict(list)
-    touched_days: Set[str] = set()
+    isolated_mode = bool(mailboxes_dir)
+    merge_set = {m.lower() for m in (merge_accounts or set()) if m}
+    cluster_map = { _sanitize_slug(k): [m.lower() for m in v] for k, v in (clusters or {}).items() if v }
 
-    if not dry_run:
-        os.makedirs(notes_dir, exist_ok=True)
+    primary_sink: Optional[_EmailSink] = None
+    if not isolated_mode or bool(merge_set):
+        primary_sink = _EmailSink(
+            name="primary",
+            notes_dir=notes_dir,
+            media_dir=media_dir,
+            manifest_path=manifest_path,
+            dry_run=dry_run,
+        )
+
+    cluster_sinks: Dict[str, _EmailSink] = {}
+    for cslug, members in cluster_map.items():
+        croot = os.path.join(clusters_dir, cslug)
+        cluster_sinks[cslug] = _EmailSink(
+            name=cslug,
+            notes_dir=os.path.join(croot, "daily_notes"),
+            media_dir=os.path.join(croot, "media"),
+            manifest_path=os.path.join(croot, ".cluster_manifest.json"),
+            dry_run=dry_run,
+            cluster_members=members,
+            cluster_meta_path=os.path.join(croot, "cluster.json"),
+        )
 
     for acct in accounts:
         host = str(acct["host"])
         port = int(acct.get("port") or 993)
         user = str(acct["user"])
         acct_slug = _sanitize_slug(str(acct.get("name") or user))
+
+        # Determine primary cursor sink & secondary sinks for this account
+        if isolated_mode:
+            mbox_root = os.path.join(str(mailboxes_dir), acct_slug)
+            acct_sink = _EmailSink(
+                name=f"mailbox:{acct_slug}",
+                notes_dir=os.path.join(mbox_root, "daily_notes"),
+                media_dir=os.path.join(mbox_root, "media"),
+                manifest_path=os.path.join(mbox_root, ".email_manifest.json"),
+                dry_run=dry_run,
+            )
+            merge_into_primary = primary_sink is not None and _account_matches_members(acct_slug, user, merge_set)
+            active_clusters = [
+                csink
+                for cslug, csink in cluster_sinks.items()
+                if _account_matches_members(acct_slug, user, set(cluster_map[cslug]))
+            ]
+        else:
+            acct_sink = primary_sink  # type: ignore[assignment]
+            merge_into_primary = False
+            active_clusters = [
+                csink
+                for cslug, csink in cluster_sinks.items()
+                if _account_matches_members(acct_slug, user, set(cluster_map[cslug]))
+            ]
 
         conn = None
         try:
@@ -735,10 +965,7 @@ def ingest_emails(
             target_folders = list(acct.get("folders") or auto_folders)
 
             for folder in target_folders:
-                is_sent_folder = (
-                    folder in sent_folders
-                    or "sent" in folder.lower()
-                )
+                is_sent_folder = folder in sent_folders or "sent" in folder.lower()
                 typ, _ = conn.select(_quote_imap_folder(folder), readonly=True)
                 if typ != "OK":
                     continue
@@ -753,10 +980,9 @@ def ingest_emails(
                     ).strip()
 
                 state_key = f"{user}@{host}::{folder}"
-                prev_state = folders_state.get(state_key, {})
+                prev_state = acct_sink.folders_state.get(state_key, {})
                 last_uid = int(prev_state.get("last_uid") or 0)
                 if prev_state.get("uidvalidity") and uidvalidity and prev_state["uidvalidity"] != uidvalidity:
-                    # Mailbox recreated or migrated — reset UID cursor while Message-ID map prevents duplicates
                     last_uid = 0
 
                 if imap_since_str and last_uid > 0:
@@ -782,6 +1008,7 @@ def ingest_emails(
 
                 max_processed_uid = last_uid
                 folder_slug = _sanitize_slug(folder)
+                since_checkpoint = 0
 
                 for uid_val in uids:
                     ftyp, fdata = conn.uid("FETCH", str(uid_val), "(RFC822)")
@@ -795,15 +1022,15 @@ def ingest_emails(
                     if not raw_msg_bytes:
                         continue
 
-                    summary["fetched"] += 1
+                    summary["fetched"] = int(summary["fetched"]) + 1
+                    since_checkpoint += 1
 
-                    # Parse once (without saving attachments yet until we know it passes dedup & bulk filter)
                     preview = parse_email_bytes(
                         raw_msg_bytes,
                         account_user=user,
-                        media_dir=media_dir,
-                        notes_dir=notes_dir,
-                        md5_cache=md5_cache,
+                        media_dir=acct_sink.media_dir,
+                        notes_dir=acct_sink.notes_dir,
+                        md5_cache=acct_sink.md5_cache,
                         is_sent_folder=is_sent_folder,
                         save_attachments=False,
                     )
@@ -825,60 +1052,86 @@ def ingest_emails(
                         if not os.path.exists(eml_path):
                             with open(eml_path, "wb") as f_eml:
                                 f_eml.write(raw_msg_bytes)
-                        summary["archived_raw"] += 1
+                        summary["archived_raw"] = int(summary["archived_raw"]) + 1
                     elif archive_raw and dry_run:
-                        summary["archived_raw"] += 1
+                        summary["archived_raw"] = int(summary["archived_raw"]) + 1
 
-                    # 2. Cross-mailbox / cross-migration Message-ID deduplication
-                    if msg_id in seen_message_ids:
-                        summary["skipped_duplicate"] += 1
-                        max_processed_uid = max(max_processed_uid, uid_val)
-                        continue
-
-                    # 3. Bulk / Newsletter noise filter for Daily Notes
-                    if not include_bulk and is_bulk_or_newsletter(
-                        preview["message"],
+                    # 2. Route to primary account sink (isolated mailbox in Option B, or flat primary in legacy mode)
+                    outcome = _route_email_to_sink(
+                        sink=acct_sink,
+                        raw_msg_bytes=raw_msg_bytes,
                         account_user=user,
                         is_sent_folder=is_sent_folder,
+                        preview=preview,
+                        include_bulk=include_bulk,
+                        dry_run=dry_run,
                         allowlist_terms=allowlist_terms,
                         blocklist_terms=blocklist_terms,
-                    ):
-                        summary["filtered_bulk"] += 1
-                        seen_message_ids[msg_id] = f"filtered:{preview['day_key']}"
-                        max_processed_uid = max(max_processed_uid, uid_val)
-                        continue
-
-                    # 4. Re-parse with attachment persistence enabled (when not dry_run)
-                    parsed = parse_email_bytes(
-                        raw_msg_bytes,
-                        account_user=user,
-                        media_dir=media_dir,
-                        notes_dir=notes_dir,
-                        md5_cache=md5_cache,
-                        is_sent_folder=is_sent_folder,
-                        save_attachments=(not dry_run),
                     )
+                    if outcome == "ingested":
+                        summary["ingested"] = int(summary["ingested"]) + 1
+                        if not isolated_mode:
+                            summary["primary_ingested"] = int(summary["primary_ingested"]) + 1
+                    elif outcome == "duplicate":
+                        summary["skipped_duplicate"] = int(summary["skipped_duplicate"]) + 1
+                    elif outcome == "filtered_bulk":
+                        summary["filtered_bulk"] = int(summary["filtered_bulk"]) + 1
 
-                    day_key = str(parsed["day_key"])
-                    if not dry_run:
-                        buffer[day_key].append(
-                            {
-                                "timestamp_ms": parsed["timestamp_ms"],
-                                "content": parsed["daily_entry"],
-                            }
+                    # 3. Opt-In Primary Merge (Option B)
+                    if merge_into_primary and primary_sink is not None:
+                        p_outcome = _route_email_to_sink(
+                            sink=primary_sink,
+                            raw_msg_bytes=raw_msg_bytes,
+                            account_user=user,
+                            is_sent_folder=is_sent_folder,
+                            preview=preview,
+                            include_bulk=include_bulk,
+                            dry_run=dry_run,
+                            allowlist_terms=allowlist_terms,
+                            blocklist_terms=blocklist_terms,
                         )
-                        touched_days.add(os.path.join(notes_dir, f"{day_key}.md"))
-                        seen_message_ids[msg_id] = day_key
+                        if p_outcome == "ingested":
+                            summary["primary_ingested"] = int(summary["primary_ingested"]) + 1
 
-                    summary["ingested"] += 1
+                    # 4. Composable Named Clusters
+                    for csink in active_clusters:
+                        c_outcome = _route_email_to_sink(
+                            sink=csink,
+                            raw_msg_bytes=raw_msg_bytes,
+                            account_user=user,
+                            is_sent_folder=is_sent_folder,
+                            preview=preview,
+                            include_bulk=include_bulk,
+                            dry_run=dry_run,
+                            allowlist_terms=allowlist_terms,
+                            blocklist_terms=blocklist_terms,
+                        )
+                        if c_outcome == "ingested":
+                            summary["cluster_ingested"] = int(summary["cluster_ingested"]) + 1
+
                     max_processed_uid = max(max_processed_uid, uid_val)
 
-                if not dry_run and max_processed_uid > last_uid:
-                    folders_state[state_key] = {
-                        "uidvalidity": uidvalidity,
-                        "last_uid": max_processed_uid,
-                        "updated_at": datetime.now(timezone.utc).isoformat(),
-                    }
+                    # Periodic atomic checkpointing so huge backfills never lose progress
+                    if checkpoint_every > 0 and since_checkpoint >= checkpoint_every:
+                        acct_sink.record_folder_cursor(state_key, uidvalidity, max_processed_uid)
+                        acct_sink.flush(dry_run=dry_run)
+                        if merge_into_primary and primary_sink is not None:
+                            primary_sink.record_folder_cursor(state_key, uidvalidity, max_processed_uid)
+                            primary_sink.flush(dry_run=dry_run)
+                        for csink in active_clusters:
+                            csink.flush(dry_run=dry_run)
+                        since_checkpoint = 0
+
+                # End-of-folder atomic flush
+                if max_processed_uid > last_uid:
+                    acct_sink.record_folder_cursor(state_key, uidvalidity, max_processed_uid)
+                    if merge_into_primary and primary_sink is not None:
+                        primary_sink.record_folder_cursor(state_key, uidvalidity, max_processed_uid)
+                acct_sink.flush(dry_run=dry_run)
+                if merge_into_primary and primary_sink is not None:
+                    primary_sink.flush(dry_run=dry_run)
+                for csink in active_clusters:
+                    csink.flush(dry_run=dry_run)
 
                 try:
                     conn.close()
@@ -886,7 +1139,7 @@ def ingest_emails(
                     pass
         except Exception as exc:
             print(f"[ERROR] IMAP ingestion error for {user}@{host}: {exc}")
-            summary["errors"] += 1
+            summary["errors"] = int(summary["errors"]) + 1
         finally:
             if conn is not None:
                 try:
@@ -894,26 +1147,259 @@ def ingest_emails(
                 except Exception:
                     pass
 
-    if not dry_run and buffer:
-        append_to_daily_files(buffer, notes_dir)
-        sort_daily_note_files(touched_days)
+    if primary_sink is not None:
+        primary_sink.flush(dry_run=dry_run)
+    for csink in cluster_sinks.values():
+        csink.flush(dry_run=dry_run)
 
-    if not dry_run and (summary["fetched"] > 0):
-        save_email_manifest(manifest_path, manifest)
+    return summary
+
+
+def hydrate_from_archive(
+    accounts: Optional[List[Dict[str, object]]] = None,
+    archive_dir: str = "conversations/email_archive",
+    mailboxes_dir: str = "conversations/mailboxes",
+    notes_dir: str = "conversations/daily_notes",
+    media_dir: str = "conversations/media",
+    manifest_path: str = "conversations/.processed_email_manifest.json",
+    merge_accounts: Optional[Set[str]] = None,
+    clusters: Optional[Dict[str, List[str]]] = None,
+    clusters_dir: str = "conversations/clusters",
+    include_bulk: bool = False,
+    since_date: Optional[str] = None,
+    dry_run: bool = False,
+    allowlist_terms: Optional[Tuple[str, ...]] = None,
+    blocklist_terms: Optional[Tuple[str, ...]] = None,
+    checkpoint_every: int = DEFAULT_CHECKPOINT_EVERY,
+) -> Dict[str, int]:
+    """
+    Offline hydration from already-archived .eml files in `archive_dir/<acct_slug>/<folder_slug>/`.
+    Populates isolated mailbox Daily Notes, opt-in primary Daily Notes, composable clusters,
+    and UID manifest cursors so subsequent live IMAP polls skip already-archived UIDs cleanly.
+    """
+    if accounts is None:
+        accounts = load_accounts_from_env()
+
+    summary: Dict[str, int] = {
+        "accounts": len(accounts),
+        "scanned_eml": 0,
+        "ingested": 0,
+        "primary_ingested": 0,
+        "cluster_ingested": 0,
+        "filtered_bulk": 0,
+        "skipped_duplicate": 0,
+        "errors": 0,
+    }
+
+    if not accounts or not os.path.isdir(archive_dir):
+        return summary
+
+    since_dt: Optional[datetime] = datetime.strptime(since_date, "%Y-%m-%d") if since_date else None
+    merge_set = {m.lower() for m in (merge_accounts or set()) if m}
+    cluster_map = {_sanitize_slug(k): [m.lower() for m in v] for k, v in (clusters or {}).items() if v}
+
+    primary_sink: Optional[_EmailSink] = None
+    if merge_set:
+        primary_sink = _EmailSink(
+            name="primary",
+            notes_dir=notes_dir,
+            media_dir=media_dir,
+            manifest_path=manifest_path,
+            dry_run=dry_run,
+        )
+
+    cluster_sinks: Dict[str, _EmailSink] = {}
+    for cslug, members in cluster_map.items():
+        croot = os.path.join(clusters_dir, cslug)
+        cluster_sinks[cslug] = _EmailSink(
+            name=cslug,
+            notes_dir=os.path.join(croot, "daily_notes"),
+            media_dir=os.path.join(croot, "media"),
+            manifest_path=os.path.join(croot, ".cluster_manifest.json"),
+            dry_run=dry_run,
+            cluster_members=members,
+            cluster_meta_path=os.path.join(croot, "cluster.json"),
+        )
+
+    for acct in accounts:
+        host = str(acct["host"])
+        user = str(acct["user"])
+        acct_slug = _sanitize_slug(str(acct.get("name") or user))
+        acct_archive_root = os.path.join(archive_dir, acct_slug)
+        if not os.path.isdir(acct_archive_root):
+            continue
+
+        mbox_root = os.path.join(mailboxes_dir, acct_slug)
+        acct_sink = _EmailSink(
+            name=f"mailbox:{acct_slug}",
+            notes_dir=os.path.join(mbox_root, "daily_notes"),
+            media_dir=os.path.join(mbox_root, "media"),
+            manifest_path=os.path.join(mbox_root, ".email_manifest.json"),
+            dry_run=dry_run,
+        )
+        merge_into_primary = primary_sink is not None and _account_matches_members(acct_slug, user, merge_set)
+        active_clusters = [
+            csink
+            for cslug, csink in cluster_sinks.items()
+            if _account_matches_members(acct_slug, user, set(cluster_map[cslug]))
+        ]
+
+        for folder_slug in sorted(os.listdir(acct_archive_root)):
+            folder_dir = os.path.join(acct_archive_root, folder_slug)
+            if not os.path.isdir(folder_dir):
+                continue
+
+            is_sent_folder = "sent" in folder_slug.lower()
+            # Map common sanitized Gmail folder slugs back to canonical IMAP folder names
+            if folder_slug.upper() == "INBOX":
+                canonical_folder = "INBOX"
+            elif folder_slug.lower() in ("gmail_sent_mail", "_gmail__sent_mail"):
+                canonical_folder = "[Gmail]/Sent Mail"
+            else:
+                canonical_folder = folder_slug
+            state_key = f"{user}@{host}::{canonical_folder}"
+
+            eml_entries: List[Tuple[int, str, str]] = []
+            for fname in os.listdir(folder_dir):
+                if not fname.endswith(".eml"):
+                    continue
+                m_uid = EML_UID_RE.search(fname)
+                uid_val = int(m_uid.group(1)) if m_uid else 0
+                eml_entries.append((uid_val, fname, os.path.join(folder_dir, fname)))
+            eml_entries.sort(key=lambda item: (item[0], item[1]))
+
+            max_uid = 0
+            since_checkpoint = 0
+
+            for uid_val, _fname, eml_path in eml_entries:
+                try:
+                    with open(eml_path, "rb") as f_eml:
+                        raw_msg_bytes = f_eml.read()
+                except OSError:
+                    summary["errors"] += 1
+                    continue
+
+                summary["scanned_eml"] += 1
+                since_checkpoint += 1
+                if uid_val > max_uid:
+                    max_uid = uid_val
+
+                preview = parse_email_bytes(
+                    raw_msg_bytes,
+                    account_user=user,
+                    media_dir=acct_sink.media_dir,
+                    notes_dir=acct_sink.notes_dir,
+                    md5_cache=acct_sink.md5_cache,
+                    is_sent_folder=is_sent_folder,
+                    save_attachments=False,
+                )
+
+                if since_dt and preview["local_dt"].replace(tzinfo=None) < since_dt:
+                    continue
+
+                outcome = _route_email_to_sink(
+                    sink=acct_sink,
+                    raw_msg_bytes=raw_msg_bytes,
+                    account_user=user,
+                    is_sent_folder=is_sent_folder,
+                    preview=preview,
+                    include_bulk=include_bulk,
+                    dry_run=dry_run,
+                    allowlist_terms=allowlist_terms,
+                    blocklist_terms=blocklist_terms,
+                )
+                if outcome == "ingested":
+                    summary["ingested"] += 1
+                elif outcome == "duplicate":
+                    summary["skipped_duplicate"] += 1
+                elif outcome == "filtered_bulk":
+                    summary["filtered_bulk"] += 1
+
+                if merge_into_primary and primary_sink is not None:
+                    p_outcome = _route_email_to_sink(
+                        sink=primary_sink,
+                        raw_msg_bytes=raw_msg_bytes,
+                        account_user=user,
+                        is_sent_folder=is_sent_folder,
+                        preview=preview,
+                        include_bulk=include_bulk,
+                        dry_run=dry_run,
+                        allowlist_terms=allowlist_terms,
+                        blocklist_terms=blocklist_terms,
+                    )
+                    if p_outcome == "ingested":
+                        summary["primary_ingested"] += 1
+
+                for csink in active_clusters:
+                    c_outcome = _route_email_to_sink(
+                        sink=csink,
+                        raw_msg_bytes=raw_msg_bytes,
+                        account_user=user,
+                        is_sent_folder=is_sent_folder,
+                        preview=preview,
+                        include_bulk=include_bulk,
+                        dry_run=dry_run,
+                        allowlist_terms=allowlist_terms,
+                        blocklist_terms=blocklist_terms,
+                    )
+                    if c_outcome == "ingested":
+                        summary["cluster_ingested"] += 1
+
+                if checkpoint_every > 0 and since_checkpoint >= checkpoint_every:
+                    if max_uid > 0:
+                        acct_sink.record_folder_cursor(state_key, "", max_uid)
+                        if merge_into_primary and primary_sink is not None:
+                            primary_sink.record_folder_cursor(state_key, "", max_uid)
+                    acct_sink.flush(dry_run=dry_run)
+                    if merge_into_primary and primary_sink is not None:
+                        primary_sink.flush(dry_run=dry_run)
+                    for csink in active_clusters:
+                        csink.flush(dry_run=dry_run)
+                    since_checkpoint = 0
+
+            if max_uid > 0:
+                acct_sink.record_folder_cursor(state_key, "", max_uid)
+                if merge_into_primary and primary_sink is not None:
+                    primary_sink.record_folder_cursor(state_key, "", max_uid)
+            acct_sink.flush(dry_run=dry_run)
+            if merge_into_primary and primary_sink is not None:
+                primary_sink.flush(dry_run=dry_run)
+            for csink in active_clusters:
+                csink.flush(dry_run=dry_run)
+
+    if primary_sink is not None:
+        primary_sink.flush(dry_run=dry_run)
+    for csink in cluster_sinks.values():
+        csink.flush(dry_run=dry_run)
 
     return summary
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Poll standard IMAP mailboxes, archive raw .eml files, and weave emails into Daily Notes."
+        description="Poll standard IMAP mailboxes, archive raw .eml files, and route emails into isolated mailbox vaults, opt-in Daily Notes, and composable clusters."
     )
-    parser.add_argument("--notes-dir", default="conversations/daily_notes", help="Target Daily Notes directory.")
-    parser.add_argument("--media-dir", default="conversations/media", help="Target attachment media directory.")
+    parser.add_argument("--notes-dir", default="conversations/daily_notes", help="Target primary Daily Notes directory (for opted-in merge accounts).")
+    parser.add_argument("--media-dir", default="conversations/media", help="Target primary attachment media directory.")
+    parser.add_argument(
+        "--mailboxes-dir",
+        default="conversations/mailboxes",
+        help="Root directory for isolated per-mailbox vaults (Option B default; pass '' for legacy flat mode).",
+    )
+    parser.add_argument(
+        "--clusters-dir",
+        default="conversations/clusters",
+        help="Root directory for composable named email clusters.",
+    )
+    parser.add_argument(
+        "--merge-accounts",
+        default=None,
+        help="Comma-separated account slugs/emails to also merge into primary --notes-dir (overrides AIM_EMAIL_MERGE_ACCOUNTS).",
+    )
     parser.add_argument(
         "--manifest",
         default="conversations/.processed_email_manifest.json",
-        help="Path to incremental IMAP UID and Message-ID manifest.",
+        help="Path to primary incremental IMAP UID and Message-ID manifest.",
     )
     parser.add_argument(
         "--archive-raw",
@@ -925,6 +1411,17 @@ def main() -> int:
         "--archive-dir",
         default="conversations/email_archive",
         help="Destination directory for verbatim .eml archival.",
+    )
+    parser.add_argument(
+        "--hydrate-from-archive",
+        action="store_true",
+        help="Hydrate isolated vaults, clusters, and UID cursors locally from existing .eml files in --archive-dir without IMAP network calls.",
+    )
+    parser.add_argument(
+        "--checkpoint-every",
+        type=int,
+        default=DEFAULT_CHECKPOINT_EVERY,
+        help=f"Flush Daily Notes and manifest every N messages (default: {DEFAULT_CHECKPOINT_EVERY}).",
     )
     parser.add_argument("--include-bulk", action="store_true", help="Include newsletters/promotions in Daily Notes.")
     parser.add_argument("--since", default=None, help="Only ingest emails on or after YYYY-MM-DD.")
@@ -948,6 +1445,14 @@ def main() -> int:
     block_csv = _parse_csv_list(env_map.get("AIM_EMAIL_BLOCKLIST"))
     block_terms = tuple(block_csv) if block_csv else None
 
+    merge_set = (
+        {x.lower() for x in (_parse_csv_list(args.merge_accounts) or [])}
+        if args.merge_accounts is not None
+        else load_merge_accounts_from_env(env_map)
+    )
+    clusters = load_email_clusters_from_env(env_map)
+    mailboxes_dir = args.mailboxes_dir.strip() or None
+
     if args.test_connection:
         return test_imap_connections(accounts)
 
@@ -957,6 +1462,37 @@ def main() -> int:
         else:
             print("[INFO] No IMAP accounts configured in .env (AIM_IMAP_*). Skipping email ingestion.")
         return 0
+
+    if args.hydrate_from_archive:
+        summary = hydrate_from_archive(
+            accounts=accounts,
+            archive_dir=args.archive_dir,
+            mailboxes_dir=mailboxes_dir or "conversations/mailboxes",
+            notes_dir=args.notes_dir,
+            media_dir=args.media_dir,
+            manifest_path=args.manifest,
+            merge_accounts=merge_set,
+            clusters=clusters,
+            clusters_dir=args.clusters_dir,
+            include_bulk=args.include_bulk,
+            since_date=args.since,
+            dry_run=args.dry_run,
+            allowlist_terms=allow_terms,
+            blocklist_terms=block_terms,
+            checkpoint_every=args.checkpoint_every,
+        )
+        if args.json_summary:
+            print(json.dumps(summary))
+        else:
+            prefix = "[DRY-RUN] " if args.dry_run else ""
+            print(
+                f"{prefix}Archive hydration complete: accounts={summary['accounts']} "
+                f"scanned_eml={summary['scanned_eml']} ingested={summary['ingested']} "
+                f"primary_ingested={summary['primary_ingested']} cluster_ingested={summary['cluster_ingested']} "
+                f"filtered_bulk={summary['filtered_bulk']} duplicates={summary['skipped_duplicate']} "
+                f"errors={summary['errors']}"
+            )
+        return 0 if summary["errors"] == 0 else 1
 
     summary = ingest_emails(
         accounts=accounts,
@@ -971,6 +1507,11 @@ def main() -> int:
         dry_run=args.dry_run,
         allowlist_terms=allow_terms,
         blocklist_terms=block_terms,
+        mailboxes_dir=mailboxes_dir,
+        merge_accounts=merge_set,
+        clusters=clusters,
+        clusters_dir=args.clusters_dir,
+        checkpoint_every=args.checkpoint_every,
     )
 
     if args.json_summary:
@@ -980,7 +1521,8 @@ def main() -> int:
         print(
             f"{prefix}Email sync complete: accounts={summary['accounts']} "
             f"fetched={summary['fetched']} archived_raw={summary['archived_raw']} "
-            f"ingested={summary['ingested']} filtered_bulk={summary['filtered_bulk']} "
+            f"ingested={summary['ingested']} primary_ingested={summary['primary_ingested']} "
+            f"cluster_ingested={summary['cluster_ingested']} filtered_bulk={summary['filtered_bulk']} "
             f"duplicates={summary['skipped_duplicate']} errors={summary['errors']}"
         )
     return 0 if summary["errors"] == 0 else 1

@@ -115,6 +115,35 @@ type: daily_exocortex
         )
         self.assertEqual(second_run_count, 0, "Second run should skip already indexed files.")
 
+    def test_namespace_isolation_allows_coexisting_clusters_in_lancedb(self):
+        """Distinct namespaces (e.g. cluster:business vs cluster:personal) must not collide on the same date file."""
+        biz_dir = os.path.join(self.test_dir, "biz_notes")
+        pers_dir = os.path.join(self.test_dir, "pers_notes")
+        os.makedirs(biz_dir, exist_ok=True)
+        os.makedirs(pers_dir, exist_ok=True)
+
+        with open(os.path.join(biz_dir, "2026-09-03.md"), "w", encoding="utf-8") as f:
+            f.write("---\ndate: 2026-09-03\ntype: daily_exocortex\n---\n# Daily Log: 2026-09-03\n\n- **[09:00 AM] Email (Received)** (Lead): \"Business roof quote.\"\n")
+        with open(os.path.join(pers_dir, "2026-09-03.md"), "w", encoding="utf-8") as f:
+            f.write("---\ndate: 2026-09-03\ntype: daily_exocortex\n---\n# Daily Log: 2026-09-03\n\n- **[10:00 AM] Email (Received)** (Dentist): \"Personal dentist visit.\"\n")
+
+        mock_vec = [0.2] * 768
+        c_biz = ingest_daily_notes(db_path=self.db_dir, input_dir=biz_dir, embed_fn=lambda t: mock_vec, namespace="cluster:business")
+        c_pers = ingest_daily_notes(db_path=self.db_dir, input_dir=pers_dir, embed_fn=lambda t: mock_vec, namespace="cluster:personal")
+        self.assertEqual(c_biz, 1)
+        self.assertEqual(c_pers, 1)
+
+        db = lancedb.connect(self.db_dir)
+        tbl = db.open_table("fragments")
+        df_biz = tbl.search().where("source_db = 'cluster:business'").to_pandas()
+        df_pers = tbl.search().where("source_db = 'cluster:personal'").to_pandas()
+        self.assertEqual(len(df_biz), 1)
+        self.assertEqual(len(df_pers), 1)
+        self.assertEqual(df_biz.iloc[0]["session_id"], "cluster:business::2026-09-03.md")
+        self.assertEqual(df_pers.iloc[0]["session_id"], "cluster:personal::2026-09-03.md")
+        self.assertIn("Business roof quote", df_biz.iloc[0]["content"])
+        self.assertIn("Personal dentist visit", df_pers.iloc[0]["content"])
+
 
 if __name__ == '__main__':
     unittest.main()

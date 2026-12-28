@@ -8,9 +8,12 @@ import unittest
 from email.message import EmailMessage
 
 from core.ingest_email import (
+    hydrate_from_archive,
     ingest_emails,
     is_bulk_or_newsletter,
     load_accounts_from_env,
+    load_email_clusters_from_env,
+    load_merge_accounts_from_env,
     parse_email_bytes,
 )
 from core.translate_media import MEDIA_LINK_RE
@@ -491,6 +494,293 @@ class TestIngestEmail(unittest.TestCase):
         )
         self.assertEqual(proc.returncode, 0, f"stderr: {proc.stderr}")
         self.assertIn("--archive-raw", proc.stdout)
+        self.assertIn("--mailboxes-dir", proc.stdout)
+        self.assertIn("--hydrate-from-archive", proc.stdout)
+
+    def test_option_b_per_mailbox_isolation_opt_in_merge_and_clusters(self):
+        """
+        Option B: every mailbox writes to its own isolated vault; only AIM_EMAIL_MERGE_ACCOUNTS
+        interleave into primary Daily Notes; composable clusters deduplicate forwarded mail by Message-ID
+        and keep personal accounts strictly isolated from business timelines.
+        """
+        mailboxes_dir = os.path.join(self.test_dir, "mailboxes")
+        clusters_dir = os.path.join(self.test_dir, "clusters")
+
+        forwarded_lead = _build_raw_email(
+            subject="Forwarded Roof Wash Estimate",
+            sender="Client One <client1@example.org>",
+            recipient="ops@example.com",
+            date_hdr="Fri, 04 Dec 2026 09:00:00 -0500",
+            message_id="<shared-fwd-msg-1@example.org>",
+            plain_body="Looking for a soft wash quote on Oak St.",
+        )
+        jess_direct = _build_raw_email(
+            subject="Direct Invoice Approval",
+            sender="Client Two <client2@example.org>",
+            recipient="team@work.example.com",
+            date_hdr="Fri, 04 Dec 2026 10:00:00 -0500",
+            message_id="<jess-direct-2@example.org>",
+            plain_body="Approved the estimate for Tuesday.",
+        )
+        tb_only = _build_raw_email(
+            subject="Legacy Gmail Lead",
+            sender="Client Three <client3@example.org>",
+            recipient="ops@example.com",
+            date_hdr="Fri, 04 Dec 2026 11:00:00 -0500",
+            message_id="<tb-only-3@example.org>",
+            plain_body="Please call back about pool cage cleaning.",
+        )
+        brian_personal = _build_raw_email(
+            subject="Personal Dentist Appointment",
+            sender="Dentist Office <frontdesk@smile.example>",
+            recipient="owner@example.com",
+            date_hdr="Fri, 04 Dec 2026 12:00:00 -0500",
+            message_id="<brian-personal-4@smile.example>",
+            plain_body="Your personal cleaning is Friday at 2pm.",
+        )
+
+        servers = {
+            "team@work.example.com": FakeIMAPConnection(
+                {"INBOX": {"uidvalidity": "101", "messages": {1: forwarded_lead, 2: jess_direct}}}
+            ),
+            "ops@example.com": FakeIMAPConnection(
+                {"INBOX": {"uidvalidity": "102", "messages": {1: forwarded_lead, 2: tb_only}}}
+            ),
+            "owner@example.com": FakeIMAPConnection(
+                {"INBOX": {"uidvalidity": "103", "messages": {1: brian_personal}}}
+            ),
+        }
+
+        class _RoutingIMAP:
+            def __init__(self):
+                self._delegate = None
+
+            def login(self, user, password):
+                self._delegate = servers[user]
+                return self._delegate.login(user, password)
+
+            def __getattr__(self, name):
+                return getattr(self._delegate, name)
+
+        accounts = [
+            {"name": "team_work", "host": "imap.gmail.com", "port": 993, "user": "team@work.example.com", "password": "pw", "folders": ["INBOX"]},
+            {"name": "ops_work", "host": "imap.gmail.com", "port": 993, "user": "ops@example.com", "password": "pw", "folders": ["INBOX"]},
+            {"name": "brianv1981", "host": "imap.gmail.com", "port": 993, "user": "owner@example.com", "password": "pw", "folders": ["INBOX"]},
+        ]
+
+        env_cfg = {
+            "AIM_EMAIL_MERGE_ACCOUNTS": "team_work, ops_work",
+            "AIM_EMAIL_CLUSTERS_JSON": json.dumps(
+                {"business": ["team_work", "ops_work"], "personal": ["brianv1981"]}
+            ),
+        }
+        merge_set = load_merge_accounts_from_env(env_cfg)
+        clusters = load_email_clusters_from_env(env_cfg)
+        self.assertEqual(merge_set, {"team_work", "ops_work"})
+        self.assertEqual(clusters, {"business": ["team_work", "ops_work"], "personal": ["brianv1981"]})
+
+        summary = ingest_emails(
+            accounts=accounts,
+            notes_dir=self.notes_dir,
+            media_dir=self.media_dir,
+            manifest_path=self.manifest_path,
+            archive_raw=True,
+            archive_dir=self.archive_dir,
+            imap_factory=lambda host, port: _RoutingIMAP(),
+            mailboxes_dir=mailboxes_dir,
+            merge_accounts=merge_set,
+            clusters=clusters,
+            clusters_dir=clusters_dir,
+        )
+
+        self.assertEqual(summary["errors"], 0)
+        # Atomic vaults: team_work (2) + ops_work (2) + brianv1981 (1) = 5
+        self.assertEqual(summary["ingested"], 5)
+        # Primary opt-in merge: team_work (2) + ops_work unique (1, forwarded deduped!) = 3
+        self.assertEqual(summary["primary_ingested"], 3)
+        # Clusters: business (3 deduped) + personal (1) = 4
+        self.assertEqual(summary["cluster_ingested"], 4)
+
+        # Verify atomic per-mailbox vaults exist and stay isolated
+        with open(os.path.join(mailboxes_dir, "brianv1981", "daily_notes", "2026-12-04.md"), "r", encoding="utf-8") as f:
+            brian_mbox = f.read()
+        self.assertIn("Personal Dentist Appointment", brian_mbox)
+        self.assertNotIn("Direct Invoice Approval", brian_mbox)
+
+        # Verify primary Daily Notes has business emails deduped and ZERO personal contamination
+        with open(os.path.join(self.notes_dir, "2026-12-04.md"), "r", encoding="utf-8") as f:
+            primary_note = f.read()
+        self.assertEqual(primary_note.count("Forwarded Roof Wash Estimate"), 1)
+        self.assertIn("Direct Invoice Approval", primary_note)
+        self.assertIn("Legacy Gmail Lead", primary_note)
+        self.assertNotIn("Personal Dentist Appointment", primary_note)
+
+        # Verify business & personal clusters each have isolated Daily Notes + cluster.json
+        with open(os.path.join(clusters_dir, "business", "daily_notes", "2026-12-04.md"), "r", encoding="utf-8") as f:
+            biz_cluster = f.read()
+        self.assertEqual(biz_cluster.count("Forwarded Roof Wash Estimate"), 1)
+        self.assertIn("Legacy Gmail Lead", biz_cluster)
+        self.assertNotIn("Personal Dentist Appointment", biz_cluster)
+
+        with open(os.path.join(clusters_dir, "personal", "daily_notes", "2026-12-04.md"), "r", encoding="utf-8") as f:
+            pers_cluster = f.read()
+        self.assertIn("Personal Dentist Appointment", pers_cluster)
+        self.assertNotIn("Direct Invoice Approval", pers_cluster)
+        self.assertTrue(os.path.isfile(os.path.join(clusters_dir, "business", "cluster.json")))
+        self.assertTrue(os.path.isfile(os.path.join(clusters_dir, "personal", "cluster.json")))
+
+    def test_incremental_checkpointing_persists_before_mid_folder_failure(self):
+        """Checkpoint every N messages must persist UID progress & Daily Notes before a mid-folder error."""
+        mailboxes_dir = os.path.join(self.test_dir, "mailboxes")
+        msgs = {
+            i: _build_raw_email(
+                subject=f"Checkpoint Email {i}",
+                sender=f"sender{i}@example.org",
+                recipient="team@work.example.com",
+                date_hdr=f"Fri, 04 Dec 2026 09:0{i}:00 -0500",
+                message_id=f"<chk-{i}@example.org>",
+                plain_body=f"Body number {i}",
+            )
+            for i in range(1, 6)
+        }
+
+        class _FlakyIMAP(FakeIMAPConnection):
+            def __init__(self, folders_data, fail_uid):
+                super().__init__(folders_data)
+                self.fail_uid = fail_uid
+                self.fetched_uids = []
+
+            def uid(self, command, *args):
+                if command.upper() == "FETCH":
+                    uid_int = int(args[0])
+                    if uid_int == self.fail_uid:
+                        raise ConnectionResetError("Simulated socket drop at UID 4")
+                    self.fetched_uids.append(uid_int)
+                return super().uid(command, *args)
+
+        accounts = [
+            {"name": "team_work", "host": "imap.gmail.com", "port": 993, "user": "team@work.example.com", "password": "pw", "folders": ["INBOX"]}
+        ]
+
+        flaky = _FlakyIMAP({"INBOX": {"uidvalidity": "555", "messages": msgs}}, fail_uid=4)
+        res1 = ingest_emails(
+            accounts=accounts,
+            notes_dir=self.notes_dir,
+            media_dir=self.media_dir,
+            manifest_path=self.manifest_path,
+            imap_factory=lambda h, p: flaky,
+            mailboxes_dir=mailboxes_dir,
+            checkpoint_every=2,
+        )
+        self.assertEqual(res1["errors"], 1)
+        # Checkpoint at UID 2 persisted before socket drop at UID 4
+        mbox_manifest_path = os.path.join(mailboxes_dir, "team_work", ".email_manifest.json")
+        self.assertTrue(os.path.isfile(mbox_manifest_path))
+        with open(mbox_manifest_path, "r", encoding="utf-8") as mf:
+            saved_manifest = json.load(mf)
+        self.assertEqual(saved_manifest["folders"]["team@work.example.com@imap.gmail.com::INBOX"]["last_uid"], 2)
+
+        # Resume on healthy connection -> must NOT re-fetch UIDs 1 or 2!
+        healthy = _FlakyIMAP({"INBOX": {"uidvalidity": "555", "messages": msgs}}, fail_uid=None)
+        res2 = ingest_emails(
+            accounts=accounts,
+            notes_dir=self.notes_dir,
+            media_dir=self.media_dir,
+            manifest_path=self.manifest_path,
+            imap_factory=lambda h, p: healthy,
+            mailboxes_dir=mailboxes_dir,
+            checkpoint_every=2,
+        )
+        self.assertEqual(res2["errors"], 0)
+        self.assertEqual(healthy.fetched_uids, [3, 4, 5])
+        with open(os.path.join(mailboxes_dir, "team_work", "daily_notes", "2026-12-04.md"), "r", encoding="utf-8") as nf:
+            content = nf.read()
+        for i in range(1, 6):
+            self.assertIn(f"Checkpoint Email {i}", content)
+
+    def test_hydrate_from_archive_populates_vaults_clusters_and_skips_imap_redownload(self):
+        """Offline hydration builds isolated vaults/clusters and advances UID cursor so live IMAP skips archived UIDs."""
+        mailboxes_dir = os.path.join(self.test_dir, "mailboxes")
+        clusters_dir = os.path.join(self.test_dir, "clusters")
+        inbox_arch = os.path.join(self.archive_dir, "team_work", "INBOX")
+        os.makedirs(inbox_arch, exist_ok=True)
+
+        eml10 = _build_raw_email(
+            subject="Archived Customer Quote",
+            sender="Jane Doe <jane@example.org>",
+            recipient="team@work.example.com",
+            date_hdr="Fri, 04 Dec 2026 08:15:00 -0500",
+            message_id="<arch-uid10@example.org>",
+            plain_body="Archived roof wash request.",
+        )
+        eml25 = _build_raw_email(
+            subject="Promo Blast",
+            sender="deals@promo.example",
+            recipient="team@work.example.com",
+            date_hdr="Fri, 04 Dec 2026 08:30:00 -0500",
+            message_id="<arch-uid25@promo.example>",
+            plain_body="50% off.",
+            headers={"List-Unsubscribe": "<mailto:unsub@promo.example>"},
+        )
+        eml26 = _build_raw_email(
+            subject="Fresh Live Email After Hydration",
+            sender="New Lead <lead@example.org>",
+            recipient="team@work.example.com",
+            date_hdr="Fri, 04 Dec 2026 14:00:00 -0500",
+            message_id="<live-uid26@example.org>",
+            plain_body="Just sent a brand new quote request.",
+        )
+
+        with open(os.path.join(inbox_arch, "20261204-081500_uid10_aaaaaaaa.eml"), "wb") as f:
+            f.write(eml10)
+        with open(os.path.join(inbox_arch, "20261204-083000_uid25_bbbbbbbb.eml"), "wb") as f:
+            f.write(eml25)
+
+        accounts = [
+            {"name": "team_work", "host": "imap.gmail.com", "port": 993, "user": "team@work.example.com", "password": "pw", "folders": ["INBOX"]}
+        ]
+
+        h_sum = hydrate_from_archive(
+            accounts=accounts,
+            archive_dir=self.archive_dir,
+            mailboxes_dir=mailboxes_dir,
+            notes_dir=self.notes_dir,
+            media_dir=self.media_dir,
+            manifest_path=self.manifest_path,
+            merge_accounts={"team_work"},
+            clusters={"business": ["team_work"]},
+            clusters_dir=clusters_dir,
+        )
+        self.assertEqual(h_sum["scanned_eml"], 2)
+        self.assertEqual(h_sum["ingested"], 1)
+        self.assertEqual(h_sum["filtered_bulk"], 1)
+        self.assertEqual(h_sum["primary_ingested"], 1)
+        self.assertEqual(h_sum["cluster_ingested"], 1)
+
+        # Now run live IMAP poll against UIDs 10, 25, 26 -> ONLY UID 26 should be fetched!
+        live_server = FakeIMAPConnection(
+            {"INBOX": {"uidvalidity": "777", "messages": {10: eml10, 25: eml25, 26: eml26}}}
+        )
+        live_sum = ingest_emails(
+            accounts=accounts,
+            notes_dir=self.notes_dir,
+            media_dir=self.media_dir,
+            manifest_path=self.manifest_path,
+            archive_raw=True,
+            archive_dir=self.archive_dir,
+            imap_factory=lambda h, p: live_server,
+            mailboxes_dir=mailboxes_dir,
+            merge_accounts={"team_work"},
+            clusters={"business": ["team_work"]},
+            clusters_dir=clusters_dir,
+        )
+        self.assertEqual(live_sum["fetched"], 1, "Hydrated UIDs <= 25 must NOT be re-downloaded over IMAP.")
+        self.assertEqual(live_sum["ingested"], 1)
+
+        with open(os.path.join(clusters_dir, "business", "daily_notes", "2026-12-04.md"), "r", encoding="utf-8") as f:
+            biz_text = f.read()
+        self.assertIn("Archived Customer Quote", biz_text)
+        self.assertIn("Fresh Live Email After Hydration", biz_text)
 
 
 if __name__ == "__main__":
