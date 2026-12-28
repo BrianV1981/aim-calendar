@@ -14,6 +14,7 @@ from core.batch_diarize import (
 )
 from core.batch_ingest import (
     format_bookmark_offset,
+    format_location,
     format_obsidian_markdown,
     get_metadata,
 )
@@ -22,16 +23,18 @@ from core.ingest_sms import ingest_diarized_transcripts
 
 
 class TestAimRecorderSchemaV2(unittest.TestCase):
-    def test_audio_extension_filters_include_amr_m4a_ogg(self):
-        self.assertEqual(SUPPORTED_AUDIO_EXTENSIONS, (".amr", ".m4a", ".ogg"))
+    def test_audio_extension_filters_include_amr_m4a_ogg_flac(self):
+        self.assertEqual(SUPPORTED_AUDIO_EXTENSIONS, (".amr", ".m4a", ".ogg", ".flac"))
         self.assertTrue(is_supported_audio_file("phone_20261228-173000_test.m4a"))
         self.assertTrue(is_supported_audio_file("memo_20261228-173000_note.OGG"))
+        self.assertTrue(is_supported_audio_file("memo_20261228-173000_lossless.FLAC"))
         self.assertTrue(is_supported_audio_file("phone_20261228-173000_legacy.amr"))
         self.assertFalse(is_supported_audio_file("phone_20261228-173000_test.json"))
 
         with tempfile.TemporaryDirectory() as tmpdir:
             for name, size in (
-                ("big.m4a", 4000),
+                ("big.flac", 8000),
+                ("medium_m4a.m4a", 4000),
                 ("small.ogg", 500),
                 ("mid.amr", 1500),
                 ("sidecar.json", 100),
@@ -41,19 +44,24 @@ class TestAimRecorderSchemaV2(unittest.TestCase):
 
             self.assertEqual(
                 select_and_order_amr_files(tmpdir, sort_by_size=True),
-                ["small.ogg", "mid.amr", "big.m4a"],
+                ["small.ogg", "mid.amr", "medium_m4a.m4a", "big.flac"],
             )
 
-    def test_receiver_counts_m4a_ogg_and_amr_in_prod_delta_bundle(self):
+    def test_receiver_counts_m4a_ogg_flac_and_amr_plus_bookmark_media(self):
         with tempfile.TemporaryDirectory() as tmpdir:
-            zip_path = os.path.join(tmpdir, "delta_prod_v2.zip")
+            zip_path = os.path.join(tmpdir, "delta_prod_v21.zip")
             with zipfile.ZipFile(zip_path, "w") as zf:
                 zf.writestr("audio/TalkerACR/All/phone_20261228-173000_17275551234.m4a", b"m4a-bytes")
                 zf.writestr("audio/TalkerACR/All/memo_20261228-173500_walkthrough.ogg", b"ogg-bytes")
+                zf.writestr("audio/TalkerACR/All/memo_20261228-173800_studio.flac", b"flac-bytes")
                 zf.writestr("audio/TalkerACR/All/phone_20261228-174000_legacy.amr", b"amr-bytes")
                 zf.writestr(
                     "audio/TalkerACR/All/.props/phone_20261228-173000_17275551234.json",
-                    json.dumps({"schema_version": "2.0", "source_type": "cellular"}),
+                    json.dumps({"schema_version": "2.1", "source_type": "cellular"}),
+                )
+                zf.writestr(
+                    "audio/TalkerACR/All/.props/media/memo_20261228-173800_studio_42000.jpg",
+                    b"\xff\xd8\xff\xe0fake-jpeg-bytes",
                 )
 
             cfg = ReceiverConfig(
@@ -68,11 +76,12 @@ class TestAimRecorderSchemaV2(unittest.TestCase):
 
             res = process_delta_bundle(zip_path, "prod-primary", cfg)
             self.assertEqual(res["target"], "production")
-            self.assertEqual(res["audio_copied"], 3)
-            self.assertTrue(os.path.isfile(os.path.join(cfg.audio_dir, "phone_20261228-173000_17275551234.m4a")))
-            self.assertTrue(os.path.isfile(os.path.join(cfg.audio_dir, "memo_20261228-173500_walkthrough.ogg")))
+            self.assertEqual(res["audio_copied"], 4)
+            self.assertTrue(os.path.isfile(os.path.join(cfg.audio_dir, "memo_20261228-173800_studio.flac")))
             self.assertTrue(
-                os.path.isfile(os.path.join(cfg.audio_dir, ".props", "phone_20261228-173000_17275551234.json"))
+                os.path.isfile(
+                    os.path.join(cfg.audio_dir, ".props", "media", "memo_20261228-173800_studio_42000.jpg")
+                )
             )
 
     def test_schema_v2_sidecar_parsing_formatting_and_diarize_preservation(self):
@@ -202,6 +211,93 @@ class TestAimRecorderSchemaV2(unittest.TestCase):
             self.assertIn("**[03:30 PM] VoIP Call Transcript (whatsapp)** (Alex Client (+15550199999))", day_note)
             self.assertIn("> Notes: Confirmed Thursday 9am", day_note)
             self.assertIn("> Bookmark [00:15] Confirmed arrival window", day_note)
+
+    def test_schema_v21_geotags_bookmark_photos_and_traversal_guard(self):
+        # Location validation rejects out-of-range coordinates
+        self.assertIsNone(format_location({"lat": 99.0, "lon": -82.4}))
+        loc = format_location({"lat": 27.9506, "lon": -82.4572, "accuracy_m": 12.5, "label": "Tampa, FL"})
+        self.assertIsNotNone(loc)
+        self.assertEqual(loc["display"], "Tampa, FL (27.9506, -82.4572 ±12m)")
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            audio_dir = os.path.join(tmpdir, "TalkerACR", "All")
+            props_dir = os.path.join(audio_dir, ".props")
+            props_media = os.path.join(props_dir, "media")
+            diarized_dir = os.path.join(tmpdir, "conversations_diarized")
+            notes_dir = os.path.join(tmpdir, "conversations", "daily_notes")
+            media_dir = os.path.join(tmpdir, "conversations", "media")
+            for d in (props_media, diarized_dir, notes_dir):
+                os.makedirs(d, exist_ok=True)
+
+            stem = "memo_20261228-161000_site_inspection"
+            photo_name = f"{stem}_42000.jpg"
+            with open(os.path.join(props_media, photo_name), "wb") as pf:
+                pf.write(b"\xff\xd8\xff\xe0test-roof-photo")
+
+            sidecar = {
+                "schema_version": "2.1",
+                "recorder": "aim-recorder",
+                "recorder_version": "0.5.0",
+                "source_type": "memo",
+                "direction": "memo",
+                "contact_name": "Site Inspection",
+                "started_at_iso": "2026-12-28T21:10:00Z",
+                "duration_ms": 90000,
+                "codec": "flac_lossless",
+                "location": {
+                    "lat": 27.9506,
+                    "lon": -82.4572,
+                    "accuracy_m": 12.5,
+                    "label": "Tampa, FL",
+                },
+                "notes": "Front fascia has algae streaks",
+                "bookmarks": [
+                    {
+                        "offset_ms": 42000,
+                        "label": "Roof ridge photo",
+                        "attachment": f".props/media/{photo_name}",
+                    },
+                    {
+                        "offset_ms": 60000,
+                        "label": "Traversal attempt ignored",
+                        "attachment": "../../../etc/passwd",
+                    },
+                ],
+            }
+            with open(os.path.join(props_dir, f"{stem}.json"), "w", encoding="utf-8") as sf:
+                json.dump(sidecar, sf)
+
+            meta = get_metadata(f"{stem}.flac", props_dir=props_dir)
+            self.assertEqual(meta["location"]["label"], "Tampa, FL")
+            self.assertEqual(meta["bookmarks"][0]["attachment"], f".props/media/{photo_name}")
+            self.assertEqual(meta["bookmarks"][1]["attachment"], "")  # traversal sanitized out
+
+            draft_md = format_obsidian_markdown(meta, "[0.00s -> 3.00s] Inspecting the front roof.\n")
+            diarized_md = format_diarized_markdown(
+                draft_md, "[SPEAKER_00] [0.00s -> 3.00s] Inspecting the front roof.\n"
+            )
+            with open(os.path.join(diarized_dir, f"{stem}.md"), "w", encoding="utf-8") as df:
+                df.write(diarized_md)
+
+            count = ingest_diarized_transcripts(
+                transcripts_dir=diarized_dir,
+                output_dir=notes_dir,
+                props_dir=props_dir,
+                media_dir=media_dir,
+            )
+            self.assertEqual(count, 1)
+
+            with open(os.path.join(notes_dir, "2026-12-28.md"), "r", encoding="utf-8") as nf:
+                day_note = nf.read()
+
+            self.assertIn("Location: Tampa, FL (27.9506, -82.4572 ±12m)", day_note)
+            self.assertIn("https://maps.google.com/?q=27.950600,-82.457200", day_note)
+            self.assertIn("> Bookmark [00:42] Roof ridge photo", day_note)
+            self.assertIn("![Bookmark Photo [00:42] Roof ridge photo](../media/bookmark_", day_note)
+            self.assertNotIn("etc/passwd", day_note)
+            copied_files = os.listdir(media_dir)
+            self.assertEqual(len(copied_files), 1)
+            self.assertTrue(copied_files[0].endswith(photo_name))
 
 
 if __name__ == "__main__":

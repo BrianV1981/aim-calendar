@@ -24,6 +24,7 @@ MIME_MAP = {
     "audio/mp3": ".mp3",
     "audio/mpeg": ".mp3",
     "audio/m4a": ".m4a",
+    "audio/flac": ".flac",
     "application/pdf": ".pdf",
     "text/x-vcard": ".vcf",
     "text/vcard": ".vcf",
@@ -542,6 +543,79 @@ def _extract_markdown_section(text, heading):
     return collected
 
 
+_ALLOWED_BOOKMARK_PHOTO_EXTS = (".jpg", ".jpeg", ".png", ".webp")
+_BOOKMARK_ATTACHMENT_RE = re.compile(r"\s*\(attachment:\s*([^)]+)\)\s*$") if "re" in globals() else None
+
+
+def _format_location_display(raw_location):
+    if not isinstance(raw_location, dict):
+        return "", ""
+    try:
+        lat = float(raw_location["lat"])
+        lon = float(raw_location["lon"])
+    except (KeyError, TypeError, ValueError):
+        return "", ""
+    if not (-90.0 <= lat <= 90.0 and -180.0 <= lon <= 180.0):
+        return "", ""
+    acc_raw = raw_location.get("accuracy_m")
+    acc_part = ""
+    if acc_raw is not None:
+        try:
+            acc_val = float(acc_raw)
+            if acc_val >= 0:
+                acc_part = f" ±{int(round(acc_val))}m"
+        except (TypeError, ValueError):
+            pass
+    label = " ".join(str(raw_location.get("label") or "").split())
+    coords = f"{lat:.4f}, {lon:.4f}{acc_part}"
+    display = f"{label} ({coords})" if label else coords
+    return display, f"{lat:.6f},{lon:.6f}"
+
+
+def _safe_copy_bookmark_attachment(attachment_rel, props_dir, media_dir):
+    """
+    Safely copies a Schema v2.1 bookmark photo (e.g. `.props/media/<stem>_<offset>.jpg`)
+    into `media_dir` (`conversations/media/`) with path-traversal containment and MD5 dedup.
+    Returns the copied filename inside `media_dir`, or None if invalid/missing.
+    """
+    import shutil
+
+    rel = str(attachment_rel or "").strip().replace("\\", "/")
+    if not rel or rel.startswith("/") or ".." in rel.split("/") or not props_dir or not media_dir:
+        return None
+    if not rel.lower().endswith(_ALLOWED_BOOKMARK_PHOTO_EXTS):
+        return None
+
+    props_abs = os.path.abspath(props_dir)
+    audio_abs = os.path.dirname(props_abs)
+
+    candidates = [
+        os.path.abspath(os.path.join(audio_abs, rel)),
+        os.path.abspath(os.path.join(props_abs, rel)),
+    ]
+    src_path = None
+    for cand in candidates:
+        try:
+            if os.path.commonpath([audio_abs, cand]) == audio_abs and os.path.isfile(cand):
+                src_path = cand
+                break
+        except ValueError:
+            continue
+    if not src_path:
+        return None
+
+    with open(src_path, "rb") as f:
+        data = f.read()
+    digest = hashlib.md5(data).hexdigest()[:8]
+    base_clean = "".join(c if (c.isalnum() or c in "._-") else "_" for c in os.path.basename(src_path))
+    dest_name = f"bookmark_{digest}_{base_clean}"
+    os.makedirs(media_dir, exist_ok=True)
+    dest_path = os.path.join(media_dir, dest_name)
+    if not os.path.exists(dest_path):
+        shutil.copy2(src_path, dest_path)
+    return dest_name
+
+
 def ingest_diarized_transcripts(
     transcripts_dir="conversations_diarized",
     output_dir="conversations/daily_notes",
@@ -550,12 +624,13 @@ def ingest_diarized_transcripts(
     dry_run=False,
     max_preview_lines=4,
     props_dir=None,
+    media_dir=None,
 ):
     """
     Chronologically links and interleaves diarized call & voice memo transcripts from
     `conversations_diarized/*.md` into `conversations/daily_notes/YYYY-MM-DD.md`.
-    Supports both legacy TalkerACR transcripts and A.I.M. Recorder Schema v2 sidecars
-    (source_type cellular|voip|memo, notes, and timestamped bookmarks).
+    Supports both legacy TalkerACR transcripts and A.I.M. Recorder Schema v2 / v2.1 sidecars
+    (source_type cellular|voip|memo, location geotags, notes, bookmarks, and inline bookmark photos).
     """
     import re
     if not os.path.exists(transcripts_dir):
@@ -569,6 +644,10 @@ def ingest_diarized_transcripts(
         if os.path.isdir(candidate_props):
             props_dir = candidate_props
 
+    if media_dir is None:
+        media_dir = os.path.join(os.path.dirname(os.path.abspath(output_dir)), "media")
+
+    att_re = re.compile(r"\s*\(attachment:\s*([^)]+)\)\s*$")
     manifest = load_manifest(manifest_path)
     recorded_transcripts = manifest.get("transcripts", {})
 
@@ -598,6 +677,8 @@ def ingest_diarized_transcripts(
         platform_raw = "phone"
         source_type_raw = ""
         voip_app_raw = ""
+        location_display = ""
+        location_coords = ""
 
         pre_transcript = content.split("# Transcript", 1)[0] if "# Transcript" in content else content
 
@@ -622,17 +703,26 @@ def ingest_diarized_transcripts(
                             source_type_raw = v.lower()
                         elif k == "voip_app":
                             voip_app_raw = v
+                        elif k == "location":
+                            location_display = v
+                        elif k == "location_coords":
+                            location_coords = v
 
         # Extract inline Notes & Bookmarks sections from markdown (if present)
         notes_lines = _extract_markdown_section(pre_transcript, "Notes")
         notes_text = " ".join(notes_lines).strip()
-        bookmark_entries = []
+        bookmark_entries = []  # list of (display_str, attachment_rel)
         for b_line in _extract_markdown_section(pre_transcript, "Bookmarks"):
             cleaned_b = b_line.lstrip("-* ").strip()
             if cleaned_b:
-                bookmark_entries.append(cleaned_b)
+                att_rel = ""
+                m_att = att_re.search(cleaned_b)
+                if m_att:
+                    att_rel = m_att.group(1).strip()
+                    cleaned_b = att_re.sub("", cleaned_b).strip()
+                bookmark_entries.append((cleaned_b, att_rel))
 
-        # Fallback / enrichment from Schema v2 .props/<stem>.json sidecar if present
+        # Fallback / enrichment from Schema v2 / v2.1 .props/<stem>.json sidecar if present
         base_no_ext = os.path.splitext(fname)[0]
         if props_dir:
             sidecar_path = os.path.join(props_dir, f"{base_no_ext}.json")
@@ -654,6 +744,8 @@ def ingest_diarized_transcripts(
                                 contact_raw = cname or pnum
                         if duration_raw in ("unknown", "") and sc.get("duration_ms") is not None:
                             duration_raw = f"{int(sc['duration_ms']) / 1000:.2f}s"
+                        if not location_display and sc.get("location"):
+                            location_display, location_coords = _format_location_display(sc["location"])
                         if not notes_text and sc.get("notes"):
                             notes_text = " ".join(str(sc["notes"]).split())
                         if not bookmark_entries and isinstance(sc.get("bookmarks"), list):
@@ -664,7 +756,8 @@ def ingest_diarized_transcripts(
                             for b in bms:
                                 ts_lbl = _format_bookmark_mmss(b.get("offset_ms", 0))
                                 lbl = " ".join(str(b.get("label") or "").split())
-                                bookmark_entries.append(f"[{ts_lbl}] {lbl}")
+                                att_rel = str(b.get("attachment") or "").strip()
+                                bookmark_entries.append((f"[{ts_lbl}] {lbl}", att_rel))
                 except Exception:
                     pass
 
@@ -731,10 +824,22 @@ def ingest_diarized_transcripts(
             f"(Duration: {duration_raw}) — [Full Transcript]({rel_path})"
         )
         meta_lines = []
+        if location_display:
+            if location_coords:
+                meta_lines.append(
+                    f"  > Location: {location_display} ([Map](https://maps.google.com/?q={location_coords}))"
+                )
+            else:
+                meta_lines.append(f"  > Location: {location_display}")
         if notes_text:
             meta_lines.append(f"  > Notes: {notes_text}")
-        for bm_str in bookmark_entries:
+        for bm_str, att_rel in bookmark_entries:
             meta_lines.append(f"  > Bookmark {bm_str}")
+            if att_rel and not dry_run:
+                copied_name = _safe_copy_bookmark_attachment(att_rel, props_dir, media_dir)
+                if copied_name:
+                    rel_media = os.path.relpath(os.path.join(media_dir, copied_name), output_dir).replace("\\", "/")
+                    meta_lines.append(f"  > ![Bookmark Photo {bm_str}]({rel_media})")
 
         entry_lines = [header] + meta_lines + preview_lines
         full_content = "\n".join(entry_lines)

@@ -321,7 +321,7 @@ class WebUIContext:
             "version": version,
             "counts": {
                 "daily_notes": _safe_count_files(os.path.join(conv, "daily_notes"), ".md"),
-                "talker_audio": _safe_count_files(os.path.join(self.repo_root, "TalkerACR", "All"), (".amr", ".m4a", ".ogg")),
+                "talker_audio": _safe_count_files(os.path.join(self.repo_root, "TalkerACR", "All"), (".amr", ".m4a", ".ogg", ".flac")),
                 "draft_transcripts": _safe_count_files(conv, ".md"),
                 "diarized_transcripts": _safe_count_files(os.path.join(self.repo_root, "conversations_diarized"), ".md"),
                 "media_files": _safe_count_files(os.path.join(conv, "media")),

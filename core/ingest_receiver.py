@@ -301,9 +301,9 @@ def process_delta_bundle(zip_path: str, device_id: str, config: ReceiverConfig) 
     so multi-chunk burst uploads never race on Daily Notes or TalkerACR copies).
     - If `device_id` is in `config.prod_devices`, ingests SMS/MMS/Calls into production
       `config.notes_dir` + `config.media_dir`, copies TalkerACR / A.I.M. Recorder audio
-      (`.amr`/`.m4a`/`.ogg`) + `.props/*.json` into `config.audio_dir`, records pending
-      pipeline counters for `sync_daemon.sh`, and optionally cleans up the extracted
-      staging directory to avoid 2x disk usage.
+      (`.amr`/`.m4a`/`.ogg`/`.flac`) + `.props/*.json` + `.props/media/*` into
+      `config.audio_dir`, records pending pipeline counters for `sync_daemon.sh`,
+      and optionally cleans up the extracted staging directory to avoid 2x disk usage.
     - Otherwise (dev/test devices), unpacks strictly into `config.staging_dir/<device_id>/`
       so development pushes never contaminate production Daily Notes or TalkerACR audio.
     """

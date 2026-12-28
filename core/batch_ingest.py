@@ -49,8 +49,60 @@ def format_bookmark_offset(offset_ms):
     return f"{minutes:02d}:{seconds:02d}"
 
 
+def _sanitize_attachment_rel(raw_attachment):
+    """Validates a Schema v2.1 relative bookmark attachment path (rejects traversal/absolute paths)."""
+    raw = str(raw_attachment or "").strip().replace("\\", "/")
+    if not raw or raw.startswith("/") or ".." in raw.split("/"):
+        return ""
+    return raw
+
+
+def format_location(raw_location):
+    """
+    Validates and formats a Schema v2.1 RecordingLocation dict:
+    {"lat": 27.9506, "lon": -82.4572, "accuracy_m": 12.5, "label": "Tampa, FL"}.
+    Returns None when absent or out of valid WGS84 bounds.
+    """
+    if not isinstance(raw_location, dict):
+        return None
+    try:
+        lat = float(raw_location["lat"])
+        lon = float(raw_location["lon"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    if not (-90.0 <= lat <= 90.0 and -180.0 <= lon <= 180.0):
+        return None
+
+    acc_raw = raw_location.get("accuracy_m")
+    accuracy_m = None
+    if acc_raw is not None:
+        try:
+            acc_val = float(acc_raw)
+            if acc_val >= 0:
+                accuracy_m = acc_val
+        except (TypeError, ValueError):
+            pass
+
+    label = " ".join(str(raw_location.get("label") or "").split())
+    coords = f"{lat:.4f}, {lon:.4f}"
+    if accuracy_m is not None:
+        coords_with_acc = f"{coords} ±{int(round(accuracy_m))}m"
+    else:
+        coords_with_acc = coords
+
+    display = f"{label} ({coords_with_acc})" if label else coords_with_acc
+    return {
+        "lat": lat,
+        "lon": lon,
+        "accuracy_m": accuracy_m,
+        "label": label,
+        "coords": f"{lat:.6f},{lon:.6f}",
+        "display": display,
+    }
+
+
 def normalize_bookmarks(raw_bookmarks):
-    """Normalizes and chronologically sorts Schema v2 sidecar bookmarks."""
+    """Normalizes and chronologically sorts Schema v2 / v2.1 sidecar bookmarks."""
     cleaned = []
     if not isinstance(raw_bookmarks, list):
         return cleaned
@@ -69,6 +121,7 @@ def normalize_bookmarks(raw_bookmarks):
                 "offset_ms": offset_ms,
                 "label": label,
                 "created_at_iso": str(item.get("created_at_iso") or "").strip(),
+                "attachment": _sanitize_attachment_rel(item.get("attachment")),
             }
         )
     cleaned.sort(key=lambda b: b["offset_ms"])
@@ -139,6 +192,7 @@ def get_metadata(amr_filename, props_dir=PROPS_DIR):
         "contact_name": "",
         "voip_app": fn_info["voip_app"],
         "codec": "",
+        "location": None,
         "notes": "",
         "bookmarks": [],
     }
@@ -207,6 +261,7 @@ def get_metadata(amr_filename, props_dir=PROPS_DIR):
                 if parsed_date:
                     metadata["date"] = parsed_date
 
+            metadata["location"] = format_location(props.get("location"))
             metadata["notes"] = " ".join(str(props.get("notes") or "").split())
             metadata["bookmarks"] = normalize_bookmarks(props.get("bookmarks"))
         except Exception as e:
@@ -242,6 +297,12 @@ def format_obsidian_markdown(metadata, transcript):
             md += f"voip_app: {metadata.get('voip_app')}\n"
         if metadata.get("codec"):
             md += f"codec: {metadata.get('codec')}\n"
+    loc = metadata.get("location")
+    if isinstance(loc, dict) and loc.get("display"):
+        loc_escaped = str(loc["display"]).replace('"', "'")
+        md += f"location: \"{loc_escaped}\"\n"
+        if loc.get("coords"):
+            md += f"location_coords: \"{loc['coords']}\"\n"
     md += f"tags: [{', '.join(tags)}]\n"
     md += "---\n\n"
 
@@ -254,7 +315,9 @@ def format_obsidian_markdown(metadata, transcript):
         md += "## Bookmarks\n\n"
         for bm in bookmarks:
             ts = format_bookmark_offset(bm.get("offset_ms", 0))
-            md += f"- [{ts}] {bm.get('label', '')}\n"
+            att = (bm.get("attachment") or "").strip()
+            att_suffix = f" (attachment: {att})" if att else ""
+            md += f"- [{ts}] {bm.get('label', '')}{att_suffix}\n"
         md += "\n"
 
     md += "# Transcript\n\n"
@@ -367,7 +430,7 @@ def process_all_files(
 
     amr_files = select_and_order_amr_files(source_dir, sort_by_size=sort_by_size)
     total_files = len(amr_files)
-    print(f"Found {total_files} audio files (.amr/.m4a/.ogg) to process.")
+    print(f"Found {total_files} audio files (.amr/.m4a/.ogg/.flac) to process.")
 
     processed_count = 0
     skipped_count = 0
@@ -434,9 +497,9 @@ def process_all_files(
 
 def build_arg_parser():
     parser = argparse.ArgumentParser(
-        description="OOM-safe batch draft transcription for TalkerACR & A.I.M. Recorder (.amr/.m4a/.ogg) recordings."
+        description="OOM-safe batch draft transcription for TalkerACR & A.I.M. Recorder (.amr/.m4a/.ogg/.flac) recordings."
     )
-    parser.add_argument("--source-dir", default=SOURCE_DIR, help="Directory containing audio files (.amr, .m4a, .ogg).")
+    parser.add_argument("--source-dir", default=SOURCE_DIR, help="Directory containing audio files (.amr, .m4a, .ogg, .flac).")
     parser.add_argument("--output-dir", default=OUTPUT_DIR, help="Directory for output draft .md transcripts.")
     parser.add_argument(
         "--chunk-seconds",
