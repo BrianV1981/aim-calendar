@@ -57,29 +57,83 @@ def _auth_headers(token: str) -> Dict[str, str]:
     }
 
 
-def load_gcal_config_from_env(env: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
-    """Loads Google Calendar configuration from `.env` + process environment."""
+def load_gcal_accounts_from_env(env: Optional[Dict[str, str]] = None) -> List[Dict[str, Any]]:
+    """
+    Loads all configured Google Calendar accounts from `.env` + environment:
+      - Indexed `AIM_GCAL_1_*` .. `AIM_GCAL_20_*`
+      - Legacy single `AIM_GCAL_*`
+    """
     if env is None:
         merged = load_dotenv_into_dict(os.path.join(_REPO_ROOT, ".env"))
         merged.update(os.environ)
         env = merged
 
-    token_file = (env.get("AIM_GCAL_TOKEN_FILE") or "").strip()
-    user = (env.get("AIM_GCAL_USER") or "").strip()
-    primary_cal_id = (env.get("AIM_GCAL_PRIMARY_CALENDAR_ID") or "primary").strip()
-    cal_ids = _parse_csv_list(env.get("AIM_GCAL_CALENDAR_IDS")) or ([primary_cal_id] if token_file else [])
-    merge_clusters = _parse_csv_list(env.get("AIM_GCAL_MERGE_CLUSTERS")) or []
-    merge_primary = (env.get("AIM_GCAL_MERGE_PRIMARY") or "").strip().lower() in ("1", "true", "yes")
-    tz_name = (env.get("AIM_GCAL_TIMEZONE") or DEFAULT_TIMEZONE).strip() or DEFAULT_TIMEZONE
+    accounts: List[Dict[str, Any]] = []
+
+    def _read(slot_id: Any, prefix: str) -> Optional[Dict[str, Any]]:
+        token_file = (env.get(f"{prefix}TOKEN_FILE") or "").strip()
+        user = (env.get(f"{prefix}USER") or "").strip()
+        primary_cal_id = (env.get(f"{prefix}PRIMARY_CALENDAR_ID") or "primary").strip()
+        cal_ids = _parse_csv_list(env.get(f"{prefix}CALENDAR_IDS")) or ([primary_cal_id] if token_file else [])
+        merge_clusters = _parse_csv_list(env.get(f"{prefix}MERGE_CLUSTERS")) or []
+        merge_primary = (env.get(f"{prefix}MERGE_PRIMARY") or "").strip().lower() in ("1", "true", "yes")
+        tz_name = (env.get(f"{prefix}TIMEZONE") or DEFAULT_TIMEZONE).strip() or DEFAULT_TIMEZONE
+        if not (token_file or user):
+            return None
+        return {
+            "slot": slot_id,
+            "user": user,
+            "token_file": token_file,
+            "primary_calendar_id": primary_cal_id or (cal_ids[0] if cal_ids else "primary"),
+            "calendar_ids": cal_ids or [primary_cal_id or "primary"],
+            "merge_clusters": [_sanitize_slug(c) for c in merge_clusters if c.strip()],
+            "merge_primary": merge_primary,
+            "timezone": tz_name,
+        }
+
+    for idx in range(1, 21):
+        acct = _read(idx, f"AIM_GCAL_{idx}_")
+        if acct is not None:
+            accounts.append(acct)
+
+    legacy = _read("single", "AIM_GCAL_")
+    if legacy is not None:
+        if not any(a["user"].lower() == legacy["user"].lower() and legacy["user"] for a in accounts):
+            accounts.append(legacy)
+
+    return accounts
+
+
+def load_gcal_config_from_env(
+    env: Optional[Dict[str, str]] = None,
+    account: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Loads a single Google Calendar account config (matching `--account` or first configured account)."""
+    accounts = load_gcal_accounts_from_env(env)
+    if account:
+        needle = account.strip().lower()
+        for acct in accounts:
+            u = str(acct.get("user") or "").lower()
+            if (
+                str(acct.get("slot")).lower() == needle
+                or u == needle
+                or (u and u.split("@", 1)[0] == needle)
+            ):
+                return acct
+        raise RuntimeError(f"No configured Google Calendar account matched '{account}'.")
+
+    if accounts:
+        return accounts[0]
 
     return {
-        "token_file": token_file,
-        "user": user,
-        "primary_calendar_id": primary_cal_id,
-        "calendar_ids": cal_ids,
-        "merge_clusters": [_sanitize_slug(c) for c in merge_clusters if c.strip()],
-        "merge_primary": merge_primary,
-        "timezone": tz_name,
+        "slot": None,
+        "token_file": "",
+        "user": "",
+        "primary_calendar_id": "primary",
+        "calendar_ids": [],
+        "merge_clusters": [],
+        "merge_primary": False,
+        "timezone": DEFAULT_TIMEZONE,
     }
 
 
@@ -703,6 +757,7 @@ def main() -> int:
         description="A.I.M. Calendar — Bi-Directional Google Calendar Sync & Action CLI."
     )
     parser.add_argument("--token-file", default=None, help="Path to Google Calendar OAuth token JSON.")
+    parser.add_argument("--account", default=None, help="Select a specific Google Calendar account by email, username prefix, or slot number.")
     sub = parser.add_subparsers(dest="command", required=True)
 
     p_cals = sub.add_parser("calendars", help="List all calendars in the authorized Google account.")
@@ -765,8 +820,82 @@ def main() -> int:
     p_del.add_argument("--json", action="store_true", dest="as_json")
 
     args = parser.parse_args()
-    cfg = load_gcal_config_from_env()
-    token = resolve_gcal_access_token(token_file=args.token_file)
+
+    if args.command == "sync" and not args.token_file and not args.account:
+        all_accounts = load_gcal_accounts_from_env()
+        if not all_accounts:
+            # Fallback to direct env token if provided
+            all_accounts = [load_gcal_config_from_env()]
+        agg: Dict[str, Any] = {
+            "accounts_synced": 0,
+            "calendars_synced": 0,
+            "events_fetched": 0,
+            "events_active_total": 0,
+            "events_cancelled": 0,
+            "notes_written": 0,
+            "synced_vaults": [],
+            "errors": 0,
+        }
+        for acct_cfg in all_accounts:
+            tok = resolve_gcal_access_token(token_file=acct_cfg.get("token_file") or None)
+            if args.all_calendars:
+                t_ids = [c["id"] for c in list_calendars(tok)]
+            elif args.calendar_id:
+                t_ids = args.calendar_id
+            else:
+                t_ids = acct_cfg["calendar_ids"] or ["primary"]
+            m_clusters = (
+                _parse_csv_list(args.merge_clusters)
+                if args.merge_clusters is not None
+                else acct_cfg["merge_clusters"]
+            )
+            m_primary_dir = (
+                "conversations/daily_notes"
+                if (args.merge_primary or acct_cfg["merge_primary"])
+                else None
+            )
+            r = sync_google_calendars(
+                tok,
+                t_ids,
+                merge_clusters=m_clusters,
+                merge_primary_notes_dir=m_primary_dir,
+                full_resync=args.full_resync,
+                dry_run=args.dry_run,
+            )
+            agg["accounts_synced"] += 1
+            agg["calendars_synced"] += r["calendars_synced"]
+            agg["events_fetched"] += r["events_fetched"]
+            agg["events_active_total"] += r["events_active_total"]
+            agg["events_cancelled"] += r["events_cancelled"]
+            agg["notes_written"] += r["notes_written"]
+            agg["synced_vaults"].extend(r.get("synced_vaults") or [])
+            agg["errors"] += r["errors"]
+
+        if args.index_lancedb and not args.dry_run:
+            from core.ingest_to_lancedb import ingest_daily_notes
+
+            indexed_chunks = 0
+            for v in agg["synced_vaults"]:
+                if os.path.isdir(v["notes_dir"]):
+                    indexed_chunks += ingest_daily_notes(
+                        input_dir=v["notes_dir"],
+                        namespace=f"gcal:{v['slug']}",
+                    )
+            agg["lancedb_chunks_indexed"] = indexed_chunks
+
+        if args.as_json:
+            print(json.dumps(agg))
+        else:
+            print(
+                f"Google Calendar sync complete: accounts={agg['accounts_synced']} "
+                f"calendars={agg['calendars_synced']} fetched={agg['events_fetched']} "
+                f"active_total={agg['events_active_total']} cancelled={agg['events_cancelled']} "
+                f"notes_written={agg['notes_written']} errors={agg['errors']}"
+            )
+        return 0 if agg["errors"] == 0 else 1
+
+    cfg = load_gcal_config_from_env(account=args.account)
+    token = resolve_gcal_access_token(token_file=args.token_file or cfg.get("token_file") or None)
 
     if args.command == "calendars":
         cals = list_calendars(token)

@@ -323,8 +323,9 @@ class TestGCalClientAndWizard(unittest.TestCase):
         env_path = os.path.join(self.test_dir, ".env")
         output_lines = []
         fake_client = {"client_id": "cid", "client_secret": "csec", "source": "mock_creds.json"}
+        inputs = iter(["1", "team@work.example.com"])
         with patch("core.wizards.gcal_wizard.discover_google_oauth_client", return_value=fake_client), \
-             patch("builtins.input", return_value="team@work.example.com") as mock_inp, \
+             patch("builtins.input", side_effect=lambda prompt="": next(inputs)) as mock_inp, \
              patch("core.wizards.gcal_wizard.run_google_oauth_browser_flow", return_value={"ok": False, "error": "cancelled_in_test"}):
             rc = onboard_mod.main(
                 ["gcal", "--env-file", env_path],
@@ -337,6 +338,65 @@ class TestGCalClientAndWizard(unittest.TestCase):
         joined = "\n".join(output_lines)
         self.assertIn("Google Calendar Onboarding Wizard", joined)
         self.assertIn("cancelled_in_test", joined)
+
+    def test_multi_account_slots_discovery_and_blank_isolated_default(self):
+        """Multi-account GCal slots coexist cleanly; blank cluster prompt stays isolated-only; UTC defaults to America/New_York."""
+        from core.gcal_client import load_gcal_accounts_from_env, load_gcal_config_from_env
+        from core.wizards.gcal_wizard import discover_known_google_accounts
+
+        env_path = os.path.join(self.test_dir, ".env")
+        token_dir = os.path.join(self.test_dir, "tokens")
+        os.makedirs(token_dir, exist_ok=True)
+        store = EnvStore(env_path)
+
+        # Pre-seed 2 IMAP Google accounts + 1 parked OAuth token (brianv1981)
+        store.upsert_imap_account(host="imap.gmail.com", user="team@work.example.com", auth="oauth2", token_file=self.token_path, name="team_work")
+        store.upsert_imap_account(host="imap.gmail.com", user="ops@example.com", auth="oauth2", token_file=self.token_path, name="ops_work")
+        with open(os.path.join(token_dir, "google_brianv1981_gmail.com.json"), "w", encoding="utf-8") as f:
+            json.dump({"provider": "google", "email": "owner@example.com"}, f)
+
+        known = discover_known_google_accounts(store, token_dir=token_dir)
+        self.assertEqual(known, ["team@work.example.com", "ops@example.com", "owner@example.com"])
+
+        # Add Slot 1 (team_work) and Slot 2 (ops_work) via interactive flow with BLANK cluster prompt and UTC tz
+        tok2 = os.path.join(token_dir, "google_gcal_ops_example.com.json")
+        shutil.copy(self.token_path, tok2)
+
+        sess = MagicMock()
+        sess.get.return_value = _mock_response(
+            {
+                "items": [
+                    {"id": "en.usa#holiday@group.v.calendar.google.com", "summary": "Holidays in United States", "primary": False, "accessRole": "reader", "timeZone": "UTC"},
+                    {"id": "ops@example.com", "summary": "Acme Services Schedule", "primary": True, "accessRole": "owner", "timeZone": "UTC"},
+                ]
+            }
+        )
+        wiz = GCalWizard(http_session_factory=lambda: sess, token_dir=token_dir)
+        # First add Slot 1 directly via apply, then add Slot 2 interactively choosing known account #2!
+        r1 = wiz.apply({"user": "team@work.example.com", "token_file": self.token_path, "calendar_ids": ["team@work.example.com"]}, store)
+        self.assertEqual(r1["slot"], 1)
+
+        # Interactive answers: action=1 (add), pick known #2 (ops_work), cal #1 (primary sorted first!), blank clusters (isolated!), blank tz (America/New_York!), pull=n, action=5 (exit)
+        answers = iter(["1", "2", "1", "", "", "n", "5"])
+        lines = []
+        fake_client = {"client_id": "cid", "client_secret": "csec", "source": "mock_creds.json"}
+        with patch("core.wizards.gcal_wizard.discover_google_oauth_client", return_value=fake_client), \
+             patch("core.wizards.gcal_wizard.run_google_oauth_browser_flow", return_value={"ok": True, "email": "ops@example.com", "token_file": tok2}):
+            rc = wiz.run_interactive(store, input_fn=lambda p="": next(answers), output_fn=lines.append)
+
+        self.assertEqual(rc, 0)
+        env_loaded = store.load()
+        accts = load_gcal_accounts_from_env(env_loaded)
+        self.assertEqual(len(accts), 2)
+        self.assertEqual(accts[0]["user"], "team@work.example.com")
+        self.assertEqual(accts[1]["user"], "ops@example.com")
+        # Primary calendar sorted first, blank cluster prompt = strictly isolated ([]), UTC -> America/New_York!
+        self.assertEqual(accts[1]["calendar_ids"], ["ops@example.com"])
+        self.assertEqual(accts[1]["merge_clusters"], [])
+        self.assertEqual(accts[1]["timezone"], "America/New_York")
+
+        picked = load_gcal_config_from_env(env_loaded, account="ops_work")
+        self.assertEqual(picked["user"], "ops@example.com")
 
 
 if __name__ == "__main__":

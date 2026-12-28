@@ -294,7 +294,7 @@ sync_gcal() {
         return 0
     fi
 
-    if [ -z "${AIM_GCAL_TOKEN_FILE:-}" ] && [ -z "${AIM_GOOGLE_ACCESS_TOKEN:-}" ]; then
+    if [ -z "${AIM_GCAL_TOKEN_FILE:-}" ] && [ -z "${AIM_GCAL_1_TOKEN_FILE:-}" ] && [ -z "${AIM_GOOGLE_ACCESS_TOKEN:-}" ]; then
         echo 0
         return 0
     fi

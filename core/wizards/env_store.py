@@ -17,6 +17,15 @@ from typing import Dict, List, Optional, Tuple, Union
 KEY_LINE_RE = re.compile(r"^(?P<prefix>\s*(?:export\s+)?)(?P<key>[A-Za-z_][A-Za-z0-9_]*)\s*=(?P<rest>.*)$")
 
 IMAP_SLOT_SUFFIXES = ("NAME", "HOST", "PORT", "USER", "PASSWORD", "AUTH", "TOKEN_FILE", "FOLDERS")
+GCAL_SLOT_SUFFIXES = (
+    "USER",
+    "TOKEN_FILE",
+    "CALENDAR_IDS",
+    "PRIMARY_CALENDAR_ID",
+    "MERGE_CLUSTERS",
+    "MERGE_PRIMARY",
+    "TIMEZONE",
+)
 
 
 def mask_secret(value: str) -> str:
@@ -311,5 +320,112 @@ class EnvStore:
             return False
         prefix = "AIM_IMAP_" if str(slot) == "single" else f"AIM_IMAP_{int(slot)}_"
         updates: Dict[str, Optional[str]] = {f"{prefix}{suffix}": None for suffix in IMAP_SLOT_SUFFIXES}
+        self.set_values(updates)
+        return True
+
+    # ------------------------------------------------------------------
+    # Indexed Google Calendar Slot Helpers (AIM_GCAL_1..20_* + legacy)
+    # ------------------------------------------------------------------
+
+    def list_gcal_slots(self) -> List[Dict[str, object]]:
+        """Lists all configured Google Calendar accounts (indexed AIM_GCAL_1..20_* plus legacy AIM_GCAL_*)."""
+        env = self.load()
+        slots: List[Dict[str, object]] = []
+
+        def _parse_slot(slot_id: Union[int, str], prefix: str) -> Optional[Dict[str, object]]:
+            user = env.get(f"{prefix}USER", "").strip()
+            token_file = env.get(f"{prefix}TOKEN_FILE", "").strip()
+            cal_ids_raw = env.get(f"{prefix}CALENDAR_IDS", "").strip()
+            primary_cal = env.get(f"{prefix}PRIMARY_CALENDAR_ID", "").strip()
+            merge_clusters_raw = env.get(f"{prefix}MERGE_CLUSTERS", "").strip()
+            merge_primary = env.get(f"{prefix}MERGE_PRIMARY", "").strip().lower() in ("1", "true", "yes")
+            tz_name = env.get(f"{prefix}TIMEZONE", "").strip() or "America/New_York"
+            if not (user or token_file or cal_ids_raw):
+                return None
+            cal_ids = [x.strip() for x in cal_ids_raw.split(",") if x.strip()] if cal_ids_raw else ([primary_cal] if primary_cal else [])
+            merge_clusters = [x.strip() for x in merge_clusters_raw.split(",") if x.strip()] if merge_clusters_raw else []
+            return {
+                "slot": slot_id,
+                "user": user,
+                "token_file": token_file or None,
+                "has_token_file": bool(token_file and os.path.isfile(token_file)),
+                "calendar_ids": cal_ids,
+                "primary_calendar_id": primary_cal or (cal_ids[0] if cal_ids else "primary"),
+                "merge_clusters": merge_clusters,
+                "merge_primary": merge_primary,
+                "timezone": tz_name,
+            }
+
+        for idx in range(1, 21):
+            parsed = _parse_slot(idx, f"AIM_GCAL_{idx}_")
+            if parsed is not None:
+                slots.append(parsed)
+
+        legacy = _parse_slot("single", "AIM_GCAL_")
+        if legacy is not None:
+            slots.append(legacy)
+
+        return slots
+
+    def next_free_gcal_slot(self) -> int:
+        used = {s["slot"] for s in self.list_gcal_slots() if isinstance(s["slot"], int)}
+        for idx in range(1, 21):
+            if idx not in used:
+                return idx
+        raise ValueError("Maximum of 20 indexed AIM_GCAL_<N> accounts reached.")
+
+    def upsert_gcal_account(
+        self,
+        *,
+        user: str,
+        token_file: str,
+        calendar_ids: List[str],
+        primary_calendar_id: str = "primary",
+        merge_clusters: Optional[List[str]] = None,
+        merge_primary: Optional[bool] = None,
+        timezone_str: str = "America/New_York",
+        slot: Optional[Union[int, str]] = None,
+    ) -> Union[int, str]:
+        """Adds or updates a Google Calendar account slot in `.env` and returns the slot ID."""
+        if slot is None:
+            existing_match = next(
+                (s["slot"] for s in self.list_gcal_slots() if str(s.get("user") or "").lower() == user.strip().lower()),
+                None,
+            )
+            target_slot: Union[int, str] = existing_match if existing_match is not None else self.next_free_gcal_slot()
+        elif str(slot) == "single":
+            target_slot = "single"
+        else:
+            target_slot = int(slot)
+            if target_slot < 1 or target_slot > 20:
+                raise ValueError("GCal slot must be between 1 and 20.")
+
+        prefix = "AIM_GCAL_" if target_slot == "single" else f"AIM_GCAL_{target_slot}_"
+        clean_cals = [c.strip() for c in calendar_ids if c and c.strip()] or [primary_calendar_id or "primary"]
+        clean_clusters = [c.strip() for c in (merge_clusters or []) if c and c.strip()]
+        updates: Dict[str, Optional[str]] = {
+            f"{prefix}USER": user.strip(),
+            f"{prefix}TOKEN_FILE": token_file.strip(),
+            f"{prefix}CALENDAR_IDS": ",".join(clean_cals),
+            f"{prefix}PRIMARY_CALENDAR_ID": (primary_calendar_id or clean_cals[0]).strip(),
+            f"{prefix}MERGE_CLUSTERS": ",".join(clean_clusters),
+            f"{prefix}TIMEZONE": (timezone_str or "America/New_York").strip(),
+        }
+        if merge_primary is not None:
+            updates[f"{prefix}MERGE_PRIMARY"] = "1" if merge_primary else "0"
+
+        self.set_values(
+            updates,
+            section_header=f"A.I.M. Calendar Google Calendar ({target_slot})",
+        )
+        return target_slot
+
+    def remove_gcal_account(self, slot: Union[int, str]) -> bool:
+        """Removes all keys belonging to a Google Calendar slot from `.env`."""
+        existing = [s for s in self.list_gcal_slots() if str(s["slot"]) == str(slot)]
+        if not existing:
+            return False
+        prefix = "AIM_GCAL_" if str(slot) == "single" else f"AIM_GCAL_{int(slot)}_"
+        updates: Dict[str, Optional[str]] = {f"{prefix}{suffix}": None for suffix in GCAL_SLOT_SUFFIXES}
         self.set_values(updates)
         return True
