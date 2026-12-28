@@ -42,6 +42,12 @@ GOOGLE_IMAP_SCOPES = (
     "https://www.googleapis.com/auth/userinfo.email",
 )
 
+# Google Calendar full read/write scope (history pull + scheduling + edits + reminders)
+GOOGLE_CALENDAR_SCOPES = (
+    "https://www.googleapis.com/auth/calendar",
+    "https://www.googleapis.com/auth/userinfo.email",
+)
+
 DEFAULT_TOKEN_DIR = "conversations/.oauth_tokens"
 
 
@@ -273,6 +279,7 @@ def run_google_oauth_browser_flow(
     scopes: Tuple[str, ...] = GOOGLE_IMAP_SCOPES,
     login_hint: str = "",
     token_dir: str = DEFAULT_TOKEN_DIR,
+    token_provider_prefix: str = "google",
     auth_uri: str = GOOGLE_AUTH_URI,
     token_uri: str = GOOGLE_TOKEN_URI,
     userinfo_uri: str = GOOGLE_USERINFO_URI,
@@ -427,7 +434,11 @@ def run_google_oauth_browser_flow(
     if not detected_email:
         return {"ok": False, "error": "Authorized successfully, but could not determine email address. Supply login_hint."}
 
-    token_path = default_token_file_path(detected_email, token_dir=token_dir, provider="google")
+    token_path = default_token_file_path(
+        detected_email,
+        token_dir=token_dir,
+        provider=token_provider_prefix,
+    )
     now_ts = int(time.time())
     token_record = {
         "provider": "google",

@@ -288,6 +288,31 @@ sync_emails() {
     echo "$ingested"
 }
 
+sync_gcal() {
+    if [ "$DRY_RUN" = "1" ] || [ "$USE_LOCAL_MOCK" = "1" ]; then
+        echo 0
+        return 0
+    fi
+
+    if [ -z "${AIM_GCAL_TOKEN_FILE:-}" ] && [ -z "${AIM_GOOGLE_ACCESS_TOKEN:-}" ]; then
+        echo 0
+        return 0
+    fi
+
+    if [ ! -f "${REPO_ROOT}/core/gcal_client.py" ]; then
+        echo 0
+        return 0
+    fi
+
+    log "[GCAL] Starting incremental Google Calendar sync (core/gcal_client.py sync)..."
+    local gcal_json
+    gcal_json="$(cd "$REPO_ROOT" && "$PYTHON_BIN" "core/gcal_client.py" sync --index-lancedb --json 2>> "$LOG_FILE" | tail -n 1 || echo '{"events_fetched": 0}')"
+    local fetched
+    fetched="$("$PYTHON_BIN" -c 'import json,sys; print(int(json.loads(sys.argv[1]).get("events_fetched",0)))' "$gcal_json" 2>/dev/null || echo 0)"
+    log "[GCAL] Google Calendar sync finished. Events updated: $fetched"
+    echo "$fetched"
+}
+
 consume_delta_pending() {
     local marker_file="${LOCAL_DELTA_INBOX_DIR}/.pending_pipeline.json"
     local lock_file="${LOCAL_DELTA_INBOX_DIR}/.pending_pipeline.lock"
@@ -487,10 +512,16 @@ run_cycle() {
     email_diff="$(sync_emails | tail -n 1)"
     new_emails=$(( new_emails + email_diff ))
 
-    # Trigger downstream pipelines if new data was detected
-    trigger_downstream_pipelines "$new_sms" "$new_audio" "$new_emails" "${delta_sms:-0}" "${delta_audio:-0}"
+    # Sync Google Calendar sources (if configured in .env)
+    local new_gcal=0
+    local gcal_diff
+    gcal_diff="$(sync_gcal | tail -n 1)"
+    new_gcal=$(( new_gcal + gcal_diff ))
 
-    log "[CYCLE COMPLETE] Sync summary: SMS files: +$new_sms | Audio files: +$new_audio | Delta: +${delta_sms:-0} recs / +${delta_audio:-0} audio | Emails: +$new_emails"
+    # Trigger downstream pipelines if new data was detected
+    trigger_downstream_pipelines "$new_sms" "$new_audio" "$(( new_emails + new_gcal ))" "${delta_sms:-0}" "${delta_audio:-0}"
+
+    log "[CYCLE COMPLETE] Sync summary: SMS files: +$new_sms | Audio files: +$new_audio | Delta: +${delta_sms:-0} recs / +${delta_audio:-0} audio | Emails: +$new_emails | GCal: +$new_gcal"
 }
 
 # ------------------------------------------------------------------------------

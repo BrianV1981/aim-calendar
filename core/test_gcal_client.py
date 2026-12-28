@@ -1,0 +1,321 @@
+#!/usr/bin/env python3
+"""
+Unit tests for Bi-Directional Google Calendar Engine & Onboarding Wizard (Issue #35):
+  - core/gcal_client.py (reminders parsing, CRUD, paginated history + syncToken delta sync, 410 reset)
+  - core/wizards/gcal_wizard.py (Contract v1 status/schema/test/apply/disconnect + registration in core/onboard.py)
+  - core/calendar_sync.py (_get_gcal_access_token integration with AIM_GCAL_TOKEN_FILE)
+"""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from unittest.mock import MagicMock, patch
+
+from core.calendar_sync import _get_gcal_access_token
+from core.gcal_client import (
+    create_event,
+    delete_event,
+    format_gcal_event_for_daily_note,
+    list_calendars,
+    parse_reminders_spec,
+    sync_google_calendars,
+    update_event,
+)
+from core.wizards import get_wizard
+from core.wizards.env_store import EnvStore
+from core.wizards.gcal_wizard import GCalWizard
+
+
+def _mock_response(payload=None, status_code=200):
+    resp = MagicMock()
+    resp.status_code = status_code
+    resp.json.return_value = payload if payload is not None else {}
+
+    def _raise():
+        if status_code >= 400:
+            raise RuntimeError(f"HTTP {status_code}")
+
+    resp.raise_for_status.side_effect = _raise
+    return resp
+
+
+class TestGCalClientAndWizard(unittest.TestCase):
+    def setUp(self):
+        self.test_dir = tempfile.mkdtemp(prefix="aim_test_gcal_")
+        self.archive_dir = os.path.join(self.test_dir, "gcal_archive")
+        self.vault_dir = os.path.join(self.test_dir, "gcal")
+        self.clusters_dir = os.path.join(self.test_dir, "clusters")
+        self.manifest_path = os.path.join(self.archive_dir, ".gcal_sync_manifest.json")
+        self.token_path = os.path.join(self.test_dir, "google_gcal_jess.json")
+        with open(self.token_path, "w", encoding="utf-8") as f:
+            json.dump(
+                {
+                    "provider": "google",
+                    "email": "team@work.example.com",
+                    "client_id": "test-client",
+                    "client_secret": "test-secret",
+                    "access_token": "valid-access-token-123",
+                    "refresh_token": "refresh-token-xyz",
+                    "expires_at": int(time.time()) + 3600,
+                    "scopes": ["https://www.googleapis.com/auth/calendar"],
+                },
+                f,
+            )
+
+    def tearDown(self):
+        shutil.rmtree(self.test_dir, ignore_errors=True)
+
+    def test_parse_reminders_spec(self):
+        self.assertEqual(
+            parse_reminders_spec("30m, 1d"),
+            {
+                "useDefault": False,
+                "overrides": [
+                    {"method": "popup", "minutes": 30},
+                    {"method": "popup", "minutes": 1440},
+                ],
+            },
+        )
+        self.assertEqual(
+            parse_reminders_spec("15m:popup, 2h:email"),
+            {
+                "useDefault": False,
+                "overrides": [
+                    {"method": "popup", "minutes": 15},
+                    {"method": "email", "minutes": 120},
+                ],
+            },
+        )
+        self.assertEqual(parse_reminders_spec("default"), {"useDefault": True})
+        self.assertEqual(parse_reminders_spec("none"), {"useDefault": False, "overrides": []})
+        with self.assertRaises(ValueError):
+            parse_reminders_spec("bogus_unit")
+
+    def test_create_update_delete_events_with_reminders(self):
+        sess = MagicMock()
+        sess.post.return_value = _mock_response({"id": "ev_new_1", "summary": "Roof Wash — Oak St"})
+        sess.patch.return_value = _mock_response({"id": "ev_new_1", "summary": "Roof Wash — Oak St (Rescheduled)"})
+        sess.delete.return_value = _mock_response({}, status_code=204)
+
+        created = create_event(
+            "tok",
+            "team@work.example.com",
+            title="Roof Wash — Oak St",
+            start="2026-12-29T09:00",
+            duration_minutes=90,
+            location="123 Oak St, Clearwater FL",
+            description="Gate code #4321",
+            attendees=["client@example.org"],
+            reminders="30m:popup,1d:email",
+            http_session=sess,
+        )
+        self.assertEqual(created["id"], "ev_new_1")
+        post_body = sess.post.call_args.kwargs["json"]
+        self.assertEqual(post_body["start"]["dateTime"], "2026-12-29T09:00:00")
+        self.assertEqual(post_body["end"]["dateTime"], "2026-12-29T10:30:00")
+        self.assertEqual(post_body["reminders"]["overrides"], [
+            {"method": "popup", "minutes": 30},
+            {"method": "email", "minutes": 1440},
+        ])
+        self.assertEqual(post_body["attendees"], [{"email": "client@example.org"}])
+
+        updated = update_event(
+            "tok",
+            "team@work.example.com",
+            "ev_new_1",
+            title="Roof Wash — Oak St (Rescheduled)",
+            start="2026-12-30T10:00",
+            end="2026-12-30T11:30",
+            reminders="15m",
+            http_session=sess,
+        )
+        self.assertEqual(updated["summary"], "Roof Wash — Oak St (Rescheduled)")
+        patch_body = sess.patch.call_args.kwargs["json"]
+        self.assertEqual(patch_body["reminders"]["overrides"], [{"method": "popup", "minutes": 15}])
+
+        self.assertTrue(delete_event("tok", "team@work.example.com", "ev_new_1", http_session=sess))
+        self.assertTrue(sess.delete.called)
+
+    def test_full_history_sync_incremental_delta_and_410_recovery(self):
+        ev1 = {
+            "id": "job_101",
+            "status": "confirmed",
+            "summary": "Soft Wash — 456 Pine Ave",
+            "location": "456 Pine Ave",
+            "description": "Tile roof + driveway",
+            "start": {"dateTime": "2026-12-20T09:00:00-05:00"},
+            "end": {"dateTime": "2026-12-20T11:00:00-05:00"},
+            "reminders": {"useDefault": False, "overrides": [{"method": "popup", "minutes": 30}]},
+        }
+        ev2 = {
+            "id": "job_102",
+            "status": "confirmed",
+            "summary": "Estimate — Bayshore Blvd",
+            "start": {"date": "2026-12-21"},
+            "end": {"date": "2026-12-22"},
+        }
+        ev1_edited = dict(ev1, summary="Soft Wash — 456 Pine Ave (Confirmed $850)")
+        ev2_cancelled = {"id": "job_102", "status": "cancelled"}
+
+        call_state = {"mode": "initial"}
+
+        def fake_get(url, headers=None, params=None, timeout=30):
+            if "calendarList" in url:
+                return _mock_response(
+                    {
+                        "items": [
+                            {
+                                "id": "team@work.example.com",
+                                "summary": "Alex Schedule",
+                                "primary": True,
+                                "accessRole": "owner",
+                                "timeZone": "America/New_York",
+                            }
+                        ]
+                    }
+                )
+            params = params or {}
+            if call_state["mode"] == "initial":
+                if not params.get("pageToken"):
+                    return _mock_response({"items": [ev1], "nextPageToken": "page2"})
+                return _mock_response({"items": [ev2], "nextSyncToken": "sync_tok_v1"})
+            if call_state["mode"] == "delta":
+                self.assertEqual(params.get("syncToken"), "sync_tok_v1")
+                return _mock_response({"items": [ev1_edited, ev2_cancelled], "nextSyncToken": "sync_tok_v2"})
+            if call_state["mode"] == "expired":
+                if params.get("syncToken") == "sync_tok_v2":
+                    return _mock_response({}, status_code=410)
+                return _mock_response({"items": [ev1_edited], "nextSyncToken": "sync_tok_v3"})
+            raise AssertionError(f"Unexpected mode: {call_state['mode']}")
+
+        sess = MagicMock()
+        sess.get.side_effect = fake_get
+
+        # 1. Initial paginated full history pull
+        r1 = sync_google_calendars(
+            "tok",
+            ["team@work.example.com"],
+            archive_dir=self.archive_dir,
+            vault_dir=self.vault_dir,
+            manifest_path=self.manifest_path,
+            merge_clusters=["business"],
+            clusters_dir=self.clusters_dir,
+            http_session=sess,
+        )
+        self.assertEqual(r1["calendars_synced"], 1)
+        self.assertEqual(r1["events_active_total"], 2)
+        self.assertEqual(r1["notes_written"], 2)
+
+        iso_note_20 = os.path.join(self.vault_dir, "Ops_Schedule", "daily_notes", "2026-12-20.md")
+        iso_note_21 = os.path.join(self.vault_dir, "Ops_Schedule", "daily_notes", "2026-12-21.md")
+        biz_note_20 = os.path.join(self.clusters_dir, "business", "daily_notes", "2026-12-20.md")
+        self.assertTrue(os.path.isfile(iso_note_20))
+        self.assertTrue(os.path.isfile(iso_note_21))
+        self.assertTrue(os.path.isfile(biz_note_20))
+        with open(iso_note_20, "r", encoding="utf-8") as f:
+            self.assertIn("Soft Wash — 456 Pine Ave", f.read())
+
+        # 2. Incremental delta sync: edit ev1, cancel ev2
+        call_state["mode"] = "delta"
+        r2 = sync_google_calendars(
+            "tok",
+            ["team@work.example.com"],
+            archive_dir=self.archive_dir,
+            vault_dir=self.vault_dir,
+            manifest_path=self.manifest_path,
+            merge_clusters=["business"],
+            clusters_dir=self.clusters_dir,
+            http_session=sess,
+        )
+        self.assertEqual(r2["events_active_total"], 1)
+        self.assertEqual(r2["events_cancelled"], 1)
+        with open(iso_note_20, "r", encoding="utf-8") as f:
+            self.assertIn("Confirmed $850", f.read())
+        self.assertFalse(os.path.exists(iso_note_21), "Cancelled sole event on 2026-12-21 should remove empty isolated note.")
+
+        # 3. HTTP 410 expired syncToken recovery
+        call_state["mode"] = "expired"
+        r3 = sync_google_calendars(
+            "tok",
+            ["team@work.example.com"],
+            archive_dir=self.archive_dir,
+            vault_dir=self.vault_dir,
+            manifest_path=self.manifest_path,
+            http_session=sess,
+        )
+        self.assertEqual(r3["errors"], 0)
+        self.assertEqual(r3["events_active_total"], 1)
+        with open(self.manifest_path, "r", encoding="utf-8") as f:
+            saved = json.load(f)
+        self.assertEqual(saved["calendars"]["team@work.example.com"]["sync_token"], "sync_tok_v3")
+
+    def test_gcal_wizard_registration_apply_test_and_calendar_sync_token(self):
+        self.assertIsNotNone(get_wizard("gcal"), "gcal wizard must be registered in core/wizards")
+
+        env_path = os.path.join(self.test_dir, ".env")
+        store = EnvStore(env_path)
+
+        sess = MagicMock()
+        sess.get.return_value = _mock_response(
+            {
+                "items": [
+                    {"id": "team@work.example.com", "summary": "Alex Schedule", "primary": True, "accessRole": "owner", "timeZone": "America/New_York"}
+                ]
+            }
+        )
+        wiz = GCalWizard(http_session_factory=lambda: sess)
+
+        self.assertEqual(wiz.status(store)["state"], "unconfigured")
+
+        res = wiz.apply(
+            {
+                "user": "team@work.example.com",
+                "token_file": self.token_path,
+                "calendar_ids": ["team@work.example.com"],
+                "primary_calendar_id": "team@work.example.com",
+                "merge_clusters": ["business"],
+            },
+            store,
+        )
+        self.assertTrue(res["ok"])
+        self.assertEqual(res["status"]["state"], "ready")
+
+        t_res = wiz.test({}, store)
+        self.assertTrue(t_res["ok"])
+        self.assertEqual(t_res["calendar_count"], 1)
+
+        # Verify core/calendar_sync.py seamlessly uses AIM_GCAL_TOKEN_FILE!
+        with patch.dict(os.environ, {"AIM_GCAL_TOKEN_FILE": self.token_path}, clear=False):
+            os.environ.pop("AIM_GOOGLE_ACCESS_TOKEN", None)
+            tok = _get_gcal_access_token()
+        self.assertEqual(tok, "valid-access-token-123")
+
+        disc = wiz.apply({"action": "disconnect"}, store)
+        self.assertTrue(disc["ok"])
+        self.assertEqual(disc["status"]["state"], "unconfigured")
+
+    def test_direct_cli_execution_without_pythonpath(self):
+        repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+        script_path = os.path.join(repo_root, "core", "gcal_client.py")
+        clean_env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+        proc = subprocess.run(
+            [sys.executable, script_path, "--help"],
+            capture_output=True,
+            text=True,
+            env=clean_env,
+            cwd=tempfile.gettempdir(),
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, f"stderr: {proc.stderr}")
+        self.assertIn("calendars", proc.stdout)
+        self.assertIn("create", proc.stdout)
+        self.assertIn("sync", proc.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -345,17 +345,31 @@ def export_ics_calendars(
 
 def _get_gcal_access_token(token_file: Optional[str] = None) -> Optional[str]:
     """
-    Loads and refreshes a Google OAuth2 access token from `token.json`
-    (or `AIM_GOOGLE_ACCESS_TOKEN` env var) if configured.
+    Loads and refreshes a Google OAuth2 access token from `AIM_GOOGLE_ACCESS_TOKEN`,
+    our zero-dependency OAuth token file (`AIM_GCAL_TOKEN_FILE` / `token_file`), or
+    legacy `google.oauth2.credentials` `token.json`.
     """
     env_token = os.environ.get("AIM_GOOGLE_ACCESS_TOKEN", "").strip()
     if env_token:
         return env_token
 
-    token_path = token_file or os.environ.get("AIM_GOOGLE_TOKEN_FILE", "token.json")
-    if not os.path.isfile(token_path):
+    token_path = (
+        token_file
+        or os.environ.get("AIM_GCAL_TOKEN_FILE", "").strip()
+        or os.environ.get("AIM_GOOGLE_TOKEN_FILE", "token.json")
+    )
+    if not token_path or not os.path.isfile(token_path):
         return None
 
+    # 1. Prefer our zero-dependency PKCE OAuth token format (Issue #29/#35)
+    try:
+        from core.wizards.oauth_flow import get_valid_access_token
+
+        return get_valid_access_token(token_path)
+    except Exception:
+        pass
+
+    # 2. Fallback to legacy google-auth Credentials JSON format
     try:
         from google.oauth2.credentials import Credentials
         from google.auth.transport.requests import Request
