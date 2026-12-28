@@ -48,6 +48,7 @@ _REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if _REPO_ROOT not in sys.path:
     sys.path.insert(0, _REPO_ROOT)
 
+from core.batch_diarize import SUPPORTED_AUDIO_EXTENSIONS, is_supported_audio_file
 from core.ingest_sms import parse_large_xml, sort_daily_notes
 
 SERVICE_NAME = "aim-calendar-receiver"
@@ -299,9 +300,10 @@ def process_delta_bundle(zip_path: str, device_id: str, config: ReceiverConfig) 
     Extracts and processes a verified delta bundle (serialized behind `_INGEST_LOCK`
     so multi-chunk burst uploads never race on Daily Notes or TalkerACR copies).
     - If `device_id` is in `config.prod_devices`, ingests SMS/MMS/Calls into production
-      `config.notes_dir` + `config.media_dir`, copies TalkerACR `.amr`/`.props/*.json`
-      into `config.audio_dir`, records pending pipeline counters for `sync_daemon.sh`,
-      and optionally cleans up the extracted staging directory to avoid 2x disk usage.
+      `config.notes_dir` + `config.media_dir`, copies TalkerACR / A.I.M. Recorder audio
+      (`.amr`/`.m4a`/`.ogg`) + `.props/*.json` into `config.audio_dir`, records pending
+      pipeline counters for `sync_daemon.sh`, and optionally cleans up the extracted
+      staging directory to avoid 2x disk usage.
     - Otherwise (dev/test devices), unpacks strictly into `config.staging_dir/<device_id>/`
       so development pushes never contaminate production Daily Notes or TalkerACR audio.
     """
@@ -350,7 +352,7 @@ def process_delta_bundle(zip_path: str, device_id: str, config: ReceiverConfig) 
                     dst_f = os.path.join(dest_sub, fname)
                     if not os.path.exists(dst_f):
                         shutil.copy2(src_f, dst_f)
-                        if fname.lower().endswith(".amr"):
+                        if is_supported_audio_file(fname):
                             audio_copied += 1
 
         if xml_ingested > 0 or audio_copied > 0:

@@ -53,13 +53,13 @@ ENTRY_HEADER_RE = re.compile(
 MEDIA_REF_RE = re.compile(r"\(\.\./media/([^)]+)\)")
 
 
-def _safe_count_files(directory: str, suffix: str = "") -> int:
+def _safe_count_files(directory: str, suffix: object = "") -> int:
     if not directory or not os.path.isdir(directory):
         return 0
     try:
         if not suffix:
             return sum(1 for e in os.scandir(directory) if e.is_file() and not e.name.startswith("."))
-        return sum(1 for e in os.scandir(directory) if e.is_file() and e.name.endswith(suffix))
+        return sum(1 for e in os.scandir(directory) if e.is_file() and e.name.lower().endswith(suffix))
     except OSError:
         return 0
 
@@ -70,7 +70,7 @@ def _classify_entry_type(kind_label: str) -> str:
         return "gcal"
     if "email" in low:
         return "email"
-    if "call" in low or "transcript" in low or "diarized" in low:
+    if "call" in low or "transcript" in low or "diarized" in low or "memo" in low:
         return "call"
     if "mms" in low:
         return "mms"
@@ -321,7 +321,7 @@ class WebUIContext:
             "version": version,
             "counts": {
                 "daily_notes": _safe_count_files(os.path.join(conv, "daily_notes"), ".md"),
-                "talker_audio": _safe_count_files(os.path.join(self.repo_root, "TalkerACR", "All"), ".amr"),
+                "talker_audio": _safe_count_files(os.path.join(self.repo_root, "TalkerACR", "All"), (".amr", ".m4a", ".ogg")),
                 "draft_transcripts": _safe_count_files(conv, ".md"),
                 "diarized_transcripts": _safe_count_files(os.path.join(self.repo_root, "conversations_diarized"), ".md"),
                 "media_files": _safe_count_files(os.path.join(conv, "media")),

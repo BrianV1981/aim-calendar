@@ -1,4 +1,5 @@
 import os
+import json
 import xml.etree.ElementTree as ET
 from datetime import datetime
 from collections import defaultdict
@@ -510,17 +511,51 @@ def ingest_xml_directory(
     return files_parsed
 
 
+def _format_bookmark_mmss(offset_ms):
+    try:
+        total_sec = max(0, int(round(int(offset_ms) / 1000.0)))
+    except (TypeError, ValueError):
+        total_sec = 0
+    hours, rem = divmod(total_sec, 3600)
+    minutes, seconds = divmod(rem, 60)
+    if hours > 0:
+        return f"{hours:02d}:{minutes:02d}:{seconds:02d}"
+    return f"{minutes:02d}:{seconds:02d}"
+
+
+def _extract_markdown_section(text, heading):
+    """Extracts body lines under a `## <heading>` block up to the next `#` heading."""
+    lines = text.splitlines()
+    collecting = False
+    collected = []
+    target = f"## {heading}".lower()
+    for line in lines:
+        s = line.strip()
+        if s.lower() == target:
+            collecting = True
+            continue
+        if collecting:
+            if s.startswith("#"):
+                break
+            if s:
+                collected.append(s)
+    return collected
+
+
 def ingest_diarized_transcripts(
     transcripts_dir="conversations_diarized",
     output_dir="conversations/daily_notes",
     manifest_path=None,
     force=False,
     dry_run=False,
-    max_preview_lines=4
+    max_preview_lines=4,
+    props_dir=None,
 ):
     """
-    Chronologically links and interleaves diarized call transcripts from
+    Chronologically links and interleaves diarized call & voice memo transcripts from
     `conversations_diarized/*.md` into `conversations/daily_notes/YYYY-MM-DD.md`.
+    Supports both legacy TalkerACR transcripts and A.I.M. Recorder Schema v2 sidecars
+    (source_type cellular|voip|memo, notes, and timestamped bookmarks).
     """
     import re
     if not os.path.exists(transcripts_dir):
@@ -528,6 +563,11 @@ def ingest_diarized_transcripts(
 
     if manifest_path is None:
         manifest_path = os.path.join(output_dir, ".processed_transcripts_manifest.json")
+
+    if props_dir is None:
+        candidate_props = os.path.join(os.path.dirname(os.path.abspath(transcripts_dir)), "TalkerACR", "All", ".props")
+        if os.path.isdir(candidate_props):
+            props_dir = candidate_props
 
     manifest = load_manifest(manifest_path)
     recorded_transcripts = manifest.get("transcripts", {})
@@ -556,6 +596,10 @@ def ingest_diarized_transcripts(
         contact_raw = None
         duration_raw = "unknown"
         platform_raw = "phone"
+        source_type_raw = ""
+        voip_app_raw = ""
+
+        pre_transcript = content.split("# Transcript", 1)[0] if "# Transcript" in content else content
 
         if content.startswith("---"):
             parts = content.split("---", 2)
@@ -574,17 +618,81 @@ def ingest_diarized_transcripts(
                             duration_raw = v
                         elif k == "platform":
                             platform_raw = v
+                        elif k == "source_type":
+                            source_type_raw = v.lower()
+                        elif k == "voip_app":
+                            voip_app_raw = v
 
-        # Fallback to filename pattern: <platform>_<YYYYMMDD-HHMMSS>_<contact>.md
+        # Extract inline Notes & Bookmarks sections from markdown (if present)
+        notes_lines = _extract_markdown_section(pre_transcript, "Notes")
+        notes_text = " ".join(notes_lines).strip()
+        bookmark_entries = []
+        for b_line in _extract_markdown_section(pre_transcript, "Bookmarks"):
+            cleaned_b = b_line.lstrip("-* ").strip()
+            if cleaned_b:
+                bookmark_entries.append(cleaned_b)
+
+        # Fallback / enrichment from Schema v2 .props/<stem>.json sidecar if present
         base_no_ext = os.path.splitext(fname)[0]
-        m = re.match(r"^([a-zA-Z0-9]+)_(\d{8}-\d{6})(?:_(.*))?$", base_no_ext)
-        if m:
+        if props_dir:
+            sidecar_path = os.path.join(props_dir, f"{base_no_ext}.json")
+            if os.path.isfile(sidecar_path):
+                try:
+                    with open(sidecar_path, "r", encoding="utf-8") as sf:
+                        sc = json.load(sf)
+                    if isinstance(sc, dict):
+                        if not source_type_raw and sc.get("source_type"):
+                            source_type_raw = str(sc["source_type"]).strip().lower()
+                        if not voip_app_raw and sc.get("voip_app"):
+                            voip_app_raw = str(sc["voip_app"]).strip()
+                        if (not contact_raw or contact_raw == "unknown"):
+                            cname = str(sc.get("contact_name") or sc.get("name") or "").strip()
+                            pnum = str(sc.get("phone_number") or sc.get("phone") or "").strip()
+                            if cname and pnum and cname != pnum:
+                                contact_raw = f"{cname} ({pnum})"
+                            elif cname or pnum:
+                                contact_raw = cname or pnum
+                        if duration_raw in ("unknown", "") and sc.get("duration_ms") is not None:
+                            duration_raw = f"{int(sc['duration_ms']) / 1000:.2f}s"
+                        if not notes_text and sc.get("notes"):
+                            notes_text = " ".join(str(sc["notes"]).split())
+                        if not bookmark_entries and isinstance(sc.get("bookmarks"), list):
+                            bms = sorted(
+                                [b for b in sc["bookmarks"] if isinstance(b, dict) and str(b.get("label") or "").strip()],
+                                key=lambda b: int(b.get("offset_ms", 0)),
+                            )
+                            for b in bms:
+                                ts_lbl = _format_bookmark_mmss(b.get("offset_ms", 0))
+                                lbl = " ".join(str(b.get("label") or "").split())
+                                bookmark_entries.append(f"[{ts_lbl}] {lbl}")
+                except Exception:
+                    pass
+
+        # Fallback to filename patterns:
+        #   voip_<app>_<YYYYMMDD-HHMMSS>_<contact>.md
+        #   <platform>_<YYYYMMDD-HHMMSS>_<contact>.md
+        m_voip = re.match(r"^voip_([a-zA-Z0-9-]+)_(\d{8}-\d{6})(?:_(.*))?$", base_no_ext)
+        m_std = re.match(r"^([a-zA-Z0-9-]+)_(\d{8}-\d{6})(?:_(.*))?$", base_no_ext)
+        if m_voip:
             if not platform_raw or platform_raw == "unknown":
-                platform_raw = m.group(1)
+                platform_raw = "voip"
+            if not source_type_raw:
+                source_type_raw = "voip"
+            if not voip_app_raw:
+                voip_app_raw = m_voip.group(1)
             if not date_raw or date_raw == "unknown":
-                date_raw = m.group(2)
+                date_raw = m_voip.group(2)
             if not contact_raw or contact_raw in ("unknown", ""):
-                contact_raw = (m.group(3) or "Unknown").lstrip("_")
+                contact_raw = (m_voip.group(3) or "Unknown").lstrip("_")
+        elif m_std:
+            if not platform_raw or platform_raw == "unknown":
+                platform_raw = m_std.group(1)
+            if not source_type_raw and platform_raw == "memo":
+                source_type_raw = "memo"
+            if not date_raw or date_raw == "unknown":
+                date_raw = m_std.group(2)
+            if not contact_raw or contact_raw in ("unknown", ""):
+                contact_raw = (m_std.group(3) or "Unknown").lstrip("_")
 
         if not date_raw:
             continue
@@ -611,11 +719,24 @@ def ingest_diarized_transcripts(
                         break
 
         rel_path = os.path.relpath(t_path, output_dir)
+        if source_type_raw == "memo" or platform_raw == "memo":
+            label = "Voice Memo"
+        elif source_type_raw == "voip" or platform_raw == "voip":
+            label = f"VoIP Call Transcript ({voip_app_raw})" if voip_app_raw else "VoIP Call Transcript"
+        else:
+            label = "Audio Call Transcript"
+
         header = (
-            f"**[{time_str}] Audio Call Transcript** ({contact_display}) "
+            f"**[{time_str}] {label}** ({contact_display}) "
             f"(Duration: {duration_raw}) — [Full Transcript]({rel_path})"
         )
-        entry_lines = [header] + preview_lines
+        meta_lines = []
+        if notes_text:
+            meta_lines.append(f"  > Notes: {notes_text}")
+        for bm_str in bookmark_entries:
+            meta_lines.append(f"  > Bookmark {bm_str}")
+
+        entry_lines = [header] + meta_lines + preview_lines
         full_content = "\n".join(entry_lines)
 
         if not dry_run:

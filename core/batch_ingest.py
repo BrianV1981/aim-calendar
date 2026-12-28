@@ -1,8 +1,10 @@
 import argparse
 import json
 import os
+import re
 import sys
 import traceback
+from datetime import datetime, timezone
 
 _REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if _REPO_ROOT not in sys.path:
@@ -12,6 +14,7 @@ from core.batch_diarize import (
     DEFAULT_CHUNK_SECONDS,
     DEFAULT_CPU_THREADS,
     MIN_CHUNK_AUDIO_SECONDS,
+    SUPPORTED_AUDIO_EXTENSIONS,
     cleanup_stale_temp_wavs,
     compute_chunk_windows,
     extract_wav_chunk,
@@ -33,34 +36,179 @@ def setup_directories(output_dir=OUTPUT_DIR):
         os.makedirs(output_dir)
 
 
+def format_bookmark_offset(offset_ms):
+    """Formats a bookmark offset in milliseconds as MM:SS (or HH:MM:SS for >= 1 hour)."""
+    try:
+        total_sec = max(0, int(round(int(offset_ms) / 1000.0)))
+    except (TypeError, ValueError):
+        total_sec = 0
+    hours, rem = divmod(total_sec, 3600)
+    minutes, seconds = divmod(rem, 60)
+    if hours > 0:
+        return f"{hours:02d}:{minutes:02d}:{seconds:02d}"
+    return f"{minutes:02d}:{seconds:02d}"
+
+
+def normalize_bookmarks(raw_bookmarks):
+    """Normalizes and chronologically sorts Schema v2 sidecar bookmarks."""
+    cleaned = []
+    if not isinstance(raw_bookmarks, list):
+        return cleaned
+    for item in raw_bookmarks:
+        if not isinstance(item, dict):
+            continue
+        label = " ".join(str(item.get("label") or "").split())
+        if not label:
+            continue
+        try:
+            offset_ms = max(0, int(item.get("offset_ms", 0)))
+        except (TypeError, ValueError):
+            offset_ms = 0
+        cleaned.append(
+            {
+                "offset_ms": offset_ms,
+                "label": label,
+                "created_at_iso": str(item.get("created_at_iso") or "").strip(),
+            }
+        )
+    cleaned.sort(key=lambda b: b["offset_ms"])
+    return cleaned
+
+
+def _parse_iso_to_compact_date(iso_str):
+    raw = str(iso_str or "").strip()
+    if not raw:
+        return None
+    try:
+        if raw.endswith("Z"):
+            raw = raw[:-1] + "+00:00"
+        dt_obj = datetime.fromisoformat(raw)
+        if dt_obj.tzinfo is not None:
+            dt_obj = dt_obj.astimezone()
+        return dt_obj.strftime("%Y%m%d-%H%M%S")
+    except Exception:
+        return None
+
+
+def _parse_filename_defaults(base_name):
+    """Extracts platform, date, optional voip_app, and fallback contact from canonical filenames."""
+    info = {"platform": "unknown", "date": "unknown", "voip_app": "", "contact_token": ""}
+    # VoIP pattern: voip_<app>_<YYYYMMDD-HHMMSS>_<contact>
+    m_voip = re.match(r"^voip_([a-zA-Z0-9-]+)_(\d{8}-\d{6})(?:_(.*))?$", base_name)
+    if m_voip:
+        info["platform"] = "voip"
+        info["voip_app"] = m_voip.group(1)
+        info["date"] = m_voip.group(2)
+        info["contact_token"] = (m_voip.group(3) or "").lstrip("_")
+        return info
+
+    # Standard pattern: <platform>_<YYYYMMDD-HHMMSS>_<contact>
+    m_std = re.match(r"^([a-zA-Z0-9-]+)_(\d{8}-\d{6})(?:_(.*))?$", base_name)
+    if m_std:
+        info["platform"] = m_std.group(1)
+        info["date"] = m_std.group(2)
+        info["contact_token"] = (m_std.group(3) or "").lstrip("_")
+        return info
+
+    parts = base_name.split("_")
+    if len(parts) >= 2:
+        info["platform"] = parts[0]
+        info["date"] = parts[1]
+    return info
+
+
 def get_metadata(amr_filename, props_dir=PROPS_DIR):
-    """Attempt to find and parse the TalkerACR .json props file."""
+    """
+    Finds and parses either A.I.M. Recorder Schema v2 `.props/<stem>.json` or
+    legacy TalkerACR `.props/<stem>.json` sidecar metadata.
+    """
     base_name = os.path.splitext(amr_filename)[0]
     json_path = os.path.join(props_dir, f"{base_name}.json")
+    fn_info = _parse_filename_defaults(base_name)
 
     metadata = {
         "duration": "unknown",
-        "callee": "unknown",
-        "platform": "unknown",
-        "date": "unknown",
+        "callee": fn_info["contact_token"] or "unknown",
+        "platform": fn_info["platform"],
+        "date": fn_info["date"],
+        "schema_version": "",
+        "recorder": "talker-acr",
+        "source_type": "memo" if fn_info["platform"] == "memo" else ("voip" if fn_info["platform"] == "voip" else "cellular"),
+        "direction": "",
+        "phone_number": "",
+        "contact_name": "",
+        "voip_app": fn_info["voip_app"],
+        "codec": "",
+        "notes": "",
+        "bookmarks": [],
     }
-
-    # Parse basic details from filename (e.g., facebook_20231230-172824_5_28.amr)
-    parts = base_name.split("_")
-    if len(parts) >= 2:
-        metadata["platform"] = parts[0]
-        metadata["date"] = parts[1]  # YYYYMMDD-HHMMSS
 
     if os.path.exists(json_path):
         try:
             with open(json_path, "r", encoding="utf-8") as f:
                 props = json.load(f)
-                if "duration" in props:
-                    # duration is usually in ms
-                    dur_ms = int(props["duration"])
-                    metadata["duration"] = f"{dur_ms / 1000:.2f}s"
-                if "callee" in props:
-                    metadata["callee"] = props["callee"]
+
+            if not isinstance(props, dict):
+                return metadata
+
+            # Duration (Schema v2 `duration_ms` or legacy TalkerACR `duration`)
+            dur_raw = props.get("duration_ms") if props.get("duration_ms") is not None else props.get("duration")
+            if dur_raw is not None:
+                dur_ms = int(dur_raw)
+                metadata["duration"] = f"{dur_ms / 1000:.2f}s"
+
+            schema_ver = str(props.get("schema_version") or "").strip()
+            if schema_ver:
+                metadata["schema_version"] = schema_ver
+            recorder = str(props.get("recorder") or "").strip()
+            if recorder:
+                metadata["recorder"] = recorder
+            elif schema_ver.startswith("2"):
+                metadata["recorder"] = "aim-recorder"
+
+            src_type = str(props.get("source_type") or "").strip().lower()
+            if src_type in ("cellular", "voip", "memo"):
+                metadata["source_type"] = src_type
+                if src_type == "memo":
+                    metadata["platform"] = "memo"
+                elif src_type == "voip" and metadata["platform"] in ("unknown", "phone"):
+                    metadata["platform"] = "voip"
+
+            direction = str(props.get("direction") or "").strip().lower()
+            if not direction and isinstance(props.get("incoming"), bool):
+                direction = "incoming" if props["incoming"] else "outgoing"
+            metadata["direction"] = direction
+
+            voip_app = str(props.get("voip_app") or "").strip()
+            if voip_app:
+                metadata["voip_app"] = voip_app
+
+            codec = str(props.get("codec") or "").strip()
+            if codec:
+                metadata["codec"] = codec
+
+            contact_name = str(props.get("contact_name") or props.get("name") or "").strip()
+            phone_number = str(props.get("phone_number") or props.get("phone") or "").strip()
+            legacy_callee = str(props.get("callee") or "").strip()
+            metadata["contact_name"] = contact_name
+            metadata["phone_number"] = phone_number
+
+            if contact_name and phone_number and contact_name != phone_number:
+                metadata["callee"] = f"{contact_name} ({phone_number})"
+            elif contact_name:
+                metadata["callee"] = contact_name
+            elif phone_number:
+                metadata["callee"] = phone_number
+            elif legacy_callee:
+                metadata["callee"] = legacy_callee
+
+            if metadata["date"] in ("unknown", "") and props.get("started_at_iso"):
+                parsed_date = _parse_iso_to_compact_date(props.get("started_at_iso"))
+                if parsed_date:
+                    metadata["date"] = parsed_date
+
+            metadata["notes"] = " ".join(str(props.get("notes") or "").split())
+            metadata["bookmarks"] = normalize_bookmarks(props.get("bookmarks"))
         except Exception as e:
             print(f"Warning: Could not parse metadata for {amr_filename}: {e}")
 
@@ -68,14 +216,47 @@ def get_metadata(amr_filename, props_dir=PROPS_DIR):
 
 
 def format_obsidian_markdown(metadata, transcript):
-    """Creates the Markdown string with YAML frontmatter for Obsidian."""
+    """Creates the Markdown string with YAML frontmatter (TalkerACR + Schema v2) for Obsidian."""
+    source_type = (metadata.get("source_type") or "cellular").lower()
+    recorder = (metadata.get("recorder") or "talker-acr").lower()
+
+    if source_type == "memo":
+        tags = ["voice-memo", recorder]
+    elif source_type == "voip":
+        tags = ["voip-call", recorder]
+    else:
+        tags = ["phone-call", recorder]
+
+    callee_escaped = str(metadata.get("callee") or "unknown").replace('"', "'")
     md = "---\n"
     md += f"platform: {metadata.get('platform')}\n"
     md += f"date: {metadata.get('date')}\n"
-    md += f"contact: \"{metadata.get('callee')}\"\n"
+    md += f"contact: \"{callee_escaped}\"\n"
     md += f"duration: {metadata.get('duration')}\n"
-    md += "tags: [phone-call, talker-acr]\n"
+    if metadata.get("schema_version") or recorder == "aim-recorder" or source_type in ("memo", "voip"):
+        md += f"source_type: {source_type}\n"
+        md += f"recorder: {recorder}\n"
+        if metadata.get("direction"):
+            md += f"direction: {metadata.get('direction')}\n"
+        if metadata.get("voip_app"):
+            md += f"voip_app: {metadata.get('voip_app')}\n"
+        if metadata.get("codec"):
+            md += f"codec: {metadata.get('codec')}\n"
+    md += f"tags: [{', '.join(tags)}]\n"
     md += "---\n\n"
+
+    notes = (metadata.get("notes") or "").strip()
+    if notes:
+        md += f"## Notes\n\n{notes}\n\n"
+
+    bookmarks = metadata.get("bookmarks") or []
+    if bookmarks:
+        md += "## Bookmarks\n\n"
+        for bm in bookmarks:
+            ts = format_bookmark_offset(bm.get("offset_ms", 0))
+            md += f"- [{ts}] {bm.get('label', '')}\n"
+        md += "\n"
+
     md += "# Transcript\n\n"
     md += transcript
     return md
@@ -186,7 +367,7 @@ def process_all_files(
 
     amr_files = select_and_order_amr_files(source_dir, sort_by_size=sort_by_size)
     total_files = len(amr_files)
-    print(f"Found {total_files} AMR files to process.")
+    print(f"Found {total_files} audio files (.amr/.m4a/.ogg) to process.")
 
     processed_count = 0
     skipped_count = 0
@@ -253,9 +434,9 @@ def process_all_files(
 
 def build_arg_parser():
     parser = argparse.ArgumentParser(
-        description="OOM-safe batch draft transcription for TalkerACR .amr recordings."
+        description="OOM-safe batch draft transcription for TalkerACR & A.I.M. Recorder (.amr/.m4a/.ogg) recordings."
     )
-    parser.add_argument("--source-dir", default=SOURCE_DIR, help="Directory containing .amr files.")
+    parser.add_argument("--source-dir", default=SOURCE_DIR, help="Directory containing audio files (.amr, .m4a, .ogg).")
     parser.add_argument("--output-dir", default=OUTPUT_DIR, help="Directory for output draft .md transcripts.")
     parser.add_argument(
         "--chunk-seconds",

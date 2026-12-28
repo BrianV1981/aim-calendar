@@ -33,6 +33,12 @@ EXIT_CODE_LOW_MEMORY = 43    # Host MemAvailable stayed below floor after retrie
 AMR_BYTES_PER_SEC_ESTIMATE = 1600.0
 MIN_CHUNK_AUDIO_SECONDS = 0.1
 MIN_DIARIZE_CHUNK_SECONDS = 1.0
+SUPPORTED_AUDIO_EXTENSIONS = (".amr", ".m4a", ".ogg")
+
+
+def is_supported_audio_file(filename):
+    """Returns True for supported TalkerACR / A.I.M. Recorder audio extensions."""
+    return str(filename or "").lower().endswith(SUPPORTED_AUDIO_EXTENSIONS)
 
 # RFC 4867 speech payload byte lengths per 20ms frame (excluding 1-byte TOC header)
 _AMR_NB_FRAME_PAYLOAD_BYTES = {
@@ -352,15 +358,18 @@ def compute_chunk_windows(duration_sec, chunk_seconds=DEFAULT_CHUNK_SECONDS):
 
 
 def select_and_order_amr_files(source_dir=SOURCE_DIR, sort_by_size=True):
-    """Lists .amr files in source_dir, optionally ordered smallest-first."""
+    """Lists supported audio files (.amr, .m4a, .ogg) in source_dir, optionally ordered smallest-first."""
     if not os.path.isdir(source_dir):
         return []
-    amr_files = [f for f in os.listdir(source_dir) if f.endswith(".amr")]
+    audio_files = [f for f in os.listdir(source_dir) if is_supported_audio_file(f)]
     if sort_by_size:
-        amr_files.sort(key=lambda f: (os.path.getsize(os.path.join(source_dir, f)), f))
+        audio_files.sort(key=lambda f: (os.path.getsize(os.path.join(source_dir, f)), f))
     else:
-        amr_files.sort()
-    return amr_files
+        audio_files.sort()
+    return audio_files
+
+
+select_and_order_audio_files = select_and_order_amr_files
 
 
 def get_speaker_for_segment(segment, diarization):
@@ -563,7 +572,7 @@ def process_all_files(
 
     amr_files = select_and_order_amr_files(source_dir, sort_by_size=sort_by_size)
     total_files = len(amr_files)
-    print(f"Found {total_files} AMR files to process (sort_by_size={sort_by_size}).")
+    print(f"Found {total_files} audio files (.amr/.m4a/.ogg) to process (sort_by_size={sort_by_size}).")
 
     processed_count = 0
     skipped_count = 0
@@ -709,7 +718,7 @@ def run_supervised(args, *, run_fn=subprocess.run, sleep_fn=time.sleep, max_cons
 
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(description="OOM-safe batch speaker diarization and Whisper large-v3 transcription.")
-    parser.add_argument("--source-dir", default=SOURCE_DIR, help="Directory containing TalkerACR .amr files.")
+    parser.add_argument("--source-dir", default=SOURCE_DIR, help="Directory containing TalkerACR / A.I.M. Recorder audio files (.amr, .m4a, .ogg).")
     parser.add_argument("--output-dir", default=OUTPUT_DIR, help="Directory for diarized Markdown output.")
     parser.add_argument("--original-md-dir", default=ORIGINAL_MD_DIR, help="Directory containing classified draft Markdown files.")
     parser.add_argument("--chunk-seconds", type=int, default=DEFAULT_CHUNK_SECONDS, help="Split calls longer than N seconds into OOM-safe chunks (0 disables).")

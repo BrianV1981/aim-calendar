@@ -126,9 +126,13 @@ def classify_files():
             continue
             
         transcript = parts[1].strip()
-        
+        is_voice_memo = bool(re.search(r'^source_type:\s*memo\b', parts[0], re.MULTILINE | re.IGNORECASE))
+
+        # Intentional A.I.M. Recorder voice memos with real speech are always golden
+        if is_voice_memo and len(transcript) >= 10:
+            status = "golden"
         # If transcript is extremely short, it's probably garbage
-        if len(transcript) < 20:
+        elif len(transcript) < 20:
             status = "garbage"
         else:
             # We don't need to send the whole file, just the first 1000 characters is usually enough to tell
