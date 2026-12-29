@@ -489,6 +489,190 @@ class TestIngestReceiver(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, f"stderr: {proc.stderr}")
         self.assertIn("--install-systemd", proc.stdout)
 
+    def _raw_get(self, path: str, headers: dict = None):
+        req = urllib.request.Request(f"{self.base_url}{path}", headers=headers or {}, method="GET")
+        try:
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                return resp.status, dict(resp.headers.items()), resp.read()
+        except urllib.error.HTTPError as err:
+            return err.code, dict(err.headers.items()), err.read()
+
+    def test_list_bundles_auth_validation_empty_and_sorted_listing(self):
+        auth = {"Authorization": f"Bearer {self.token}"}
+
+        # 1. Fail-closed auth (401 missing/bad, 503 unconfigured)
+        st, _ = self._request("GET", "/api/v1/bundles?device_id=dev-phone")
+        self.assertEqual(st, 401)
+        st, _ = self._request("GET", "/api/v1/bundles?device_id=dev-phone", headers={"Authorization": "Bearer wrong"})
+        self.assertEqual(st, 401)
+
+        orig_tok = self.server.config.token
+        try:
+            self.server.config.token = ""
+            st, data = self._request("GET", "/api/v1/bundles?device_id=dev-phone", headers=auth)
+            self.assertEqual(st, 503)
+            self.assertEqual(data["code"], "server_unconfigured")
+        finally:
+            self.server.config.token = orig_tok
+
+        # 2. Device validation (400 missing/invalid, 403 disallowed)
+        st, _ = self._request("GET", "/api/v1/bundles", headers=auth)
+        self.assertEqual(st, 400)
+        st, _ = self._request("GET", "/api/v1/bundles?device_id=../etc", headers=auth)
+        self.assertEqual(st, 400)
+        st, _ = self._request("GET", "/api/v1/bundles?device_id=rogue-phone", headers=auth)
+        self.assertEqual(st, 403)
+
+        # 3. Non-existent device directory -> 200 with empty bundles list (also verify compat secret header)
+        st, data = self._request(
+            "GET",
+            "/api/v1/bundles?device_id=dev-phone",
+            headers={"Aim-Connect-Webhook-Secret": self.token},
+        )
+        self.assertEqual(st, 200)
+        self.assertEqual(data, {"status": "ok", "device_id": "dev-phone", "bundles": []})
+
+        # 4. Upload 2 .zip bundles (intentionally out of order) + add .zip.aimenc + ignored junk/hidden/symlink
+        z2 = _make_delta_zip(device_id="dev-phone", bundle_id="delta_dev-phone_20261228T120000Z")
+        sha2 = hashlib.sha256(z2).hexdigest()
+        st, _ = self._request(
+            "POST",
+            "/api/v1/delta",
+            body=z2,
+            headers={
+                **auth,
+                "Content-Type": "application/zip",
+                "X-AIM-Device-ID": "dev-phone",
+                "X-AIM-Bundle-ID": "delta_dev-phone_20261228T120000Z",
+                "X-AIM-SHA256": sha2,
+            },
+        )
+        self.assertEqual(st, 200)
+
+        z1 = _make_delta_zip(device_id="dev-phone", bundle_id="delta_dev-phone_20261227T080000Z")
+        sha1 = hashlib.sha256(z1).hexdigest()
+        st, _ = self._request(
+            "POST",
+            "/api/v1/delta",
+            body=z1,
+            headers={
+                **auth,
+                "Content-Type": "application/zip",
+                "X-AIM-Device-ID": "dev-phone",
+                "X-AIM-Bundle-ID": "delta_dev-phone_20261227T080000Z",
+                "X-AIM-SHA256": sha1,
+            },
+        )
+        self.assertEqual(st, 200)
+
+        dev_dir = os.path.join(self.inbox_dir, "dev-phone")
+        enc_bytes = b"AIMENCv1" + os.urandom(128)
+        with open(os.path.join(dev_dir, "delta_dev-phone_20261229T010000Z.zip.aimenc"), "wb") as ef:
+            ef.write(enc_bytes)
+        with open(os.path.join(dev_dir, ".hidden.zip"), "wb") as hf:
+            hf.write(b"hidden")
+        with open(os.path.join(dev_dir, "notes.txt"), "wb") as nf:
+            nf.write(b"ignored")
+        outside_file = os.path.join(self.test_dir, "outside.zip")
+        with open(outside_file, "wb") as of:
+            of.write(b"secret")
+        os.symlink(outside_file, os.path.join(dev_dir, "linked.zip"))
+
+        st, data = self._request("GET", "/api/v1/bundles?device_id=dev-phone", headers=auth)
+        self.assertEqual(st, 200)
+        self.assertEqual(data["status"], "ok")
+        self.assertEqual(data["device_id"], "dev-phone")
+        bundles = data["bundles"]
+        self.assertEqual(
+            [b["file_name"] for b in bundles],
+            [
+                "delta_dev-phone_20261227T080000Z.zip",
+                "delta_dev-phone_20261228T120000Z.zip",
+                "delta_dev-phone_20261229T010000Z.zip.aimenc",
+            ],
+        )
+        self.assertEqual(bundles[0]["bundle_id"], "delta_dev-phone_20261227T080000Z")
+        self.assertEqual(bundles[0]["size_bytes"], len(z1))
+        self.assertEqual(bundles[0]["sha256"], sha1)
+        self.assertIsInstance(bundles[0]["modified_at_ms"], int)
+        self.assertGreater(bundles[0]["modified_at_ms"], 0)
+        self.assertEqual(bundles[2]["bundle_id"], "delta_dev-phone_20261229T010000Z")
+        self.assertEqual(bundles[2]["size_bytes"], len(enc_bytes))
+        self.assertEqual(bundles[2]["sha256"], "")
+
+    def test_download_bundle_streaming_headers_and_traversal_guards(self):
+        auth = {"Authorization": f"Bearer {self.token}"}
+
+        # Seed a verified .zip bundle (with receipt) and a large .zip.aimenc (> 64 KiB for multi-chunk streaming)
+        zbytes = _make_delta_zip(device_id="dev-phone", bundle_id="delta_dev-phone_dl1")
+        zsha = hashlib.sha256(zbytes).hexdigest()
+        st, _ = self._request(
+            "POST",
+            "/api/v1/delta",
+            body=zbytes,
+            headers={
+                **auth,
+                "Content-Type": "application/zip",
+                "X-AIM-Device-ID": "dev-phone",
+                "X-AIM-Bundle-ID": "delta_dev-phone_dl1",
+                "X-AIM-SHA256": zsha,
+            },
+        )
+        self.assertEqual(st, 200)
+
+        dev_dir = os.path.join(self.inbox_dir, "dev-phone")
+        enc_bytes = b"AIMENCv1" + (b"\xAB\xCD" * 40000)  # ~80 KiB > STREAM_CHUNK_BYTES (64 KiB)
+        with open(os.path.join(dev_dir, "delta_dev-phone_enc1.zip.aimenc"), "wb") as ef:
+            ef.write(enc_bytes)
+
+        outside_secret = os.path.join(self.test_dir, "outside_secret.zip")
+        with open(outside_secret, "wb") as sf:
+            sf.write(b"TOP_SECRET")
+        os.symlink(outside_secret, os.path.join(dev_dir, "escape.zip"))
+
+        # 1. Auth & device guards
+        st, _, _ = self._raw_get("/api/v1/bundles/dev-phone/delta_dev-phone_dl1.zip")
+        self.assertEqual(st, 401)
+        st, _, _ = self._raw_get("/api/v1/bundles/rogue-phone/delta_dev-phone_dl1.zip", headers=auth)
+        self.assertEqual(st, 403)
+        st, _, _ = self._raw_get("/api/v1/bundles/bad$dev/delta_dev-phone_dl1.zip", headers=auth)
+        self.assertEqual(st, 400)
+
+        # 2. Traversal, hidden file, bad extension, and symlink rejections -> 400
+        for bad_path in (
+            "/api/v1/bundles/dev-phone/..%2Foutside_secret.zip",
+            "/api/v1/bundles/dev-phone/..%5Coutside_secret.zip",
+            "/api/v1/bundles/dev-phone/../outside_secret.zip",
+            "/api/v1/bundles/dev-phone/.hidden.zip",
+            "/api/v1/bundles/dev-phone/manifest.json",
+            "/api/v1/bundles/dev-phone/escape.zip",
+            "/api/v1/bundles/dev-phone/sub/nested.zip",
+        ):
+            st, _, _ = self._raw_get(bad_path, headers=auth)
+            self.assertEqual(st, 400, f"Expected 400 for {bad_path}, got {st}")
+
+        # 3. Missing bundle -> 404
+        st, _, _ = self._raw_get("/api/v1/bundles/dev-phone/nonexistent.zip", headers=auth)
+        self.assertEqual(st, 404)
+
+        # 4. Valid .zip streaming download with X-AIM-SHA256 header
+        st, hdrs, body = self._raw_get("/api/v1/bundles/dev-phone/delta_dev-phone_dl1.zip", headers=auth)
+        self.assertEqual(st, 200)
+        hdrs_low = {k.lower(): v for k, v in hdrs.items()}
+        self.assertEqual(hdrs_low["content-type"], "application/zip")
+        self.assertEqual(int(hdrs_low["content-length"]), len(zbytes))
+        self.assertEqual(hdrs_low.get("x-aim-sha256"), zsha)
+        self.assertEqual(body, zbytes)
+
+        # 5. Valid .zip.aimenc multi-chunk streaming download (application/octet-stream, no receipt sha)
+        st, hdrs, body = self._raw_get("/api/v1/bundles/dev-phone/delta_dev-phone_enc1.zip.aimenc", headers=auth)
+        self.assertEqual(st, 200)
+        hdrs_low = {k.lower(): v for k, v in hdrs.items()}
+        self.assertEqual(hdrs_low["content-type"], "application/octet-stream")
+        self.assertEqual(int(hdrs_low["content-length"]), len(enc_bytes))
+        self.assertNotIn("x-aim-sha256", hdrs_low)
+        self.assertEqual(body, enc_bytes)
+
 
 if __name__ == "__main__":
     unittest.main()

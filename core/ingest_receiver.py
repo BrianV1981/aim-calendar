@@ -29,6 +29,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import urllib.parse
 import zipfile
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -389,6 +390,26 @@ def _extract_auth_token(headers) -> str:
     return ""
 
 
+ALLOWED_BUNDLE_EXTENSIONS = (".zip.aimenc", ".zip")
+
+
+def _bundle_id_from_filename(file_name: str) -> Optional[str]:
+    """Extracts bundle_id stem for allowed bundle extensions (.zip / .zip.aimenc), or None if unsupported."""
+    for ext in ALLOWED_BUNDLE_EXTENSIONS:
+        if file_name.endswith(ext) and len(file_name) > len(ext):
+            return file_name[: -len(ext)]
+    return None
+
+
+def _is_safe_bundle_filename(file_name: str) -> bool:
+    """Validates a bundle filename strictly against path traversal, hidden files, and unsupported extensions."""
+    if not file_name or file_name.startswith("."):
+        return False
+    if "/" in file_name or "\\" in file_name or ".." in file_name or "\x00" in file_name:
+        return False
+    return _bundle_id_from_filename(file_name) is not None
+
+
 class DeltaHTTPServer(ThreadingHTTPServer):
     allow_reuse_address = True
 
@@ -434,8 +455,141 @@ class DeltaReceiverHandler(BaseHTTPRequestHandler):
         self.wfile.write(raw)
         self.wfile.flush()
 
+    def _require_auth(self, *, drain_body: bool = False) -> bool:
+        cfg: ReceiverConfig = self.server.config
+        if not cfg.token:
+            if drain_body:
+                self._drain_body_safely()
+            self._send_json(503, {"status": "error", "code": "server_unconfigured", "message": "AIM_DELTA_TOKEN is not configured."})
+            return False
+        supplied_token = _extract_auth_token(self.headers)
+        if not supplied_token or not hmac.compare_digest(supplied_token, cfg.token):
+            if drain_body:
+                self._drain_body_safely()
+            self._send_json(401, {"status": "error", "code": "unauthorized", "message": "Invalid or missing authentication token."})
+            return False
+        return True
+
+    def _validate_device_id(self, device_id: str, *, source_label: str = "device_id") -> bool:
+        cfg: ReceiverConfig = self.server.config
+        if not device_id or not DEVICE_ID_RE.match(device_id):
+            self._send_json(400, {"status": "error", "code": "invalid_device_id", "message": f"Missing or invalid {source_label}."})
+            return False
+        if cfg.allowed_devices and device_id not in cfg.allowed_devices:
+            self._send_json(403, {"status": "error", "code": "device_not_allowed", "message": f"Device '{device_id}' is not in AIM_ALLOWED_DEVICES."})
+            return False
+        return True
+
+    def _handle_list_bundles(self, query_string: str) -> None:
+        if not self._require_auth():
+            return
+        qs = urllib.parse.parse_qs(query_string, keep_blank_values=False)
+        device_id = (qs.get("device_id") or [""])[0].strip()
+        if not self._validate_device_id(device_id, source_label="device_id query parameter"):
+            return
+
+        cfg: ReceiverConfig = self.server.config
+        receipts: ReceiptStore = self.server.receipts
+        device_dir = os.path.join(cfg.inbox_dir, device_id)
+        bundles = []
+
+        if os.path.isdir(device_dir):
+            device_root = os.path.realpath(device_dir)
+            for fname in sorted(os.listdir(device_dir)):
+                if not _is_safe_bundle_filename(fname):
+                    continue
+                raw_path = os.path.join(device_dir, fname)
+                if os.path.islink(raw_path):
+                    continue
+                real_path = os.path.realpath(raw_path)
+                if not real_path.startswith(device_root + os.sep) or not os.path.isfile(real_path):
+                    continue
+                bundle_id = _bundle_id_from_filename(fname) or ""
+                st = os.stat(real_path)
+                receipt = receipts.get(device_id, bundle_id)
+                sha256 = str((receipt or {}).get("sha256") or "")
+                bundles.append(
+                    {
+                        "bundle_id": bundle_id,
+                        "file_name": fname,
+                        "size_bytes": int(st.st_size),
+                        "sha256": sha256,
+                        "modified_at_ms": int(round(st.st_mtime * 1000)),
+                    }
+                )
+
+        self._send_json(
+            200,
+            {
+                "status": "ok",
+                "device_id": device_id,
+                "bundles": bundles,
+            },
+        )
+
+    def _handle_download_bundle(self, raw_remainder: str) -> None:
+        if not self._require_auth():
+            return
+
+        parts = raw_remainder.split("/")
+        if len(parts) != 2:
+            self._send_json(400, {"status": "error", "code": "invalid_bundle_path", "message": "Expected /api/v1/bundles/<device_id>/<file_name>."})
+            return
+
+        device_id = urllib.parse.unquote(parts[0]).strip()
+        file_name = urllib.parse.unquote(parts[1])
+        if not self._validate_device_id(device_id, source_label="device_id path segment"):
+            return
+
+        if not _is_safe_bundle_filename(file_name):
+            self._send_json(400, {"status": "error", "code": "invalid_file_name", "message": "Invalid bundle file_name or unsupported extension."})
+            return
+
+        cfg: ReceiverConfig = self.server.config
+        receipts: ReceiptStore = self.server.receipts
+        device_dir = os.path.join(cfg.inbox_dir, device_id)
+        device_root = os.path.realpath(device_dir)
+        raw_target = os.path.join(device_dir, file_name)
+
+        if os.path.islink(raw_target):
+            self._send_json(400, {"status": "error", "code": "invalid_file_name", "message": "Symlink bundle entries are rejected."})
+            return
+
+        real_target = os.path.realpath(raw_target)
+        if not real_target.startswith(device_root + os.sep):
+            self._send_json(400, {"status": "error", "code": "invalid_file_name", "message": "Resolved bundle path escapes device inbox."})
+            return
+
+        if not os.path.isfile(real_target):
+            self._send_json(404, {"status": "error", "code": "bundle_not_found", "message": f"Bundle '{file_name}' not found for device '{device_id}'."})
+            return
+
+        size_bytes = os.path.getsize(real_target)
+        content_type = "application/octet-stream" if file_name.endswith(".aimenc") else "application/zip"
+        bundle_id = _bundle_id_from_filename(file_name) or ""
+        receipt = receipts.get(device_id, bundle_id)
+        sha256 = str((receipt or {}).get("sha256") or "").strip()
+
+        self.close_connection = True
+        self.send_response(200)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(size_bytes))
+        self.send_header("Connection", "close")
+        if sha256:
+            self.send_header("X-AIM-SHA256", sha256)
+        self.end_headers()
+
+        with open(real_target, "rb") as bf:
+            while True:
+                chunk = bf.read(STREAM_CHUNK_BYTES)
+                if not chunk:
+                    break
+                self.wfile.write(chunk)
+        self.wfile.flush()
+
     def do_GET(self):
-        path = self.path.split("?", 1)[0]
+        parsed = urllib.parse.urlsplit(self.path)
+        path = parsed.path
         if path == "/api/v1/health":
             self._send_json(
                 200,
@@ -445,6 +599,12 @@ class DeltaReceiverHandler(BaseHTTPRequestHandler):
                     "version": CONTRACT_VERSION,
                 },
             )
+            return
+        if path == "/api/v1/bundles":
+            self._handle_list_bundles(parsed.query)
+            return
+        if path.startswith("/api/v1/bundles/"):
+            self._handle_download_bundle(path[len("/api/v1/bundles/"):])
             return
         self._send_json(404, {"status": "error", "code": "not_found", "message": f"Unknown path: {path}"})
 
