@@ -1,6 +1,6 @@
 # A.I.M. Calendar
 
-[![MIT License](https://img.shields.io/badge/License-MIT-00FFA3.svg?style=flat-square&labelColor=050505)](LICENSE)
+[![Apache-2.0 License](https://img.shields.io/badge/License-Apache_2.0-00FFA3.svg?style=flat-square&labelColor=050505)](LICENSE)
 [![CI](https://github.com/BrianV1981/aim-calendar/actions/workflows/ci.yml/badge.svg)](https://github.com/BrianV1981/aim-calendar/actions/workflows/ci.yml)
 [![Version](https://img.shields.io/badge/Release-v1.4.0-00FFA3.svg?style=flat-square&labelColor=050505)](CHANGELOG.md)
 [![User Guide](https://img.shields.io/badge/DOCS-Operator_%26_User's_Guide-00B8FF?style=flat-square&labelColor=050505)](docs/USER_GUIDE.md)
@@ -201,7 +201,7 @@ Re-materialize notes/clusters offline from archived `.eml` files anytime:
 
 ## 📜 License & Privacy
 
-**100% Local. Private. Open Source (MIT).**
-A.I.M. Calendar runs on your own hardware. Raw calls, SMS/MMS, emails, `.eml` backups, LanceDB indexes, `.env`, and OAuth tokens (`conversations/.oauth_tokens/`) stay strictly on local storage and are excluded via `.gitignore`.
+**100% Local. Private. Open Source (Apache-2.0).**
+Licensed under the [Apache License, Version 2.0](LICENSE) (see [NOTICE](NOTICE) for trademark and attribution terms). A.I.M. Calendar runs on your own hardware. Raw calls, SMS/MMS, emails, `.eml` backups, LanceDB indexes, `.env`, and OAuth tokens (`conversations/.oauth_tokens/`) stay strictly on local storage and are excluded via `.gitignore`.
 
 *Built for the Joshua OS Ecosystem.*
