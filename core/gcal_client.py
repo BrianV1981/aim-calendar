@@ -44,6 +44,12 @@ DEFAULT_GCAL_VAULT_DIR = "conversations/gcal"
 DEFAULT_CLUSTERS_DIR = "conversations/clusters"
 DEFAULT_GCAL_MANIFEST = "conversations/gcal_archive/.gcal_sync_manifest.json"
 DEFAULT_TIMEZONE = "America/New_York"
+DEFAULT_PUBLIC_HOLIDAY_TTL_SECONDS = 24 * 3600
+
+
+def is_public_holiday_calendar(cal_id: str) -> bool:
+    """Returns True for Google read-only public holiday calendars (which reject syncToken with HTTP 410)."""
+    return "#holiday@group.v.calendar.google.com" in str(cal_id or "").strip().lower()
 
 TIMEZONE_ABBREV_MAP: Dict[str, str] = {
     "EST": "America/New_York",
@@ -616,6 +622,22 @@ def _save_json_atomic(path: str, payload: Any) -> None:
     os.replace(tmp, path)
 
 
+def _is_within_ttl(iso_ts: Optional[str], ttl_seconds: int) -> bool:
+    if not iso_ts or ttl_seconds <= 0:
+        return False
+    try:
+        raw = str(iso_ts).strip()
+        if raw.endswith("Z"):
+            raw = raw[:-1] + "+00:00"
+        dt = datetime.fromisoformat(raw)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        age = (datetime.now(timezone.utc) - dt).total_seconds()
+        return 0 <= age < ttl_seconds
+    except Exception:
+        return False
+
+
 def sync_google_calendars(
     token: str,
     calendar_ids: Sequence[str],
@@ -630,6 +652,7 @@ def sync_google_calendars(
     merge_primary_notes_dir: Optional[str] = None,
     full_resync: bool = False,
     dry_run: bool = False,
+    public_holiday_ttl_seconds: int = DEFAULT_PUBLIC_HOLIDAY_TTL_SECONDS,
     http_session: Optional[requests.Session] = None,
 ) -> Dict[str, Any]:
     """
@@ -686,6 +709,34 @@ def sync_google_calendars(
 
         archive_file = os.path.join(archive_dir, cal_slug, "events.json")
         archived_events: Dict[str, Dict[str, Any]] = _load_json_file(archive_file, {})
+
+        # Public holiday calendars always reject syncToken with HTTP 410 fullSyncRequired.
+        # Honor a 24h TTL cooldown (shared across accounts) unless --full-resync is explicitly requested.
+        if (
+            not full_resync
+            and public_holiday_ttl_seconds > 0
+            and is_public_holiday_calendar(cal_id)
+            and os.path.isfile(archive_file)
+            and archived_events
+        ):
+            fresh_ts = cstate.get("last_synced_at")
+            if not _is_within_ttl(fresh_ts, public_holiday_ttl_seconds):
+                for other_k, other_v in cal_states.items():
+                    if not isinstance(other_v, dict):
+                        continue
+                    other_cid = str(other_v.get("calendar_id") or (other_k.split("::", 1)[1] if "::" in other_k else other_k))
+                    if other_cid == cal_id and _is_within_ttl(other_v.get("last_synced_at"), public_holiday_ttl_seconds):
+                        fresh_ts = other_v.get("last_synced_at")
+                        break
+            if _is_within_ttl(fresh_ts, public_holiday_ttl_seconds):
+                summary["calendars_synced"] += 1
+                summary["events_active_total"] += len(archived_events)
+                cal_notes_dir = os.path.join(vault_dir, cal_slug, "daily_notes")
+                summary["synced_vaults"].append(
+                    {"calendar_id": cal_id, "slug": cal_slug, "label": cal_label, "notes_dir": cal_notes_dir}
+                )
+                continue
+
         if full_resync:
             archived_events = {}
 

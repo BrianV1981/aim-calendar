@@ -437,27 +437,27 @@ class TestGCalClientAndWizard(unittest.TestCase):
         self.assertIn("Eastern Time (America/New_York)", joined)
 
     def test_account_scoped_sync_token_prevents_shared_holiday_collision(self):
-        """Two accounts syncing the same shared calendar (e.g. US Holidays) keep independent syncToken cursors."""
-        shared_cal = "en.usa#holiday@group.v.calendar.google.com"
+        """Two accounts syncing the same shared team calendar keep independent syncToken cursors."""
+        shared_cal = "team-shared@group.calendar.google.com"
         hol_ev = {
-            "id": "hol_nyd",
+            "id": "team_ev_1",
             "status": "confirmed",
-            "summary": "New Year's Day",
+            "summary": "Quarterly Crew Sync",
             "start": {"date": "2027-01-01"},
             "end": {"date": "2027-01-02"},
         }
         sess1 = MagicMock()
         sess1.get.side_effect = [
-            _mock_response({"items": [{"id": shared_cal, "summary": "Holidays in United States", "timeZone": "America/New_York"}]}),
+            _mock_response({"items": [{"id": shared_cal, "summary": "Team Shared", "timeZone": "America/New_York"}]}),
             _mock_response({"items": [hol_ev], "nextSyncToken": "tok_acct1_v1"}),
-            _mock_response({"items": [{"id": shared_cal, "summary": "Holidays in United States", "timeZone": "America/New_York"}]}),
+            _mock_response({"items": [{"id": shared_cal, "summary": "Team Shared", "timeZone": "America/New_York"}]}),
             _mock_response({"items": [], "nextSyncToken": "tok_acct1_v2"}),
         ]
         sess2 = MagicMock()
         sess2.get.side_effect = [
-            _mock_response({"items": [{"id": shared_cal, "summary": "Holidays in United States", "timeZone": "America/New_York"}]}),
+            _mock_response({"items": [{"id": shared_cal, "summary": "Team Shared", "timeZone": "America/New_York"}]}),
             _mock_response({"items": [hol_ev], "nextSyncToken": "tok_acct2_v1"}),
-            _mock_response({"items": [{"id": shared_cal, "summary": "Holidays in United States", "timeZone": "America/New_York"}]}),
+            _mock_response({"items": [{"id": shared_cal, "summary": "Team Shared", "timeZone": "America/New_York"}]}),
             _mock_response({"items": [], "nextSyncToken": "tok_acct2_v2"}),
         ]
 
@@ -533,6 +533,62 @@ class TestGCalClientAndWizard(unittest.TestCase):
             txt = cf.read()
         self.assertNotIn("- - **[", txt)
         self.assertIn("- **[09:30 PM] Google Calendar**", txt)
+
+    def test_public_holiday_calendar_24h_ttl_skips_redundant_410_refetch(self):
+        """Public #holiday calendars honor 24h TTL across accounts (0 re-fetches/rewrites), bypassed by full_resync=True."""
+        hol_cal = "en.usa#holiday@group.v.calendar.google.com"
+        hol_ev = {
+            "id": "hol_july4",
+            "status": "confirmed",
+            "summary": "Independence Day",
+            "start": {"date": "2027-07-04"},
+            "end": {"date": "2027-07-05"},
+        }
+        sess1 = MagicMock()
+        sess1.get.side_effect = [
+            _mock_response({"items": [{"id": hol_cal, "summary": "Holidays in United States", "timeZone": "America/New_York"}]}),
+            _mock_response({"items": [hol_ev], "nextSyncToken": "tok_hol_1"}),
+            # Second sync (within 24h TTL) should ONLY call calendarList, NEVER /events
+            _mock_response({"items": [{"id": hol_cal, "summary": "Holidays in United States", "timeZone": "America/New_York"}]}),
+            # full_resync=True bypasses TTL and fetches /events
+            _mock_response({"items": [{"id": hol_cal, "summary": "Holidays in United States", "timeZone": "America/New_York"}]}),
+            _mock_response({"items": [hol_ev], "nextSyncToken": "tok_hol_2"}),
+        ]
+
+        # 1. Initial pull populates archive + manifest
+        r1 = sync_google_calendars(
+            "t1", [hol_cal], account_key="acct1@example.com",
+            archive_dir=self.archive_dir, vault_dir=self.vault_dir, manifest_path=self.manifest_path, http_session=sess1,
+        )
+        self.assertEqual(r1["events_fetched"], 1)
+        self.assertEqual(r1["notes_written"], 1)
+
+        # 2. Second account within 24h TTL skips /events completely (0 fetched, 0 rewritten!)
+        sess2 = MagicMock()
+        sess2.get.return_value = _mock_response({"items": [{"id": hol_cal, "summary": "Holidays in United States", "timeZone": "America/New_York"}]})
+        r2 = sync_google_calendars(
+            "t2", [hol_cal], account_key="acct2@example.com",
+            archive_dir=self.archive_dir, vault_dir=self.vault_dir, manifest_path=self.manifest_path, http_session=sess2,
+        )
+        self.assertEqual(r2["events_fetched"], 0)
+        self.assertEqual(r2["notes_written"], 0)
+        self.assertEqual(r2["events_active_total"], 1)
+        self.assertEqual(sess2.get.call_count, 1)  # Only calendarList, zero /events calls
+
+        # 3. Same account within 24h TTL also skips /events
+        r1_again = sync_google_calendars(
+            "t1", [hol_cal], account_key="acct1@example.com",
+            archive_dir=self.archive_dir, vault_dir=self.vault_dir, manifest_path=self.manifest_path, http_session=sess1,
+        )
+        self.assertEqual(r1_again["events_fetched"], 0)
+        self.assertEqual(r1_again["notes_written"], 0)
+
+        # 4. Explicit full_resync=True bypasses TTL cleanly
+        r1_full = sync_google_calendars(
+            "t1", [hol_cal], account_key="acct1@example.com", full_resync=True,
+            archive_dir=self.archive_dir, vault_dir=self.vault_dir, manifest_path=self.manifest_path, http_session=sess1,
+        )
+        self.assertEqual(r1_full["events_fetched"], 1)
 
 
 if __name__ == "__main__":
