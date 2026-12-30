@@ -59,7 +59,7 @@ LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
 
 
 def _parse_csv_set(raw: Optional[str], *, lower: bool = False) -> Set[str]:
-    items = _parse_csv_list(raw or "")
+    items = _parse_csv_list(raw or "") or []
     return {x.lower() if lower else x for x in items if x}
 
 

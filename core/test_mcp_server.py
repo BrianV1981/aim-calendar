@@ -177,6 +177,11 @@ class TestAimCalendarMCPServer(unittest.TestCase):
         with self.assertRaises(ValueError):
             MCPConfig(host="0.0.0.0", port=8767, token="", no_auth_local=True)
 
+        # MCPConfig.from_env handles empty/unset CSV env vars cleanly
+        empty_cfg = MCPConfig.from_env({})
+        self.assertEqual(empty_cfg.allowed_approvers, set())
+        self.assertEqual(empty_cfg.scope.allowed_sources, set())
+
     def test_streamable_http_lifecycle_sessions_and_tool_catalog(self):
         # 1. initialize -> returns Mcp-Session-Id + capabilities
         st, hdrs, data = self._rpc("initialize", {"clientInfo": {"name": "muse", "version": "1.0"}}, req_id=1)
