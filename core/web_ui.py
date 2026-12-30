@@ -16,6 +16,8 @@ import json
 import mimetypes
 import os
 import re
+import shutil
+import subprocess
 import sys
 import urllib.parse
 from datetime import datetime, timedelta, timezone
@@ -51,6 +53,68 @@ ENTRY_HEADER_RE = re.compile(
     r"^(?:-\s+)+(?:\*\*\[(?P<time>[^\]]+)\]\s*(?P<kind>[^*]+?)\*\*)\s*(?:\((?P<actor>[^)]*)\))?\s*(?:[:—-]\s*)?(?P<rest>.*)$"
 )
 MEDIA_REF_RE = re.compile(r"\(\.\./media/([^)]+)\)")
+TRANSCRIPT_REF_RE = re.compile(r"\s*(?:—|-)?\s*\[Full Transcript\]\((?:[^)]*/)?([^/)]+\.md)\)")
+AUDIO_FILENAME_TS_RE = re.compile(r"(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})(?:_+(.+))?$")
+AUDIO_EXT_PRIORITY = (".m4a", ".ogg", ".opus", ".flac", ".wav", ".mp3", ".amr")
+AUDIO_MIME_BY_EXT = {
+    ".m4a": "audio/mp4",
+    ".ogg": "audio/ogg",
+    ".opus": "audio/ogg",
+    ".flac": "audio/flac",
+    ".wav": "audio/wav",
+    ".mp3": "audio/mpeg",
+    ".amr": "audio/amr",
+}
+
+
+PHONE_CANDIDATE_RE = re.compile(r"(?:\+?\d[\d\s().-]{6,}\d)")
+
+
+def _digits_last10(raw: str) -> str:
+    if not raw:
+        return ""
+    for m in PHONE_CANDIDATE_RE.finditer(raw):
+        digits = re.sub(r"\D+", "", m.group(0))
+        if len(digits) >= 7:
+            return digits[-10:] if len(digits) > 10 else digits
+    return ""
+
+
+def _parse_entry_minute_of_day(time_str: str) -> Optional[int]:
+    if not time_str:
+        return None
+    cleaned = time_str.strip()
+    for fmt in ("%I:%M %p", "%H:%M", "%I:%M:%S %p", "%H:%M:%S"):
+        try:
+            dt = datetime.strptime(cleaned, fmt)
+            return dt.hour * 60 + dt.minute
+        except ValueError:
+            continue
+    return None
+
+
+def _parse_byte_range(range_header: str, total_size: int) -> Optional[Tuple[int, int]]:
+    """Parses a single HTTP Range header (bytes=start-end) into an inclusive (start, end) tuple."""
+    if not range_header or total_size <= 0:
+        return None
+    m = re.match(r"^\s*bytes=(\d*)-(\d*)\s*$", range_header)
+    if not m:
+        return None
+    start_s, end_s = m.group(1), m.group(2)
+    if not start_s and not end_s:
+        return None
+    if start_s:
+        start = int(start_s)
+        end = int(end_s) if end_s else total_size - 1
+    else:
+        suffix_len = int(end_s)
+        if suffix_len <= 0:
+            return None
+        start = max(0, total_size - suffix_len)
+        end = total_size - 1
+    if start >= total_size or start < 0 or end < start:
+        return (-1, -1)
+    return (start, min(end, total_size - 1))
 
 
 def _safe_count_files(directory: str, suffix: object = "") -> int:
@@ -117,6 +181,12 @@ def parse_timeline_entries(filepath: str, source_id: str) -> List[Dict[str, Any]
             rest = first.lstrip("- ").strip()
 
         etype = _classify_entry_type(kind_str)
+        transcript_file = ""
+        tm = TRANSCRIPT_REF_RE.search(rest)
+        if tm:
+            transcript_file = os.path.basename(tm.group(1))
+            rest = TRANSCRIPT_REF_RE.sub("", rest).strip()
+
         parsed.append(
             {
                 "id": f"{source_id}:{os.path.basename(filepath)}:{idx}",
@@ -130,6 +200,15 @@ def parse_timeline_entries(filepath: str, source_id: str) -> List[Dict[str, Any]
                     f"/api/media/{urllib.parse.quote(source_id, safe='')}/{urllib.parse.quote(mf, safe='')}"
                     for mf in media_files
                 ],
+                "transcript_file": transcript_file,
+                "transcript_url": (
+                    f"/api/transcript/{urllib.parse.quote(transcript_file, safe='')}"
+                    if transcript_file
+                    else ""
+                ),
+                "audio_file": "",
+                "audio_url": "",
+                "audio_download_url": "",
             }
         )
     return parsed
@@ -402,6 +481,8 @@ class WebUIContext:
 
         day_path = os.path.join(notes_dir, f"{selected_date}.md")
         entries = parse_timeline_entries(day_path, src["id"]) if os.path.isfile(day_path) else []
+        if entries:
+            self._enrich_call_entries(entries, selected_date)
 
         return {
             "source": {k: v for k, v in src.items() if k not in ("notes_dir", "media_dir")},
@@ -691,6 +772,281 @@ class WebUIContext:
                 return real_cand
         return None
 
+    def _audio_dir(self) -> str:
+        return os.path.join(self.repo_root, "TalkerACR", "All")
+
+    def resolve_audio_path(self, name_or_stem: str) -> Optional[str]:
+        """Safely resolves a recording filename or stem inside TalkerACR/All/."""
+        if not name_or_stem or "/" in name_or_stem or "\\" in name_or_stem or ".." in name_or_stem:
+            return None
+        safe = os.path.basename(name_or_stem)
+        if not safe or safe != name_or_stem or safe.startswith("."):
+            return None
+        audio_dir = self._audio_dir()
+        if not os.path.isdir(audio_dir):
+            return None
+        real_audio_root = os.path.realpath(audio_dir)
+
+        _, ext = os.path.splitext(safe)
+        candidates: List[str] = []
+        if ext.lower() in AUDIO_MIME_BY_EXT:
+            candidates.append(os.path.join(audio_dir, safe))
+        else:
+            for cand_ext in AUDIO_EXT_PRIORITY:
+                candidates.append(os.path.join(audio_dir, f"{safe}{cand_ext}"))
+
+        for cand in candidates:
+            real_cand = os.path.realpath(cand)
+            if (
+                os.path.isfile(real_cand)
+                and (real_cand == real_audio_root or real_cand.startswith(real_audio_root + os.sep))
+            ):
+                return real_cand
+        return None
+
+    def load_audio_bytes(self, name_or_stem: str, *, download: bool = False) -> Tuple[int, Optional[bytes], str, str]:
+        """
+        Loads audio bytes for inline browser playback or raw download.
+        Transcodes `.amr` on-the-fly to WAV via ffmpeg when `download=False` so browsers can play it inline.
+        Returns `(status_code, data_or_none, mime_type, download_filename)`.
+        """
+        fpath = self.resolve_audio_path(name_or_stem)
+        if not fpath:
+            return 404, None, "application/json", ""
+        fname = os.path.basename(fpath)
+        ext = os.path.splitext(fname)[1].lower()
+        mime = AUDIO_MIME_BY_EXT.get(ext, "application/octet-stream")
+
+        if ext == ".amr" and not download:
+            ffmpeg_bin = shutil.which("ffmpeg")
+            if not ffmpeg_bin:
+                return 501, None, "application/json", fname
+            try:
+                proc = subprocess.run(
+                    [ffmpeg_bin, "-v", "error", "-i", fpath, "-f", "wav", "-ac", "1", "-ar", "16000", "pipe:1"],
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    timeout=30,
+                    check=True,
+                )
+                return 200, proc.stdout, "audio/wav", f"{os.path.splitext(fname)[0]}.wav"
+            except Exception:
+                return 500, None, "application/json", fname
+
+        with open(fpath, "rb") as af:
+            return 200, af.read(), mime, fname
+
+    def resolve_transcript_path(self, filename: str) -> Optional[Tuple[str, str]]:
+        """Safely resolves a `.md` transcript file in conversations_diarized/ or conversations/."""
+        if not filename or "/" in filename or "\\" in filename or ".." in filename:
+            return None
+        safe = os.path.basename(filename)
+        if not safe or safe != filename or safe.startswith(".") or not safe.lower().endswith(".md"):
+            return None
+        roots = [
+            ("diarized", os.path.join(self.repo_root, "conversations_diarized")),
+            ("draft", os.path.join(self.repo_root, "conversations")),
+        ]
+        for kind, root_dir in roots:
+            if not os.path.isdir(root_dir):
+                continue
+            real_root = os.path.realpath(root_dir)
+            cand = os.path.realpath(os.path.join(root_dir, safe))
+            if os.path.isfile(cand) and cand.startswith(real_root + os.sep):
+                return kind, cand
+        return None
+
+    def get_transcript_payload(self, filename: str) -> Optional[Dict[str, Any]]:
+        resolved = self.resolve_transcript_path(filename)
+        if not resolved:
+            return None
+        source_kind, fpath = resolved
+        with open(fpath, "r", encoding="utf-8", errors="replace") as tf:
+            raw = tf.read()
+
+        frontmatter: Dict[str, str] = {}
+        body = raw
+        if raw.startswith("---"):
+            parts = raw.split("---", 2)
+            if len(parts) >= 3:
+                for ln in parts[1].splitlines():
+                    if ":" in ln:
+                        k, v = ln.split(":", 1)
+                        frontmatter[k.strip()] = v.strip().strip('"').strip("'")
+                body = parts[2].strip()
+
+        stem = os.path.splitext(os.path.basename(fpath))[0]
+        audio_path = self.resolve_audio_path(stem)
+        audio_file = os.path.basename(audio_path) if audio_path else ""
+        return {
+            "filename": os.path.basename(fpath),
+            "stem": stem,
+            "source": source_kind,
+            "frontmatter": frontmatter,
+            "body": body,
+            "audio_file": audio_file,
+            "audio_url": f"/api/audio/{urllib.parse.quote(audio_file, safe='')}" if audio_file else "",
+            "audio_download_url": (
+                f"/api/audio/{urllib.parse.quote(audio_file, safe='')}?download=1" if audio_file else ""
+            ),
+        }
+
+    def _build_day_audio_index(self, date_str: str) -> List[Dict[str, Any]]:
+        """Indexes audio files in TalkerACR/All/ belonging to `date_str` (local time)."""
+        audio_dir = self._audio_dir()
+        if not os.path.isdir(audio_dir) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", date_str):
+            return []
+        try:
+            day_dt = datetime.strptime(date_str, "%Y-%m-%d")
+        except ValueError:
+            return []
+
+        day_compact = day_dt.strftime("%Y%m%d")
+        next_compact = (day_dt + timedelta(days=1)).strftime("%Y%m%d")
+        props_dir = os.path.join(audio_dir, ".props")
+        records: List[Dict[str, Any]] = []
+
+        try:
+            entries = list(os.scandir(audio_dir))
+        except OSError:
+            return []
+
+        for de in entries:
+            if not de.is_file():
+                continue
+            fname = de.name
+            ext = os.path.splitext(fname)[1].lower()
+            if ext not in AUDIO_MIME_BY_EXT:
+                continue
+            if day_compact not in fname and next_compact not in fname:
+                continue
+
+            stem = os.path.splitext(fname)[0]
+            local_date = ""
+            minute_of_day: Optional[int] = None
+            phone_digits = ""
+            contact_low = ""
+
+            # Prefer Schema v2/v2.1 .props/<stem>.json timestamp when present (handles UTC -> local cleanly)
+            prop_path = os.path.join(props_dir, f"{stem}.json")
+            if os.path.isfile(prop_path):
+                try:
+                    with open(prop_path, "r", encoding="utf-8") as pf:
+                        sc = json.load(pf)
+                    if isinstance(sc, dict):
+                        iso = str(sc.get("started_at_iso") or "").strip()
+                        if iso:
+                            dt_parsed = datetime.fromisoformat(iso.replace("Z", "+00:00"))
+                            if dt_parsed.tzinfo is not None:
+                                dt_parsed = dt_parsed.astimezone()
+                            local_date = dt_parsed.strftime("%Y-%m-%d")
+                            minute_of_day = dt_parsed.hour * 60 + dt_parsed.minute
+                        elif sc.get("timestamp"):
+                            ts_ms = int(sc["timestamp"])
+                            dt_parsed = datetime.fromtimestamp(ts_ms / 1000.0).astimezone()
+                            local_date = dt_parsed.strftime("%Y-%m-%d")
+                            minute_of_day = dt_parsed.hour * 60 + dt_parsed.minute
+                        phone_digits = _digits_last10(str(sc.get("phone_number") or sc.get("phone") or ""))
+                        contact_low = str(sc.get("contact_name") or sc.get("name") or "").strip().lower()
+                except Exception:
+                    pass
+
+            if not local_date or minute_of_day is None:
+                m_ts = AUDIO_FILENAME_TS_RE.search(stem)
+                if m_ts:
+                    local_date = f"{m_ts.group(1)}-{m_ts.group(2)}-{m_ts.group(3)}"
+                    minute_of_day = int(m_ts.group(4)) * 60 + int(m_ts.group(5))
+                    if not phone_digits and m_ts.group(7):
+                        phone_digits = _digits_last10(m_ts.group(7))
+                        if not phone_digits and not contact_low:
+                            contact_low = m_ts.group(7).replace("_", " ").strip().lower()
+
+            if local_date != date_str or minute_of_day is None:
+                continue
+
+            if not phone_digits:
+                phone_digits = _digits_last10(stem)
+
+            records.append(
+                {
+                    "filename": fname,
+                    "stem": stem,
+                    "ext": ext,
+                    "priority": AUDIO_EXT_PRIORITY.index(ext),
+                    "minute": minute_of_day,
+                    "phone": phone_digits,
+                    "contact": contact_low,
+                }
+            )
+        return records
+
+    def _enrich_call_entries(self, entries: List[Dict[str, Any]], date_str: str) -> None:
+        """Attaches audio playback/download URLs and transcript links to call entries on `date_str`."""
+        call_entries = [e for e in entries if e.get("type") == "call"]
+        if not call_entries:
+            return
+        day_audio = self._build_day_audio_index(date_str)
+
+        for entry in call_entries:
+            audio_file = ""
+            tx_file = entry.get("transcript_file") or ""
+            stem_hint = os.path.splitext(tx_file)[0] if tx_file else ""
+
+            # 1. Exact stem match from interleaved [Full Transcript](.../stem.md)
+            if stem_hint:
+                direct = self.resolve_audio_path(stem_hint)
+                if direct:
+                    audio_file = os.path.basename(direct)
+
+            # 2. Match by time + phone/contact against TalkerACR/All/ recordings for this date
+            if not audio_file and day_audio:
+                entry_min = _parse_entry_minute_of_day(entry.get("time", ""))
+                entry_blob = f"{entry.get('actor', '')} {entry.get('summary', '')}"
+                entry_phone = _digits_last10(entry_blob)
+                actor_clean = (entry.get("actor") or "").strip().lower()
+                m_with = re.search(r"\bwith\s+([^\(]+)", entry.get("summary", ""), re.IGNORECASE)
+                with_name = m_with.group(1).strip().lower() if m_with else ""
+                name_hint = actor_clean or (with_name if not _digits_last10(with_name) else "")
+
+                best: Optional[Tuple[int, int, int, Dict[str, Any]]] = None
+                for rec in day_audio:
+                    if entry_min is None:
+                        continue
+                    delta = abs(rec["minute"] - entry_min)
+                    if delta > 3:
+                        continue
+                    if entry_phone and rec["phone"]:
+                        if entry_phone != rec["phone"]:
+                            continue
+                        match_rank = 0
+                    elif name_hint and rec["contact"] and (name_hint in rec["contact"] or rec["contact"] in name_hint):
+                        match_rank = 1
+                    elif not entry_phone and not name_hint and delta <= 1:
+                        match_rank = 2
+                    elif not entry_phone and delta == 0:
+                        # Bare call log with contact alias not in filename (e.g. "Incoming Call with Alex")
+                        match_rank = 3
+                    else:
+                        continue
+                    cand_key = (match_rank, delta, rec["priority"])
+                    if best is None or cand_key < best[:3]:
+                        best = (*cand_key, rec)
+
+                if best is not None:
+                    matched_rec = best[3]
+                    audio_file = matched_rec["filename"]
+                    if not tx_file:
+                        tx_resolved = self.resolve_transcript_path(f"{matched_rec['stem']}.md")
+                        if tx_resolved:
+                            tx_file = os.path.basename(tx_resolved[1])
+                            entry["transcript_file"] = tx_file
+                            entry["transcript_url"] = f"/api/transcript/{urllib.parse.quote(tx_file, safe='')}"
+
+            if audio_file:
+                entry["audio_file"] = audio_file
+                entry["audio_url"] = f"/api/audio/{urllib.parse.quote(audio_file, safe='')}"
+                entry["audio_download_url"] = f"/api/audio/{urllib.parse.quote(audio_file, safe='')}?download=1"
+
 
 def make_handler_class(ctx: WebUIContext):
     class AIMWebUIHandler(BaseHTTPRequestHandler):
@@ -844,6 +1200,60 @@ def make_handler_class(ctx: WebUIContext):
                             env_store=env_store,
                         ),
                     )
+                    return
+
+                if path.startswith("/api/audio/"):
+                    raw_name = urllib.parse.unquote(path[len("/api/audio/"):])
+                    download_flag = (qs.get("download") or ["0"])[0] in ("1", "true", "yes")
+                    status_code, data, mime, dl_name = ctx.load_audio_bytes(raw_name, download=download_flag)
+                    if status_code != 200 or data is None:
+                        err_msg = (
+                            "Audio file not found"
+                            if status_code == 404
+                            else ("ffmpeg required for .amr inline playback; use ?download=1" if status_code == 501 else "Audio transcode error")
+                        )
+                        self._send_json(status_code, {"error": err_msg})
+                        return
+                    total = len(data)
+                    range_hdr = self.headers.get("Range")
+                    if range_hdr and not download_flag:
+                        br = _parse_byte_range(range_hdr, total)
+                        if br == (-1, -1):
+                            self.send_response(416)
+                            self.send_header("Content-Range", f"bytes */{total}")
+                            self.end_headers()
+                            return
+                        if br is not None:
+                            start, end = br
+                            chunk = data[start : end + 1]
+                            self.send_response(206)
+                            self._send_cors_headers()
+                            self.send_header("Content-Type", mime)
+                            self.send_header("Accept-Ranges", "bytes")
+                            self.send_header("Content-Range", f"bytes {start}-{end}/{total}")
+                            self.send_header("Content-Length", str(len(chunk)))
+                            self.end_headers()
+                            self.wfile.write(chunk)
+                            return
+                    self.send_response(200)
+                    self._send_cors_headers()
+                    self.send_header("Content-Type", mime)
+                    self.send_header("Accept-Ranges", "bytes")
+                    if download_flag and dl_name:
+                        safe_dl = dl_name.replace('"', "")
+                        self.send_header("Content-Disposition", f'attachment; filename="{safe_dl}"')
+                    self.send_header("Content-Length", str(total))
+                    self.end_headers()
+                    self.wfile.write(data)
+                    return
+
+                if path.startswith("/api/transcript/"):
+                    raw_name = urllib.parse.unquote(path[len("/api/transcript/"):])
+                    payload = ctx.get_transcript_payload(raw_name)
+                    if not payload:
+                        self._send_json(404, {"error": "Transcript not found"})
+                        return
+                    self._send_json(200, payload)
                     return
 
                 if path.startswith("/api/media/"):

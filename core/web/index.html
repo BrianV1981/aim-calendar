@@ -542,6 +542,28 @@
     .spk-a { font-family: var(--font-mono); color: var(--accent); font-weight: 700; }
     .spk-b { font-family: var(--font-mono); color: var(--accent-violet); font-weight: 700; }
     .spk-c { font-family: var(--font-mono); color: var(--accent-secondary); font-weight: 700; }
+    .spk-ts { font-family: var(--font-mono); font-size: 11px; color: var(--text-muted); margin-right: 6px; }
+
+    /* Inline Call Audio & Transcript Action Bar */
+    .call-media-bar {
+      margin-top: 9px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+      background: rgba(167, 139, 250, 0.05); border: 1px solid rgba(167, 139, 250, 0.22);
+      border-radius: 9px; padding: 8px 10px;
+    }
+    .call-audio-player {
+      height: 32px; flex: 1; min-width: 210px; max-width: 360px; border-radius: 6px;
+    }
+    .call-media-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .transcript-modal-box { max-width: 760px; padding: 18px; }
+    .transcript-modal-meta {
+      font-family: var(--font-mono); font-size: 11.5px; color: var(--text-muted);
+      margin-bottom: 10px; display: flex; gap: 12px; flex-wrap: wrap;
+    }
+    .transcript-modal-body {
+      max-height: 60vh; overflow-y: auto; padding: 12px 14px; border-radius: 10px;
+      background: var(--bg-input); border: 1px solid var(--border-hairline);
+      font-size: 13px; line-height: 1.6;
+    }
 
     /* MMS Visual Context Card (locomo-v2) */
     .mms-vision-card {
@@ -1270,6 +1292,19 @@
     <img id="lightboxImg" class="lightbox-img" src="" alt="Preview" />
   </div>
 
+  <!-- FULL CALL TRANSCRIPT MODAL -->
+  <div class="modal-backdrop" id="transcriptModal" onclick="if(event.target.id==='transcriptModal')closeModal('transcriptModal')">
+    <div class="modal-box transcript-modal-box">
+      <div class="panel-head">
+        <span class="panel-title" id="txModalTitle">Full Call Transcript</span>
+        <button class="btn btn-sm" type="button" onclick="closeModal('transcriptModal')">Close</button>
+      </div>
+      <div class="transcript-modal-meta" id="txModalMeta"></div>
+      <div id="txModalAudioWrap" style="margin-bottom:10px;display:none"></div>
+      <div class="transcript-modal-body" id="txModalBody">Loading transcript...</div>
+    </div>
+  </div>
+
   <div class="toast" id="toast"></div>
 
   <!-- AIM_DEMO_ADAPTER_SLOT -->
@@ -1988,8 +2023,86 @@
     document.getElementById('prevMonthBtn').addEventListener('click', () => shiftMonth(-1));
     document.getElementById('nextMonthBtn').addEventListener('click', () => shiftMonth(1));
 
-    const SPEAKER_LINE_RE = /^(?:\*\*)?(?:\[(?:SPEAKER_(\d+)|Unknown)\]|Speaker\s+([A-Z0-9]+)(?:\s*\([^)]*\))?)(?:\*\*)?\s*:\s*(.*)$/i;
+    const SPEAKER_LINE_RE = /^(?:\*\*)?(?:\[(?:SPEAKER_(\d+)|Unknown)\]|Speaker\s+([A-Z0-9]+)(?:\s*\([^)]*\))?)(?:\*\*)?(?:\s*\[([0-9.]+s\s*(?:->|→|-)\s*[0-9.]+s)\])?\s*:?\s*(.*)$/i;
     const VISUAL_CTX_RE = /^\[Visual Context(?:[^\]]*)\]:?\s*(.*)$/i;
+
+    function formatSpeakerLineHtml(ln) {
+      const sm = ln.match(SPEAKER_LINE_RE);
+      if (!sm) return null;
+      const spkIdx = sm[1] !== undefined ? Number(sm[1]) : (sm[2] ? sm[2].toUpperCase().charCodeAt(0) - 65 : 2);
+      const tsRange = sm[3] || '';
+      const text = (sm[4] || '').trim();
+      const label = sm[1] !== undefined
+        ? `[SPEAKER_${sm[1]}]`
+        : (sm[2] ? ln.slice(0, ln.indexOf(':') > -1 ? ln.indexOf(':') + 1 : ln.indexOf(' ') + 2).replace(/\*\*/g, '') : '[Unknown]');
+      const cls = spkIdx === 0 ? 'spk-a' : (spkIdx === 1 ? 'spk-b' : 'spk-c');
+      const tsHtml = tsRange ? `<span class="spk-ts">[${esc(tsRange)}]</span>` : '';
+      return `<div class="transcript-line"><span class="${cls}">${esc(label)}</span> ${tsHtml}${esc(text)}</div>`;
+    }
+
+    function renderCallMediaBar(e) {
+      const hasAudio = !!e.audio_url;
+      const hasTx = !!e.transcript_url;
+      if (!hasAudio && !hasTx) return '';
+      const audioHtml = hasAudio
+        ? `<audio class="call-audio-player" controls preload="none" src="${esc(e.audio_url)}"></audio>`
+        : '';
+      const dlHtml = e.audio_download_url
+        ? `<a class="btn btn-sm" href="${esc(e.audio_download_url)}" download="${esc(e.audio_file || 'recording')}">Download Audio</a>`
+        : '';
+      const txHtml = hasTx
+        ? `<button class="btn btn-sm btn-ghost-cyan" type="button" onclick="openTranscriptModal('${esc(e.transcript_url)}')">Full Transcript</button>`
+        : '';
+      return `<div class="call-media-bar">${audioHtml}<div class="call-media-actions">${txHtml}${dlHtml}</div></div>`;
+    }
+
+    window.openTranscriptModal = async (url) => {
+      const modal = document.getElementById('transcriptModal');
+      const titleEl = document.getElementById('txModalTitle');
+      const metaEl = document.getElementById('txModalMeta');
+      const audioWrap = document.getElementById('txModalAudioWrap');
+      const bodyEl = document.getElementById('txModalBody');
+      titleEl.textContent = 'Loading Transcript...';
+      metaEl.innerHTML = '';
+      audioWrap.style.display = 'none';
+      audioWrap.innerHTML = '';
+      bodyEl.innerHTML = '<div class="muted">Fetching diarized transcript...</div>';
+      modal.classList.add('open');
+      try {
+        const data = await api(url);
+        const fm = data.frontmatter || {};
+        titleEl.textContent = `Full Call Transcript — ${fm.contact || data.filename}`;
+        const metaBits = [
+          fm.date ? `Date: ${fm.date}` : '',
+          fm.duration ? `Duration: ${fm.duration}` : '',
+          data.source ? `Source: ${data.source}` : '',
+          fm.model ? `Model: ${fm.model}` : '',
+        ].filter(Boolean);
+        metaEl.innerHTML = metaBits.map(b => `<span>${esc(b)}</span>`).join('');
+        if (data.audio_url) {
+          audioWrap.style.display = 'block';
+          audioWrap.innerHTML = `
+            <div class="call-media-bar" style="margin-top:0">
+              <audio class="call-audio-player" controls preload="none" src="${esc(data.audio_url)}"></audio>
+              ${data.audio_download_url ? `<a class="btn btn-sm" href="${esc(data.audio_download_url)}" download="${esc(data.audio_file || 'recording')}">Download Audio</a>` : ''}
+            </div>
+          `;
+        }
+        const lines = String(data.body || '').split('\n').map(l => l.trim()).filter(l => l && l !== '# Transcript');
+        if (!lines.length) {
+          bodyEl.innerHTML = '<div class="muted">Transcript body is empty.</div>';
+        } else {
+          bodyEl.innerHTML = lines.map(ln => {
+            const spkHtml = formatSpeakerLineHtml(ln);
+            if (spkHtml) return spkHtml;
+            return `<div class="transcript-line">${esc(ln)}</div>`;
+          }).join('');
+        }
+      } catch (err) {
+        titleEl.textContent = 'Transcript Unavailable';
+        bodyEl.innerHTML = `<div class="muted" style="color:var(--accent-rose)">${esc(err.message)}</div>`;
+      }
+    };
 
     function renderStructuredEntryBody(e) {
       const rawLines = String(e.details || '').split('\n').map(l => l.trim()).filter(Boolean);
@@ -2004,20 +2117,15 @@
           visualLines.push({ header: ln.slice(0, ln.indexOf(']') + 1), text: vm[1] || ln });
           continue;
         }
-        const sm = ln.match(SPEAKER_LINE_RE);
-        if (sm) {
-          const spkIdx = sm[1] !== undefined ? Number(sm[1]) : (sm[2] ? sm[2].toUpperCase().charCodeAt(0) - 65 : 2);
-          const colonIdx = ln.indexOf(':');
-          const label = ln.slice(0, colonIdx + 1).replace(/\*\*/g, '');
-          const text = ln.slice(colonIdx + 1).trim();
-          const cls = spkIdx === 0 ? 'spk-a' : (spkIdx === 1 ? 'spk-b' : 'spk-c');
-          speakerLines.push(`<div class="transcript-line"><span class="${cls}">${esc(label)}</span> ${esc(text)}</div>`);
+        const spkHtml = formatSpeakerLineHtml(ln);
+        if (spkHtml) {
+          speakerLines.push(spkHtml);
           continue;
         }
         plainLines.push(ln);
       }
 
-      let out = '';
+      let out = renderCallMediaBar(e);
       if (visualLines.length) {
         const leadThumb = media.length ? media.shift() : null;
         const vHtml = visualLines.map(v => `<strong>&gt; ${esc(v.header)}</strong>${esc(v.text)}`).join('<div style="height:6px"></div>');
@@ -2341,7 +2449,7 @@
     document.getElementById('cmdModal').addEventListener('click', e => { if (e.target.id === 'cmdModal') closeModal('cmdModal'); });
     document.addEventListener('keydown', e => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openCmdPalette(); }
-      if (e.key === 'Escape') { closeModal('cmdModal'); closeModal('editModal'); closeModal('lightboxModal'); }
+      if (e.key === 'Escape') { closeModal('cmdModal'); closeModal('editModal'); closeModal('lightboxModal'); closeModal('transcriptModal'); }
     });
 
     async function boot() {

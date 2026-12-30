@@ -181,6 +181,8 @@ def _build_demo_payload(repo_root: str) -> Dict[str, object]:
                         "Speaker B (Client): Sounds great. Can we lock in Tuesday December 29th at 9:30 AM? Gate code is 4821."
                     ),
                     "media": [],
+                    "transcript_file": "phone_20261227-101400_5550142.md",
+                    "transcript_url": "/api/transcript/phone_20261227-101400_5550142.md",
                 },
                 {
                     "id": "primary:2026-12-27.md:2",
@@ -697,6 +699,29 @@ def _build_demo_adapter_script(payload: Dict[str, object]) -> str:
             const acct = qs.get('account') || DEMO.gcal_accounts[0].user;
             DEMO.gcal_events[acct] = (DEMO.gcal_events[acct] || []).filter(x => x.id !== evId);
             return {{ ok: true, deleted: evId, mode: 'demo_in_memory' }};
+          }}
+
+          if (p.startsWith('/api/transcript/')) {{
+            const fname = decodeURIComponent(p.slice('/api/transcript/'.length));
+            return {{
+              filename: fname,
+              stem: fname.replace(/\\.md$/i, ''),
+              source: 'diarized',
+              frontmatter: {{
+                contact: 'Jordan Miller (+1-555-0142)',
+                date: '20261227-101400',
+                duration: '222.00s',
+                model: 'large-v3 + pyannote',
+              }},
+              body: [
+                '[SPEAKER_01] [0.40s -> 6.80s] Hi! I sent over a couple photos of our barrel-tile roof — there is dark algae on the north side above the garage.',
+                '[SPEAKER_00] [7.10s -> 15.90s] Got them right here. That is a straightforward soft wash — $685 including pre-rinsing all the landscaping around the driveway.',
+                '[SPEAKER_01] [16.20s -> 22.50s] Sounds great. Can we lock in Tuesday December 29th at 9:30 AM? Gate code is 4821.',
+              ].join('\\n'),
+              audio_file: '',
+              audio_url: '',
+              audio_download_url: '',
+            }};
           }}
 
           if (p.startsWith('/api/onboard/')) {{

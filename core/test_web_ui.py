@@ -336,6 +336,109 @@ class TestWebUI(unittest.TestCase):
         self.assertEqual(ov["counts"]["gcal_calendars"], 3)
         self.assertEqual(ov["counts"]["gcal_active_events"], 1765)
 
+    def test_call_audio_matching_range_streaming_amr_transcode_and_transcript_api(self):
+        # Set up TalkerACR/All recordings (.m4a + .amr + .props) and diarized transcript
+        audio_dir = os.path.join(self.test_dir, "TalkerACR", "All")
+        props_dir = os.path.join(audio_dir, ".props")
+        diarized_dir = os.path.join(self.test_dir, "conversations_diarized")
+        os.makedirs(props_dir, exist_ok=True)
+        os.makedirs(diarized_dir, exist_ok=True)
+
+        m4a_bytes = b"0123456789ABCDEF" * 4
+        with open(os.path.join(audio_dir, "phone_20261228-101500_5550195127.m4a"), "wb") as f:
+            f.write(m4a_bytes)
+        with open(os.path.join(audio_dir, "phone_20261228-101500_5550195127.amr"), "wb") as f:
+            f.write(b"#!AMR\nfakeamr")
+        with open(os.path.join(audio_dir, "phone_20261228-140512_5550101234.wav"), "wb") as f:
+            f.write(b"RIFF\x24\x00\x00\x00WAVEfmt " + b"\x00" * 32)
+
+        with open(os.path.join(diarized_dir, "phone_20261228-140512_5550101234.md"), "w", encoding="utf-8") as f:
+            f.write(
+                "---\nplatform: phone\ndate: 20261228-140512\ncontact: \"5550101234\"\nduration: 45.20s\nmodel: large-v3 + pyannote\n---\n\n"
+                "# Transcript\n\n"
+                "[SPEAKER_00] [1.20s -> 4.50s] Hello, checking on the roof wash estimate.\n"
+                "[SPEAKER_01] [4.90s -> 8.10s] We have you booked for Friday morning.\n"
+            )
+
+        with open(os.path.join(self.test_dir, "conversations", "daily_notes", "2026-12-28.md"), "a", encoding="utf-8") as f:
+            f.write(
+                "- **[02:05 PM] Audio Call Transcript** (5550101234) (Duration: 45.20s) — [Full Transcript](../../conversations_diarized/phone_20261228-140512_5550101234.md)\n"
+                "  > [SPEAKER_00] [1.20s -> 4.50s] Hello, checking on the roof wash estimate.\n"
+            )
+
+        # 1. Timeline enriches both bare call (prefers .m4a over .amr) and Audio Call Transcript entry
+        st, _, raw = self._req("/api/timeline?source=primary&date=2026-12-28")
+        self.assertEqual(st, 200)
+        tl = json.loads(raw)
+        by_kind = {e["kind"]: e for e in tl["entries"]}
+
+        bare_call = by_kind["Outgoing Call"]
+        self.assertEqual(bare_call["audio_file"], "phone_20261228-101500_5550195127.m4a")
+        self.assertEqual(bare_call["audio_url"], "/api/audio/phone_20261228-101500_5550195127.m4a")
+        self.assertEqual(bare_call["audio_download_url"], "/api/audio/phone_20261228-101500_5550195127.m4a?download=1")
+
+        tx_call = by_kind["Audio Call Transcript"]
+        self.assertNotIn("[Full Transcript]", tx_call["summary"])
+        self.assertEqual(tx_call["transcript_file"], "phone_20261228-140512_5550101234.md")
+        self.assertEqual(tx_call["transcript_url"], "/api/transcript/phone_20261228-140512_5550101234.md")
+        self.assertEqual(tx_call["audio_file"], "phone_20261228-140512_5550101234.wav")
+
+        # 2. Full GET + HTTP 206 byte-range streaming + download Content-Disposition + 416 + traversal block
+        st, ctype, full_audio = self._req("/api/audio/phone_20261228-101500_5550195127.m4a")
+        self.assertEqual(st, 200)
+        self.assertEqual(ctype, "audio/mp4")
+        self.assertEqual(full_audio, m4a_bytes)
+
+        req_range = urllib.request.Request(
+            f"{self.base_url}/api/audio/phone_20261228-101500_5550195127.m4a",
+            headers={"Range": "bytes=4-11"},
+        )
+        with urllib.request.urlopen(req_range, timeout=5) as resp:
+            self.assertEqual(resp.status, 206)
+            self.assertEqual(resp.headers.get("Content-Range"), f"bytes 4-11/{len(m4a_bytes)}")
+            self.assertEqual(resp.read(), m4a_bytes[4:12])
+
+        req_dl = urllib.request.Request(
+            f"{self.base_url}/api/audio/phone_20261228-101500_5550195127.amr?download=1"
+        )
+        with urllib.request.urlopen(req_dl, timeout=5) as resp:
+            self.assertEqual(resp.status, 200)
+            self.assertIn("attachment;", resp.headers.get("Content-Disposition", ""))
+            self.assertEqual(resp.read(), b"#!AMR\nfakeamr")
+
+        with self.assertRaises(urllib.error.HTTPError) as cm_416:
+            urllib.request.urlopen(
+                urllib.request.Request(
+                    f"{self.base_url}/api/audio/phone_20261228-101500_5550195127.m4a",
+                    headers={"Range": "bytes=9999-10000"},
+                ),
+                timeout=5,
+            )
+        self.assertEqual(cm_416.exception.code, 416)
+
+        with self.assertRaises(urllib.error.HTTPError) as cm_trav:
+            self._req("/api/audio/..%2F..%2F.env")
+        self.assertEqual(cm_trav.exception.code, 404)
+
+        # 3. Transcript endpoint returns frontmatter, body, and linked audio URL; rejects traversal
+        st, _, tx_raw = self._req("/api/transcript/phone_20261228-140512_5550101234.md")
+        self.assertEqual(st, 200)
+        tx_data = json.loads(tx_raw)
+        self.assertEqual(tx_data["source"], "diarized")
+        self.assertEqual(tx_data["frontmatter"]["duration"], "45.20s")
+        self.assertIn("[SPEAKER_00] [1.20s -> 4.50s]", tx_data["body"])
+        self.assertEqual(tx_data["audio_url"], "/api/audio/phone_20261228-140512_5550101234.wav")
+
+        with self.assertRaises(urllib.error.HTTPError) as cm_tx_trav:
+            self._req("/api/transcript/..%2F.env")
+        self.assertEqual(cm_tx_trav.exception.code, 404)
+
+        # 4. HTML exposes audio bar, transcript modal, and updated speaker renderer
+        st, _, html_raw = self._req("/")
+        self.assertEqual(st, 200)
+        for token in (b"call-media-bar", b"call-audio-player", b"transcriptModal", b"openTranscriptModal", b"formatSpeakerLineHtml"):
+            self.assertIn(token, html_raw)
+
 
 if __name__ == "__main__":
     unittest.main()
