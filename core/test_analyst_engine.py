@@ -1,0 +1,276 @@
+#!/usr/bin/env python3
+"""
+Unit & Integration Tests for AI Office Manager / Analyst Engine (Issue #57).
+"""
+
+import json
+import os
+import shutil
+import tempfile
+import threading
+import time
+import unittest
+import urllib.request
+from unittest.mock import MagicMock
+
+from core.analyst_engine import AnalystEngine, ScopedMCPBridge, extract_spoken_summary
+from core.mcp_server import MCPConfig, MCPScope, ScopedCalendarMCPBackend
+from core.web_ui import WebUIContext, create_server
+
+
+def _mock_gcal_resp(payload, status_code=200):
+    r = MagicMock()
+    r.status_code = status_code
+    r.json.return_value = payload
+    r.raise_for_status.return_value = None
+    return r
+
+
+class TestAnalystEngine(unittest.TestCase):
+    def setUp(self):
+        self.test_dir = tempfile.mkdtemp(prefix="aim_test_analyst_")
+        os.makedirs(os.path.join(self.test_dir, "conversations", "daily_notes"), exist_ok=True)
+        os.makedirs(os.path.join(self.test_dir, "conversations", "clusters", "business", "daily_notes"), exist_ok=True)
+        os.makedirs(os.path.join(self.test_dir, "conversations", "gcal_archive"), exist_ok=True)
+
+        with open(os.path.join(self.test_dir, "VERSION"), "w", encoding="utf-8") as f:
+            f.write("1.4.0\n")
+
+        with open(
+            os.path.join(self.test_dir, "conversations", "clusters", "business", "daily_notes", "2026-12-30.md"),
+            "w",
+            encoding="utf-8",
+        ) as f:
+            f.write(
+                "---\ndate: 2026-12-30\n---\n# Daily Log: 2026-12-30\n\n"
+                "- **[09:15 AM] Received Email** (Jordan Miller): Requesting a roof soft wash estimate for 418 Pelican Way\n"
+                "- **[10:00 AM] Missed Call** (+15550101234): Please call back urgent about Friday reschedule\n"
+            )
+
+        self.env_path = os.path.join(self.test_dir, ".env")
+        with open(self.env_path, "w", encoding="utf-8") as f:
+            f.write(
+                'AIM_GCAL_1_USER="work@example.com"\n'
+                'AIM_GCAL_1_TOKEN_FILE="/tmp/tok.json"\n'
+                'AIM_GCAL_1_CALENDAR_IDS="work@example.com"\n'
+                'AIM_GCAL_1_PRIMARY_CALENDAR_ID="work@example.com"\n'
+                'AIM_GCAL_1_TIMEZONE="America/New_York"\n'
+            )
+
+        self.mock_session = MagicMock()
+        self.mock_session.get.return_value = _mock_gcal_resp(
+            {"items": [{"id": "job_42", "summary": "Barrel-Tile Soft Wash ($685)", "start": {"dateTime": "2026-12-31T09:30:00-05:00"}}]}
+        )
+        self.mock_session.patch.return_value = _mock_gcal_resp(
+            {"id": "job_42", "summary": "Barrel-Tile Soft Wash ($685) — Friday", "status": "confirmed"}
+        )
+
+        self.ui_ctx = WebUIContext(
+            repo_root=self.test_dir,
+            env_path=self.env_path,
+            http_session_factory=lambda: self.mock_session,
+            token_resolver=lambda tf, env: "mock-gcal-token",
+        )
+        self.mcp_backend = ScopedCalendarMCPBackend(
+            self.ui_ctx,
+            MCPConfig(
+                token="tok",
+                scope=MCPScope(
+                    allowed_sources={"primary", "cluster:business"},
+                    allowed_calendars={"work@example.com"},
+                ),
+                allowed_approvers={"work@example.com"},
+            ),
+        )
+        self.bridge = ScopedMCPBridge(in_process_backend=self.mcp_backend)
+        self.llm_responses = []
+
+        def fake_llm(cfg, messages, tools):
+            if self.llm_responses:
+                return self.llm_responses.pop(0)
+            return {
+                "choices": [
+                    {
+                        "message": {
+                            "content": "Here is your summary.\n\n🔊 Summary is ready for review."
+                        }
+                    }
+                ]
+            }
+
+        self.analyst = AnalystEngine(
+            repo_root=self.test_dir,
+            mcp_bridge=self.bridge,
+            llm_caller=fake_llm,
+            soft_tokens=80,
+            hard_tokens=160,
+            sse_keepalive_s=1.0,
+        )
+        self.ui_ctx._analyst_engine = self.analyst
+
+        self.server = create_server(host="127.0.0.1", port=0, ctx=self.ui_ctx)
+        self.base_url = f"http://127.0.0.1:{self.server.server_address[1]}"
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+        shutil.rmtree(self.test_dir, ignore_errors=True)
+
+    def _req(self, path, method="GET", body=None, headers=None):
+        raw = json.dumps(body).encode("utf-8") if body is not None else None
+        hdrs = dict(headers or {})
+        if raw is not None:
+            hdrs.setdefault("Content-Type", "application/json")
+        req = urllib.request.Request(f"{self.base_url}{path}", data=raw, headers=hdrs, method=method)
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            return resp.status, resp.headers.get("Content-Type", ""), resp.read()
+
+    def test_bootstrap_slash_briefing_sse_and_mobile_turn_reconnect(self):
+        st, _, raw = self._req("/api/analyst/bootstrap")
+        self.assertEqual(st, 200)
+        boot = json.loads(raw)
+        self.assertEqual(boot["active_thread"]["gen_number"], 1)
+        self.assertTrue(boot["provider"]["mcp_connected"])
+        self.assertEqual(boot["provider"]["mcp_tool_count"], 9)
+        self.assertGreaterEqual(len(boot["macros"]), 4)
+
+        # Deterministic /briefing over SSE stream
+        st, ctype, sse_raw = self._req(
+            "/api/analyst/chat",
+            method="POST",
+            body={"prompt": "/briefing", "turn_id": "turn_brief_001", "stream": True},
+        )
+        self.assertEqual(st, 200)
+        self.assertIn("text/event-stream", ctype)
+        sse_text = sse_raw.decode("utf-8")
+        self.assertIn("event: done", sse_text)
+        self.assertIn("Morning Briefing", sse_text)
+
+        # Mobile reconnect via persistent turn_id poll endpoint
+        st, _, turn_raw = self._req("/api/analyst/turns/turn_brief_001")
+        self.assertEqual(st, 200)
+        turn = json.loads(turn_raw)
+        self.assertEqual(turn["status"], "done")
+        self.assertIn("Morning Briefing", turn["content"])
+        self.assertTrue(turn["spoken_summary"])
+        self.assertTrue(any(l["kind"] == "timeline" for l in turn["action_links"]))
+
+        # FTS5 history search finds the completed briefing
+        st, _, h_raw = self._req("/api/analyst/history/search?q=Morning")
+        self.assertEqual(st, 200)
+        h_data = json.loads(h_raw)
+        self.assertGreaterEqual(h_data["count"], 1)
+
+    def test_tool_calling_loop_and_tier2_approval_gate(self):
+        # Round 1: LLM calls Tier-1 signals + attempts Tier-2 update_calendar_event
+        self.llm_responses = [
+            {
+                "choices": [
+                    {
+                        "message": {
+                            "content": "",
+                            "tool_calls": [
+                                {
+                                    "id": "call_1",
+                                    "type": "function",
+                                    "function": {
+                                        "name": "get_recent_business_signals",
+                                        "arguments": json.dumps({"date": "2026-12-30"}),
+                                    },
+                                },
+                                {
+                                    "id": "call_2",
+                                    "type": "function",
+                                    "function": {
+                                        "name": "update_calendar_event",
+                                        "arguments": json.dumps(
+                                            {"event_id": "job_42", "title": "Barrel-Tile Soft Wash ($685) — Friday"}
+                                        ),
+                                    },
+                                },
+                            ],
+                        }
+                    }
+                ]
+            },
+            {
+                "choices": [
+                    {
+                        "message": {
+                            "content": "Found 2 urgent signals and queued the Friday move for your approval.\n\n🔊 Two signals found; tap Approve to move job forty-two to Friday."
+                        }
+                    }
+                ]
+            },
+        ]
+
+        st, _, start_raw = self._req(
+            "/api/analyst/chat",
+            method="POST",
+            body={"prompt": "Check signals and move job_42 to Friday", "turn_id": "turn_tier2_001"},
+        )
+        self.assertEqual(st, 202)
+
+        # Wait briefly for background worker thread
+        turn = None
+        for _ in range(40):
+            _, _, traw = self._req("/api/analyst/turns/turn_tier2_001")
+            turn = json.loads(traw)
+            if turn["status"] in ("done", "error"):
+                break
+            time.sleep(0.05)
+
+        self.assertEqual(turn["status"], "done")
+        # Tier-2 MUST NOT have executed automatically
+        self.mock_session.patch.assert_not_called()
+        self.assertEqual(len(turn["pending_approvals"]), 1)
+        aid = turn["pending_approvals"][0]["approval_id"]
+        self.assertIn("tap Approve", turn["spoken_summary"])
+
+        # Explicit human operator approval via POST /api/analyst/approve executes Tier-2 cleanly
+        st, _, apr_raw = self._req(
+            "/api/analyst/approve",
+            method="POST",
+            body={"approval_id": aid, "approve": True, "approved_by": "work@example.com"},
+        )
+        self.assertEqual(st, 200)
+        apr_data = json.loads(apr_raw)
+        self.assertTrue(apr_data["ok"])
+        self.assertEqual(apr_data["status"], "approved")
+        self.mock_session.patch.assert_called_once()
+
+    def test_baton_rollover_macros_and_tts_fallback(self):
+        # Save custom macro
+        st, _, mraw = self._req(
+            "/api/analyst/macros",
+            method="POST",
+            body={"macros": [{"id": "custom1", "label": "Roof Leads", "prompt": "/search roof"}]},
+        )
+        self.assertEqual(st, 200)
+        self.assertEqual(json.loads(mraw)["macros"][0]["label"], "Roof Leads")
+
+        # /new seals Gen 1 and opens Gen 2
+        st, _, _ = self._req(
+            "/api/analyst/chat",
+            method="POST",
+            body={"prompt": "/new", "turn_id": "turn_new_001", "stream": True},
+        )
+        self.assertEqual(st, 200)
+        _, _, boot_raw = self._req("/api/analyst/bootstrap")
+        self.assertEqual(json.loads(boot_raw)["active_thread"]["gen_number"], 2)
+
+        # TTS extracts 🔊 summary cleanly
+        self.assertEqual(extract_spoken_summary("Body\n\n🔊 Hello **Brian**!"), "Hello Brian!")
+        st, ctype, tts_raw = self._req(
+            "/api/analyst/tts",
+            method="POST",
+            body={"text": "Details\n\n🔊 Morning briefing complete."},
+        )
+        self.assertEqual(st, 200)
+        self.assertTrue("audio/mpeg" in ctype or "application/json" in ctype)
+
+
+if __name__ == "__main__":
+    unittest.main()

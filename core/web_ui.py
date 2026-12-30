@@ -226,6 +226,7 @@ class WebUIContext:
         http_session_factory: Optional[Callable[[], requests.Session]] = None,
         token_resolver: Optional[Callable[[Optional[str], Optional[Dict[str, str]]], str]] = None,
         wizard_resolver: Optional[Callable[[str], Any]] = None,
+        analyst_engine: Any = None,
     ):
         self.repo_root = os.path.abspath(repo_root)
         self.env_path = os.path.abspath(env_path) if env_path else os.path.join(self.repo_root, ".env")
@@ -238,6 +239,18 @@ class WebUIContext:
         self.http_session_factory = http_session_factory
         self.token_resolver = token_resolver or resolve_gcal_access_token
         self.wizard_resolver = wizard_resolver or get_wizard
+        self._analyst_engine = analyst_engine
+
+    def get_analyst(self):
+        """Lazily initializes the AI Office Manager / Analyst engine (Issue #57)."""
+        if self._analyst_engine is None:
+            from core.analyst_engine import AnalystEngine
+
+            self._analyst_engine = AnalystEngine(
+                repo_root=self.repo_root,
+                env=self._env_dict(),
+            )
+        return self._analyst_engine
 
     def get_user_guide(self) -> Dict[str, Any]:
         """Loads canonical docs/USER_GUIDE.md for the in-app User's Guide viewer."""
@@ -1125,6 +1138,20 @@ def make_handler_class(ctx: WebUIContext):
             self.end_headers()
             self.wfile.write(raw)
 
+        def _send_sse_stream(self, chunks) -> None:
+            self.send_response(200)
+            self._send_cors_headers()
+            self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+            self.send_header("Cache-Control", "no-cache")
+            self.send_header("X-Accel-Buffering", "no")
+            self.end_headers()
+            try:
+                for chunk in chunks:
+                    self.wfile.write(chunk)
+                    self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError):
+                return
+
         def _read_json_body(self) -> Dict[str, Any]:
             length = int(self.headers.get("Content-Length") or 0)
             if length <= 0:
@@ -1249,6 +1276,53 @@ def make_handler_class(ctx: WebUIContext):
                     self._send_json(200, ctx.get_concierge_reminders(assignee=assignee))
                     return
 
+                if path == "/api/analyst/bootstrap":
+                    self._send_json(200, ctx.get_analyst().bootstrap())
+                    return
+
+                if path == "/api/analyst/threads":
+                    self._send_json(200, {"threads": ctx.get_analyst().store.list_threads()})
+                    return
+
+                if path.startswith("/api/analyst/threads/"):
+                    tid = urllib.parse.unquote(path[len("/api/analyst/threads/"):])
+                    self._send_json(
+                        200,
+                        {"thread_id": tid, "messages": ctx.get_analyst().store.get_thread_messages(tid)},
+                    )
+                    return
+
+                if path == "/api/analyst/history/search":
+                    q = (qs.get("q") or [""])[0]
+                    limit = int((qs.get("limit") or ["20"])[0])
+                    hits = ctx.get_analyst().store.search_history(q, limit=limit)
+                    self._send_json(200, {"query": q, "count": len(hits), "results": hits})
+                    return
+
+                if path == "/api/analyst/macros":
+                    self._send_json(200, {"macros": ctx.get_analyst().get_macros()})
+                    return
+
+                if path == "/api/analyst/slash-commands":
+                    from core.analyst_engine import DEFAULT_SLASH_COMMANDS
+
+                    self._send_json(200, {"commands": DEFAULT_SLASH_COMMANDS})
+                    return
+
+                if path.startswith("/api/analyst/turns/"):
+                    rest_t = path[len("/api/analyst/turns/"):]
+                    if rest_t.endswith("/stream"):
+                        turn_id = urllib.parse.unquote(rest_t[:-len("/stream")])
+                        self._send_sse_stream(ctx.get_analyst().stream_turn_sse(turn_id))
+                        return
+                    turn_id = urllib.parse.unquote(rest_t)
+                    turn = ctx.get_analyst().store.get_turn(turn_id)
+                    if not turn:
+                        self._send_json(404, {"error": f"Unknown turn_id '{turn_id}'"})
+                        return
+                    self._send_json(200, turn)
+                    return
+
                 if path == "/api/onboard/schema":
                     env_store = ctx._env_store()
                     self._send_json(
@@ -1353,6 +1427,69 @@ def make_handler_class(ctx: WebUIContext):
                     ev = ctx.gcal_create_event(payload)
                     self._send_json(201, ev)
                     return
+                if parsed.path == "/api/analyst/chat":
+                    payload = self._read_json_body()
+                    prompt = str(payload.get("prompt") or "").strip()
+                    if not prompt:
+                        self._send_json(400, {"error": "Missing required 'prompt'."})
+                        return
+                    analyst = ctx.get_analyst()
+                    started = analyst.start_turn(
+                        prompt,
+                        thread_id=payload.get("thread_id") or None,
+                        turn_id=payload.get("turn_id") or None,
+                    )
+                    want_stream = bool(payload.get("stream")) or ("text/event-stream" in (self.headers.get("Accept") or ""))
+                    if want_stream:
+                        self._send_sse_stream(analyst.stream_turn_sse(started["turn_id"]))
+                        return
+                    self._send_json(202, started)
+                    return
+
+                if parsed.path == "/api/analyst/threads":
+                    payload = self._read_json_body()
+                    thr = ctx.get_analyst().store.create_new_thread(
+                        title=payload.get("title") or None,
+                        handoff_summary=str(payload.get("handoff_summary") or ""),
+                        seal_previous=True,
+                    )
+                    self._send_json(201, thr)
+                    return
+
+                if parsed.path == "/api/analyst/macros":
+                    payload = self._read_json_body()
+                    saved = ctx.get_analyst().save_macros(payload.get("macros") or [])
+                    self._send_json(200, {"macros": saved})
+                    return
+
+                if parsed.path == "/api/analyst/approve":
+                    payload = self._read_json_body()
+                    aid = str(payload.get("approval_id") or "").strip()
+                    if not aid:
+                        self._send_json(400, {"error": "Missing required 'approval_id'."})
+                        return
+                    approve_flag = bool(payload.get("approve", True))
+                    approved_by = str(payload.get("approved_by") or "").strip()
+                    st_code, res = ctx.get_analyst().resolve_approval(
+                        aid, approve=approve_flag, approved_by=approved_by
+                    )
+                    self._send_json(st_code, res)
+                    return
+
+                if parsed.path == "/api/analyst/tts":
+                    payload = self._read_json_body()
+                    st_code, ctype, raw_bytes = ctx.get_analyst().synthesize_tts(
+                        str(payload.get("text") or ""),
+                        voice=str(payload.get("voice") or "en-US-AriaNeural"),
+                    )
+                    self.send_response(st_code)
+                    self._send_cors_headers()
+                    self.send_header("Content-Type", ctype)
+                    self.send_header("Content-Length", str(len(raw_bytes)))
+                    self.end_headers()
+                    self.wfile.write(raw_bytes)
+                    return
+
                 m_rem = re.match(r"^/api/concierge/reminders/(\d+)/(done|snooze|dismiss)$", parsed.path)
                 if m_rem:
                     rem_id, rem_action = int(m_rem.group(1)), m_rem.group(2)
