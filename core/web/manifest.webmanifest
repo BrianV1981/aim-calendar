@@ -1,0 +1,17 @@
+{
+  "name": "A.I.M. Calendar — AI Office Manager",
+  "short_name": "A.I.M. Office",
+  "description": "Local-first Sovereign Exocortex & AI Office Manager with Calls, Audio, Timeline, Google Calendar & MCP.",
+  "start_url": "/?view=analyst",
+  "display": "standalone",
+  "background_color": "#050505",
+  "theme_color": "#00ffa3",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

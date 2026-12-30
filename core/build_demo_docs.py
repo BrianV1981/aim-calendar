@@ -701,6 +701,78 @@ def _build_demo_adapter_script(payload: Dict[str, object]) -> str:
             return {{ ok: true, deleted: evId, mode: 'demo_in_memory' }};
           }}
 
+          if (p === '/api/concierge/reminders') {{
+            return {{
+              connected: true,
+              configured: true,
+              reminders: [
+                {{ id: 1, title: 'Confirm gate code #4821 with Jordan Miller', status: 'PENDING', phone: '+1-555-0142' }},
+                {{ id: 2, title: 'Send HOA paver sealing walkthrough invite to Maya Chen', status: 'NOTIFIED', phone: '+1-555-0199' }}
+              ]
+            }};
+          }}
+
+          if (p.startsWith('/api/concierge/reminders/')) {{
+            return {{ ok: true, status: 'DONE', mode: 'demo_in_memory' }};
+          }}
+
+          if (p === '/api/analyst/bootstrap') {{
+            return {{
+              active_thread: {{ thread_id: 'thr_demo_01', gen_number: 1, title: 'Gen 1 — Office Manager', status: 'active', tokens_est: 4200 }},
+              threads: [{{ thread_id: 'thr_demo_01', gen_number: 1, title: 'Gen 1 — Office Manager', status: 'active', message_count: 2, last_preview: 'Morning Briefing ready...' }}],
+              messages: [
+                {{ role: 'user', content: '/briefing', gen_number: 1 }},
+                {{
+                  role: 'assistant',
+                  gen_number: 1,
+                  content: '### Morning Briefing\\n- **Upcoming Job:** Tue Dec 29 09:30 — Barrel-Tile Soft Wash (418 Pelican Way, $685)\\n- **Flagged Lead:** Maya Chen HOA clubhouse paver rust walkthrough Wed Dec 30 1:00 PM\\n\\n🔊 Morning briefing ready: one roof soft wash tomorrow morning and one HOA walkthrough on Wednesday.',
+                  spoken_summary: 'Morning briefing ready: one roof soft wash tomorrow morning and one HOA walkthrough on Wednesday.',
+                  tool_events: [
+                    {{ tool: 'get_recent_business_signals', ok: true, summary: 'Business signals: 2 flagged' }},
+                    {{ tool: 'list_calendar_events', ok: true, summary: 'Schedule (ops@example.com): 2 events' }}
+                  ],
+                  action_links: [
+                    {{ kind: 'timeline', label: 'Open 2026-12-27 (primary)', source: 'primary', date: '2026-12-27' }},
+                    {{ kind: 'transcript', label: 'Transcript: 10:14 AM Jordan Miller', url: '/api/transcript/phone_20261227-101400_5550142.md' }},
+                    {{ kind: 'schedule', label: 'Open Live Schedule & Notices' }}
+                  ],
+                  pending_approvals: []
+                }}
+              ],
+              pending_approvals: [],
+              macros: [
+                {{ id: 'm1', label: 'Morning Briefing', prompt: '/briefing' }},
+                {{ id: 'm2', label: 'Unreturned Calls', prompt: '/signals' }},
+                {{ id: 'm3', label: 'Next 3 Days', prompt: '/schedule' }}
+              ],
+              slash_commands: [
+                {{ command: '/briefing', description: 'Run Morning Briefing' }},
+                {{ command: '/signals', description: 'List flagged business signals' }},
+                {{ command: '/schedule', description: 'Show next 7 days schedule' }},
+                {{ command: '/search', description: 'Search exocortex' }}
+              ],
+              provider: {{ name: 'demo', model: 'deepseek-chat (preview)', mcp_connected: true, mcp_tool_count: 9 }},
+              baton: {{ tokens_est: 4200, soft_limit: 300000, hard_limit: 500000 }}
+            }};
+          }}
+
+          if (p === '/api/analyst/chat' && method === 'POST') {{
+            const body = parseBody(opts);
+            return {{
+              turn_id: body.turn_id || 'turn_demo',
+              status: 'done',
+              content: `### AI Office Manager Preview\\nProcessed "${{body.prompt || ''}}" against synthetic scoped MCP tools.\\n\\n🔊 Preview reply complete.`,
+              spoken_summary: 'Preview reply complete.',
+              tool_events: [{{ tool: 'search_exocortex', ok: true, summary: 'Scoped MCP check complete' }}],
+              action_links: [{{ kind: 'timeline', label: 'Open 2026-12-27 (primary)', source: 'primary', date: '2026-12-27' }}],
+              pending_approvals: []
+            }};
+          }}
+
+          if (p.startsWith('/api/analyst/')) {{
+            return {{ ok: true, results: [], messages: [], threads: [], mode: 'demo_in_memory' }};
+          }}
+
           if (p.startsWith('/api/transcript/')) {{
             const fname = decodeURIComponent(p.slice('/api/transcript/'.length));
             return {{
@@ -771,6 +843,7 @@ def generate_demo_html(repo_root: str = _REPO_ROOT) -> str:
 
     out = html.replace('href="/favicon.svg"', f'href="{favicon_uri}"')
     out = out.replace('src="/icon.svg"', f'src="{icon_uri}"')
+    out = out.replace('<link rel="manifest" href="/manifest.webmanifest" />\n', "")
     out = out.replace(
         "<title>A.I.M. Calendar — Sovereign Exocortex</title>",
         "<title>A.I.M. Calendar — Interactive Exocortex Preview (1:1 Live UI)</title>",

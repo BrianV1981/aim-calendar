@@ -1188,16 +1188,25 @@ def make_handler_class(ctx: WebUIContext):
                     self.wfile.write(body)
                     return
 
-                if path in ("/icon.svg", "/favicon.svg"):
+                if path in ("/icon.svg", "/favicon.svg", "/manifest.webmanifest", "/sw.js"):
                     asset_path = os.path.join(os.path.dirname(ctx.static_html_path), path.lstrip("/"))
                     if not os.path.isfile(asset_path):
                         self._send_json(404, {"error": "Asset not found"})
                         return
                     with open(asset_path, "rb") as af:
                         body = af.read()
+                    mime_map = {
+                        "/icon.svg": "image/svg+xml; charset=utf-8",
+                        "/favicon.svg": "image/svg+xml; charset=utf-8",
+                        "/manifest.webmanifest": "application/manifest+json; charset=utf-8",
+                        "/sw.js": "application/javascript; charset=utf-8",
+                    }
                     self.send_response(200)
-                    self.send_header("Content-Type", "image/svg+xml; charset=utf-8")
-                    self.send_header("Cache-Control", "public, max-age=3600")
+                    self.send_header("Content-Type", mime_map[path])
+                    if path == "/sw.js":
+                        self.send_header("Cache-Control", "no-cache")
+                    else:
+                        self.send_header("Cache-Control", "public, max-age=3600")
                     self.send_header("Content-Length", str(len(body)))
                     self.end_headers()
                     self.wfile.write(body)

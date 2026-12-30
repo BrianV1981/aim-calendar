@@ -466,6 +466,23 @@ class TestWebUI(unittest.TestCase):
         self.assertEqual(st, 200)
         self.assertEqual(json.loads(raw)["status"], "DONE")
 
+    def test_pwa_manifest_service_worker_and_office_manager_ui_tokens(self):
+        st, ctype, raw = self._req("/manifest.webmanifest")
+        self.assertEqual(st, 200)
+        self.assertIn("manifest+json", ctype)
+        mf = json.loads(raw)
+        self.assertEqual(mf["display"], "standalone")
+
+        st, ctype, sw_raw = self._req("/sw.js")
+        self.assertEqual(st, 200)
+        self.assertIn("javascript", ctype)
+        self.assertIn(b"/api/", sw_raw)
+
+        st, _, html_raw = self._req("/")
+        self.assertEqual(st, 200)
+        for token in (b"view-analyst", b"analystForm", b"analystMicBtn", b"analystAutoSpeak", b"analystFocusQueue", b"mobileBottomNav"):
+            self.assertIn(token, html_raw)
+
 
 if __name__ == "__main__":
     unittest.main()
