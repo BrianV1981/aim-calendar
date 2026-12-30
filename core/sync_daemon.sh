@@ -359,6 +359,15 @@ with open(lock_p, "a+", encoding="utf-8") as lf:
     echo "$counts"
 }
 
+build_audio_pipeline_cmd() {
+    local repo_root="$1"
+    local py_bin="$2"
+    local log_file="$3"
+    cat <<EOF
+cd '${repo_root}' && export PYTHONPATH='${repo_root}' && '${py_bin}' -u core/batch_ingest.py >> '${log_file}' 2>&1 && '${py_bin}' -u core/classify_calls.py >> '${log_file}' 2>&1 && { '${py_bin}' -u core/batch_diarize.py --supervised >> '${log_file}' 2>&1; diarize_rc=\$?; if [ "\$diarize_rc" -ne 0 ]; then echo "[\$(date '+%Y-%m-%d %H:%M:%S')] [WARN] batch_diarize.py exited with status \${diarize_rc}; continuing downstream refresh for completed transcripts..." >> '${log_file}'; fi; '${py_bin}' -u core/build_cartridge.py >> '${log_file}' 2>&1 || echo "[\$(date '+%Y-%m-%d %H:%M:%S')] [WARN] build_cartridge.py exited non-zero." >> '${log_file}'; '${py_bin}' -u core/ingest_sms.py >> '${log_file}' 2>&1 || echo "[\$(date '+%Y-%m-%d %H:%M:%S')] [WARN] ingest_sms.py exited non-zero." >> '${log_file}'; '${py_bin}' -u core/ingest_to_lancedb.py >> '${log_file}' 2>&1 || echo "[\$(date '+%Y-%m-%d %H:%M:%S')] [WARN] ingest_to_lancedb.py exited non-zero." >> '${log_file}'; }
+EOF
+}
+
 trigger_downstream_pipelines() {
     local new_sms_count="$1"
     local new_audio_count="$2"
@@ -458,7 +467,8 @@ trigger_downstream_pipelines() {
                 if tmux has-session -t aim_diarize 2>/dev/null; then
                     log "[INFO] Tmux session 'aim_diarize' is already running. Not launching a duplicate."
                 else
-                    local audio_cmd="cd '$REPO_ROOT' && export PYTHONPATH='$REPO_ROOT' && '$PYTHON_BIN' -u core/batch_ingest.py >> '$LOG_FILE' 2>&1 && '$PYTHON_BIN' -u core/classify_calls.py >> '$LOG_FILE' 2>&1 && '$PYTHON_BIN' -u core/batch_diarize.py --supervised >> '$LOG_FILE' 2>&1 && '$PYTHON_BIN' -u core/build_cartridge.py >> '$LOG_FILE' 2>&1 && '$PYTHON_BIN' -u core/ingest_sms.py >> '$LOG_FILE' 2>&1 && '$PYTHON_BIN' -u core/ingest_to_lancedb.py >> '$LOG_FILE' 2>&1"
+                    local audio_cmd
+                    audio_cmd="$(build_audio_pipeline_cmd "$REPO_ROOT" "$PYTHON_BIN" "$LOG_FILE")"
                     tmux new-session -d -s aim_diarize "$audio_cmd"
                     log "[SUCCESS] Tmux session 'aim_diarize' (batch_ingest -> classify_calls -> batch_diarize -> build_cartridge -> ingest_sms -> ingest_to_lancedb) spawned in detached background."
                 fi

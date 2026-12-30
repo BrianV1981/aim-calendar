@@ -382,6 +382,48 @@ class TestSyncDaemon(unittest.TestCase):
             exported = f.read().strip()
         self.assertIn(REPO_ROOT, exported.split(os.pathsep))
 
+    def test_audio_pipeline_continues_downstream_when_diarize_exits_early(self):
+        """Even if batch_diarize.py exits early (e.g. 247 OOM guard), downstream refresh still runs (Issue #56)."""
+        fake_repo = os.path.join(self.temp_dir, "fake_repo")
+        fake_core = os.path.join(fake_repo, "core")
+        os.makedirs(fake_core, exist_ok=True)
+        marker_log = os.path.join(self.temp_dir, "steps.txt")
+
+        scripts = {
+            "batch_ingest.py": f"open({marker_log!r}, 'a').write('batch_ingest\\n')\n",
+            "classify_calls.py": f"open({marker_log!r}, 'a').write('classify_calls\\n')\n",
+            "batch_diarize.py": f"import sys\nopen({marker_log!r}, 'a').write('batch_diarize\\n')\nsys.exit(247)\n",
+            "build_cartridge.py": f"open({marker_log!r}, 'a').write('build_cartridge\\n')\n",
+            "ingest_sms.py": f"open({marker_log!r}, 'a').write('ingest_sms\\n')\n",
+            "ingest_to_lancedb.py": f"open({marker_log!r}, 'a').write('ingest_to_lancedb\\n')\n",
+        }
+        for fname, code in scripts.items():
+            with open(os.path.join(fake_core, fname), "w", encoding="utf-8") as sf:
+                sf.write(code)
+
+        # Extract build_audio_pipeline_cmd from sync_daemon.sh and execute its generated command
+        py_bin = shutil.which("python3") or "python3"
+        extract_cmd = (
+            f"source <(sed -n '/^build_audio_pipeline_cmd()/,/^}}/p' {SYNC_SCRIPT!r}) && "
+            f"build_audio_pipeline_cmd {fake_repo!r} {py_bin!r} {self.mock_log!r}"
+        )
+        gen = subprocess.run(["bash", "-c", extract_cmd], capture_output=True, text=True)
+        self.assertEqual(gen.returncode, 0, gen.stderr)
+        audio_cmd = gen.stdout.strip()
+        self.assertIn("batch_diarize.py --supervised", audio_cmd)
+
+        run_res = subprocess.run(["bash", "-c", audio_cmd], capture_output=True, text=True)
+        self.assertEqual(run_res.returncode, 0, run_res.stderr)
+
+        with open(marker_log, "r", encoding="utf-8") as mf:
+            steps = mf.read().splitlines()
+        self.assertEqual(
+            steps,
+            ["batch_ingest", "classify_calls", "batch_diarize", "build_cartridge", "ingest_sms", "ingest_to_lancedb"],
+        )
+        with open(self.mock_log, "r", encoding="utf-8") as lf:
+            self.assertIn("batch_diarize.py exited with status 247", lf.read())
+
 
 if __name__ == "__main__":
     unittest.main()
