@@ -439,6 +439,33 @@ class TestWebUI(unittest.TestCase):
         for token in (b"call-media-bar", b"call-audio-player", b"transcriptModal", b"openTranscriptModal", b"formatSpeakerLineHtml"):
             self.assertIn(token, html_raw)
 
+    def test_concierge_focus_queue_bridge_unconfigured_and_configured(self):
+        # 1. Unconfigured returns connected=False gracefully
+        st, _, raw = self._req("/api/concierge/reminders")
+        self.assertEqual(st, 200)
+        data = json.loads(raw)
+        self.assertFalse(data["configured"])
+        self.assertEqual(data["reminders"], [])
+
+        # 2. Configured proxies GET /api/reminders and POST /api/reminders/<id>/done cleanly
+        with open(self.env_path, "a", encoding="utf-8") as ef:
+            ef.write('AIM_CONCIERGE_URL="http://127.0.0.1:8770"\nAIM_CONCIERGE_TOKEN="aida_test_tok"\n')
+        self.mock_session.get.return_value = _mock_gcal_resp(
+            {"reminders": [{"id": 7, "title": "Call Jordan back", "status": "PENDING"}]}
+        )
+        self.mock_session.post.return_value = _mock_gcal_resp({"ok": True, "id": 7, "status": "DONE"})
+
+        st, _, raw = self._req("/api/concierge/reminders?assignee=Alex")
+        self.assertEqual(st, 200)
+        data = json.loads(raw)
+        self.assertTrue(data["connected"])
+        self.assertEqual(len(data["reminders"]), 1)
+        self.assertEqual(data["reminders"][0]["title"], "Call Jordan back")
+
+        st, _, raw = self._req("/api/concierge/reminders/7/done", method="POST", body={"note": "Called"})
+        self.assertEqual(st, 200)
+        self.assertEqual(json.loads(raw)["status"], "DONE")
+
 
 if __name__ == "__main__":
     unittest.main()

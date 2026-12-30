@@ -83,6 +83,9 @@ class TestAimCalendarMCPServer(unittest.TestCase):
         self.mock_session.post.return_value = _mock_gcal_resp(
             {"id": "rem_99", "summary": "[Reminder] Call Jordan", "status": "confirmed"}
         )
+        self.mock_session.patch.return_value = _mock_gcal_resp(
+            {"id": "job_1", "summary": "Barrel-Tile Soft Wash ($685) — Moved to Friday", "status": "confirmed"}
+        )
 
         self.ui_ctx = WebUIContext(
             repo_root=self.test_dir,
@@ -149,7 +152,7 @@ class TestAimCalendarMCPServer(unittest.TestCase):
         st, _, data = self._http("GET", "/health")
         self.assertEqual(st, 200)
         self.assertEqual(data["service"], "aim-calendar-mcp")
-        self.assertEqual(data["tools"], 7)
+        self.assertEqual(data["tools"], 9)
 
         st, _, _ = self._http("HEAD", "/health")
         self.assertEqual(st, 200)
@@ -187,7 +190,7 @@ class TestAimCalendarMCPServer(unittest.TestCase):
         st, _, _ = self._rpc("notifications/initialized", req_id=None, session_id=sid)
         self.assertEqual(st, 202)
 
-        # 3. tools/list -> strictly 7 Tier-1 safe tools (no delete / external send)
+        # 3. tools/list -> 9 scoped tools (7 Tier-1 + get_recent_business_signals + Tier-2 approval-gated update_calendar_event)
         st, _, data = self._rpc("tools/list", req_id=2, session_id=sid)
         self.assertEqual(st, 200)
         names = [t["name"] for t in data["result"]["tools"]]
@@ -201,6 +204,8 @@ class TestAimCalendarMCPServer(unittest.TestCase):
                 "list_calendar_events",
                 "create_internal_reminder",
                 "draft_message",
+                "get_recent_business_signals",
+                "update_calendar_event",
             ],
         )
 
@@ -294,6 +299,105 @@ class TestAimCalendarMCPServer(unittest.TestCase):
             txt = df.read()
         self.assertIn("NOT SENT", txt)
         self.assertIn("Estimate #2048 Follow-Up", txt)
+
+    def test_recent_business_signals_and_tier2_update_calendar_event(self):
+        # 1. get_recent_business_signals classifies business lead & blocks forbidden vault
+        st, _, sig_res = self._rpc(
+            "tools/call",
+            {"name": "get_recent_business_signals", "arguments": {"date": "2026-12-28"}},
+        )
+        self.assertEqual(st, 200)
+        self.assertFalse(sig_res["result"]["isError"])
+        sdata = sig_res["result"]["structuredContent"]
+        self.assertEqual(sdata["signal_count"], 1)
+        self.assertEqual(sdata["signals"][0]["signal"], "HIGH-VALUE LEAD")
+        self.assertEqual(sdata["signals"][0]["source"], "cluster:business")
+        self.assertEqual(sdata["scanned_dates"].get("cluster:business"), "2026-12-28")
+
+        st, _, blocked = self._rpc(
+            "tools/call",
+            {"name": "get_recent_business_signals", "arguments": {"sources": ["mailbox:personal"]}},
+        )
+        self.assertEqual(st, 200)
+        self.assertTrue(blocked["result"]["isError"])
+
+        # 2. update_calendar_event rejects unapproved or non-allowlisted approver (never mutates GCal)
+        self.mock_session.patch.reset_mock()
+        st, _, unapproved = self._rpc(
+            "tools/call",
+            {
+                "name": "update_calendar_event",
+                "arguments": {
+                    "event_id": "job_1",
+                    "title": "Moved to Friday",
+                    "operator_approved": False,
+                    "approved_by": "work@example.com",
+                },
+            },
+        )
+        self.assertEqual(st, 200)
+        self.assertFalse(unapproved["result"]["isError"])
+        udata = unapproved["result"]["structuredContent"]
+        self.assertFalse(udata["ok"])
+        self.assertTrue(udata["requires_approval"])
+        self.assertEqual(udata["tier"], "tier2_approval")
+        self.mock_session.patch.assert_not_called()
+
+        st, _, bad_approver = self._rpc(
+            "tools/call",
+            {
+                "name": "update_calendar_event",
+                "arguments": {
+                    "event_id": "job_1",
+                    "title": "Moved to Friday",
+                    "operator_approved": True,
+                    "approved_by": "attacker@evil.example",
+                },
+            },
+        )
+        self.assertEqual(st, 200)
+        self.assertFalse(bad_approver["result"]["structuredContent"]["ok"])
+        self.mock_session.patch.assert_not_called()
+
+        # 3. update_calendar_event succeeds when operator_approved=True & allowlisted approver, locking sendUpdates=none
+        st, _, approved = self._rpc(
+            "tools/call",
+            {
+                "name": "update_calendar_event",
+                "arguments": {
+                    "event_id": "job_1",
+                    "account": "work@example.com",
+                    "title": "Barrel-Tile Soft Wash ($685) — Moved to Friday",
+                    "operator_approved": True,
+                    "approved_by": "work@example.com",
+                },
+            },
+        )
+        self.assertEqual(st, 200)
+        self.assertFalse(approved["result"]["isError"])
+        adata = approved["result"]["structuredContent"]
+        self.assertTrue(adata["ok"])
+        self.assertEqual(adata["tier"], "tier2_approval")
+        self.assertEqual(adata["approved_by"], "work@example.com")
+        patch_kwargs = self.mock_session.patch.call_args.kwargs
+        self.assertEqual(patch_kwargs["params"]["sendUpdates"], "none")
+
+        # 4. Forbidden calendar is always blocked even with operator_approved=True
+        st, _, forb_cal = self._rpc(
+            "tools/call",
+            {
+                "name": "update_calendar_event",
+                "arguments": {
+                    "event_id": "job_1",
+                    "account": "personal@example.com",
+                    "title": "Should Block",
+                    "operator_approved": True,
+                    "approved_by": "work@example.com",
+                },
+            },
+        )
+        self.assertEqual(st, 200)
+        self.assertTrue(forb_cal["result"]["isError"])
 
 
 if __name__ == "__main__":

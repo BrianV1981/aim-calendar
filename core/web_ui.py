@@ -757,6 +757,62 @@ class WebUIContext:
         delete_event(tok, cal_id, event_id, http_session=self._http_session())
         return {"deleted": True, "calendar_id": cal_id, "event_id": event_id}
 
+    # --- Optional A.I.D.A. / offline-assistant Focus Queue Bridge (Issue #59) ---
+
+    def _concierge_connection(self) -> Tuple[str, str]:
+        env = self._env_dict()
+        url = (os.environ.get("AIM_CONCIERGE_URL") or env.get("AIM_CONCIERGE_URL") or "").strip().rstrip("/")
+        token = (os.environ.get("AIM_CONCIERGE_TOKEN") or env.get("AIM_CONCIERGE_TOKEN") or "").strip()
+        tok_file = (os.environ.get("AIM_CONCIERGE_TOKEN_FILE") or env.get("AIM_CONCIERGE_TOKEN_FILE") or "").strip()
+        if not token and tok_file and os.path.isfile(tok_file):
+            try:
+                with open(tok_file, "r", encoding="utf-8") as tf:
+                    token = tf.read().strip().splitlines()[0].strip()
+            except Exception:
+                token = ""
+        if token and not url:
+            url = "http://127.0.0.1:8770"
+        return url, token
+
+    def get_concierge_reminders(self, assignee: Optional[str] = None) -> Dict[str, Any]:
+        url, token = self._concierge_connection()
+        if not url or not token:
+            return {"connected": False, "configured": False, "reminders": [], "message": "offline-assistant Focus Queue not configured."}
+        sess = self._http_session() or requests
+        params = {"assignee": assignee} if assignee else None
+        try:
+            resp = sess.get(
+                f"{url}/api/reminders",
+                headers={"Authorization": f"Bearer {token}"},
+                params=params,
+                timeout=4,
+            )
+            resp.raise_for_status()
+            data = resp.json()
+            rems = data.get("reminders") if isinstance(data, dict) else (data if isinstance(data, list) else [])
+            return {"connected": True, "configured": True, "url": url, "reminders": rems}
+        except Exception as exc:
+            return {"connected": False, "configured": True, "url": url, "reminders": [], "error": str(exc)}
+
+    def act_on_concierge_reminder(self, reminder_id: int, action: str, payload: Optional[Dict[str, Any]] = None) -> Tuple[int, Dict[str, Any]]:
+        if action not in ("done", "snooze", "dismiss"):
+            return 400, {"ok": False, "error": f"Unsupported reminder action '{action}'."}
+        url, token = self._concierge_connection()
+        if not url or not token:
+            return 503, {"ok": False, "error": "offline-assistant Focus Queue is not configured."}
+        sess = self._http_session() or requests
+        try:
+            resp = sess.post(
+                f"{url}/api/reminders/{int(reminder_id)}/{action}",
+                headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+                json=payload or {},
+                timeout=5,
+            )
+            resp.raise_for_status()
+            return 200, resp.json()
+        except Exception as exc:
+            return 502, {"ok": False, "error": str(exc)}
+
     def resolve_media_path(self, source_id: str, filename: str) -> Optional[str]:
         safe_name = os.path.basename(filename)
         if not safe_name or safe_name != filename or safe_name.startswith("."):
@@ -1188,6 +1244,11 @@ def make_handler_class(ctx: WebUIContext):
                     self._send_json(200, collect_status(ctx._env_store()))
                     return
 
+                if path == "/api/concierge/reminders":
+                    assignee = (qs.get("assignee") or [None])[0]
+                    self._send_json(200, ctx.get_concierge_reminders(assignee=assignee))
+                    return
+
                 if path == "/api/onboard/schema":
                     env_store = ctx._env_store()
                     self._send_json(
@@ -1291,6 +1352,13 @@ def make_handler_class(ctx: WebUIContext):
                         return
                     ev = ctx.gcal_create_event(payload)
                     self._send_json(201, ev)
+                    return
+                m_rem = re.match(r"^/api/concierge/reminders/(\d+)/(done|snooze|dismiss)$", parsed.path)
+                if m_rem:
+                    rem_id, rem_action = int(m_rem.group(1)), m_rem.group(2)
+                    payload = self._read_json_body()
+                    status_code, res = ctx.act_on_concierge_reminder(rem_id, rem_action, payload)
+                    self._send_json(status_code, res)
                     return
                 m_onboard = re.match(r"^/api/onboard/([a-zA-Z0-9_-]+)/(test|apply)$", parsed.path)
                 if m_onboard:

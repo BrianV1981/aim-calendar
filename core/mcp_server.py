@@ -115,6 +115,7 @@ class MCPConfig:
     no_auth_local: bool = False
     drafts_dir: str = ""
     scope: MCPScope = field(default_factory=MCPScope)
+    allowed_approvers: Set[str] = field(default_factory=set)
 
     def __post_init__(self) -> None:
         if self.no_auth_local and self.host not in LOOPBACK_HOSTS:
@@ -148,6 +149,9 @@ class MCPConfig:
             allowed_calendars=_parse_csv_set(env.get("AIM_MCP_ALLOWED_CALENDARS"), lower=True),
             forbidden_calendars=_parse_csv_set(env.get("AIM_MCP_FORBIDDEN_CALENDARS"), lower=True),
         )
+        approvers = _parse_csv_set(env.get("AIM_MCP_ALLOWED_APPROVERS"), lower=True)
+        if not approvers and scope.allowed_calendars:
+            approvers = set(scope.allowed_calendars)
         return cls(
             host=resolved_host,
             port=resolved_port,
@@ -155,6 +159,7 @@ class MCPConfig:
             no_auth_local=no_auth_local,
             drafts_dir=drafts_dir,
             scope=scope,
+            allowed_approvers=approvers,
         )
 
 
@@ -392,6 +397,186 @@ class ScopedCalendarMCPBackend:
             "path": target_path,
         }
 
+    @staticmethod
+    def _classify_business_signal(entry: Dict[str, Any]) -> Optional[str]:
+        kind_low = str(entry.get("kind") or "").lower()
+        blob = " ".join(
+            [
+                kind_low,
+                str(entry.get("actor") or ""),
+                str(entry.get("summary") or ""),
+                str(entry.get("details") or ""),
+            ]
+        ).lower()
+
+        if any(
+            kw in blob
+            for kw in (
+                "estimate",
+                "quote",
+                "roof wash",
+                "soft wash",
+                "pressure wash",
+                "house wash",
+                "paver",
+                "driveway",
+                "gutter",
+                "hoa",
+                "commercial",
+                "proposal",
+                "how much",
+                "price",
+            )
+        ):
+            return "HIGH-VALUE LEAD"
+        if any(
+            kw in blob
+            for kw in (
+                "referral",
+                "referred",
+                "partner",
+                "realtor",
+                "property manager",
+                "subcontract",
+                "vendor",
+            )
+        ):
+            return "PARTNERSHIP / REFERRAL"
+        if any(
+            kw in blob
+            for kw in (
+                "reschedule",
+                "cancel",
+                "move appointment",
+                "move your appointment",
+                "rain delay",
+                "confirm time",
+                "appointment",
+            )
+        ):
+            return "RESCHEDULE / SCHEDULE"
+        if (
+            "missed call" in kind_low
+            or "voicemail" in kind_low
+            or any(
+                kw in blob
+                for kw in (
+                    "call back",
+                    "callback",
+                    "please call",
+                    "give me a call",
+                    "urgent",
+                    "asap",
+                    "follow up",
+                    "follow-up",
+                    "invoice",
+                    "payment",
+                )
+            )
+        ):
+            return "CALLBACK / ACTION"
+        return None
+
+    def tool_get_recent_business_signals(self, args: Dict[str, Any]) -> Dict[str, Any]:
+        date_str = str(args.get("date") or "").strip() or None
+        raw_sources = args.get("sources")
+        if raw_sources is None:
+            default_candidates = ["primary", "cluster:business"]
+            target_sources = [s for s in default_candidates if self.scope.is_source_allowed(s)]
+            if not target_sources:
+                target_sources = [s["id"] for s in self._allowed_source_objects()[:2]]
+        else:
+            if not isinstance(raw_sources, list):
+                raise ValueError("Parameter 'sources' must be a list of vault IDs.")
+            target_sources = []
+            for raw_s in raw_sources:
+                sid = str(raw_s or "").strip()
+                if not sid:
+                    continue
+                self.scope.assert_source_allowed(sid)
+                target_sources.append(sid)
+
+        scanned_dates: Dict[str, str] = {}
+        signals: List[Dict[str, Any]] = []
+        seen_keys: Set[Tuple[str, str, str, str]] = set()
+
+        for sid in target_sources:
+            tl = self.ui_ctx.get_timeline(source_id=sid, date_str=date_str)
+            if tl.get("error"):
+                continue
+            resolved_date = str(tl.get("date") or date_str or "")
+            scanned_dates[sid] = resolved_date
+            for entry in tl.get("entries") or []:
+                label = self._classify_business_signal(entry)
+                if not label:
+                    continue
+                dedup = (
+                    sid,
+                    resolved_date,
+                    str(entry.get("time") or ""),
+                    str(entry.get("summary") or "")[:90],
+                )
+                if dedup in seen_keys:
+                    continue
+                seen_keys.add(dedup)
+                signals.append(
+                    {
+                        "signal": label,
+                        "source": sid,
+                        "date": resolved_date,
+                        "time": str(entry.get("time") or ""),
+                        "kind": str(entry.get("kind") or ""),
+                        "actor": str(entry.get("actor") or ""),
+                        "summary": str(entry.get("summary") or ""),
+                        "details": str(entry.get("details") or "")[:400],
+                    }
+                )
+
+        return {
+            "scanned_dates": scanned_dates,
+            "signal_count": len(signals),
+            "signals": signals,
+        }
+
+    def tool_update_calendar_event(self, args: Dict[str, Any]) -> Dict[str, Any]:
+        event_id = str(args.get("event_id") or "").strip()
+        if not event_id:
+            raise ValueError("Missing required parameter 'event_id'.")
+
+        acct = self._resolve_default_calendar(args.get("account"))
+        operator_approved = args.get("operator_approved") is True
+        approved_by = str(args.get("approved_by") or "").strip().lower()
+        allowed_approvers = set(self.config.allowed_approvers or self.scope.allowed_calendars)
+
+        if not operator_approved or not approved_by or (allowed_approvers and approved_by not in allowed_approvers):
+            return {
+                "ok": False,
+                "tier": "tier2_approval",
+                "requires_approval": True,
+                "message": (
+                    "Tier-2 approval required: set operator_approved=true and approved_by to an allowlisted "
+                    "operator email before mutating a calendar event."
+                ),
+            }
+
+        payload: Dict[str, Any] = {
+            "account": acct,
+            "send_updates": "none",  # Hard-locked: never send external customer invites
+            "dry_run": bool(args.get("dry_run", False)),
+        }
+        for field_name in ("title", "start", "end", "description", "reminders"):
+            if args.get(field_name) is not None:
+                payload[field_name] = args[field_name]
+
+        ev = self.ui_ctx.gcal_update_event(event_id, payload)
+        return {
+            "ok": True,
+            "tier": "tier2_approval",
+            "approved_by": approved_by,
+            "dry_run": bool(args.get("dry_run", False)),
+            "event": ev,
+        }
+
     def tool_definitions(self) -> List[Dict[str, Any]]:
         return [
             {
@@ -481,6 +666,43 @@ class ScopedCalendarMCPBackend:
                     "additionalProperties": False,
                 },
             },
+            {
+                "name": "get_recent_business_signals",
+                "description": "Scan allowed Daily Notes vaults and classify actionable business signals (HIGH-VALUE LEAD, PARTNERSHIP / REFERRAL, RESCHEDULE / SCHEDULE, CALLBACK / ACTION).",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "date": {"type": "string", "description": "Optional date in YYYY-MM-DD format (defaults to latest available day)."},
+                        "sources": {
+                            "type": "array",
+                            "items": {"type": "string"},
+                            "description": "Optional subset of allowed vault IDs (defaults to ['primary', 'cluster:business']).",
+                        },
+                    },
+                    "additionalProperties": False,
+                },
+            },
+            {
+                "name": "update_calendar_event",
+                "description": "Tier-2 approval-gated update of an existing event on an allowed Google Calendar (requires operator_approved=true and allowlisted approved_by; send_updates hard-locked to 'none').",
+                "inputSchema": {
+                    "type": "object",
+                    "required": ["event_id", "operator_approved", "approved_by"],
+                    "properties": {
+                        "event_id": {"type": "string", "description": "Existing Google Calendar event ID."},
+                        "account": {"type": "string", "description": "Allowed Google Calendar email (defaults to busiest allowed account)."},
+                        "title": {"type": "string", "description": "Updated event title."},
+                        "start": {"type": "string", "description": "Updated start time ISO/local string."},
+                        "end": {"type": "string", "description": "Updated end time ISO/local string."},
+                        "description": {"type": "string", "description": "Updated event notes/description."},
+                        "reminders": {"type": "string", "description": "Alert spec, e.g. '30m:popup,30m:email'."},
+                        "operator_approved": {"type": "boolean", "description": "Must be true after explicit human operator approval."},
+                        "approved_by": {"type": "string", "description": "Allowlisted operator email authorizing this Tier-2 change."},
+                        "dry_run": {"type": "boolean", "description": "If true, validate and preview without posting to Google Calendar."},
+                    },
+                    "additionalProperties": False,
+                },
+            },
         ]
 
     def call_tool(self, name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
@@ -492,6 +714,8 @@ class ScopedCalendarMCPBackend:
             "list_calendar_events": self.tool_list_calendar_events,
             "create_internal_reminder": self.tool_create_internal_reminder,
             "draft_message": self.tool_draft_message,
+            "get_recent_business_signals": self.tool_get_recent_business_signals,
+            "update_calendar_event": self.tool_update_calendar_event,
         }
         handler = dispatch.get(name)
         if handler is None:
