@@ -835,7 +835,7 @@
             <span class="left"><svg class="ic" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg><span>Command Cockpit</span></span>
           </button>
           <button class="nav-item" data-view="view-analyst">
-            <span class="left"><svg class="ic" viewBox="0 0 24 24"><path d="M12 3l1.9 5.8L20 10l-6.1 1.2L12 17l-1.9-5.8L4 10l6.1-1.2L12 3z"/></svg><span>AI Office Manager</span></span>
+            <span class="left"><svg class="ic" viewBox="0 0 24 24"><path d="M12 3l1.9 5.8L20 10l-6.1 1.2L12 17l-1.9-5.8L4 10l6.1-1.2L12 3z"/></svg><span id="navAnalystLabel">AI Office Manager</span></span>
             <span class="nav-badge" id="navAnalystBadge">AI</span>
           </button>
           <button class="nav-item" data-view="view-timeline">
@@ -989,17 +989,23 @@
 
               <div class="panel">
                 <div class="panel-head" style="margin-bottom:8px">
-                  <span class="panel-title">A.I.D.A. Focus Queue</span>
-                  <button class="btn btn-sm" id="reloadFocusQueueBtn" type="button">Sync</button>
+                  <span class="panel-title">Focus Queue <span class="nav-badge" id="focusOpenBadge">0</span></span>
+                  <div style="display:flex;gap:5px">
+                    <button class="btn btn-sm btn-ghost-cyan" id="seedFocusQueueBtn" type="button" title="Pull today's flagged business signals into Focus Queue">Sync Leads</button>
+                    <button class="btn btn-sm btn-primary" id="newReminderBtn" type="button">+ Remind</button>
+                  </div>
                 </div>
-                <div id="analystFocusQueue"><div class="muted">Checking optional offline-assistant (:8770) bridge...</div></div>
+                <div class="chips" id="focusAssigneeChips" style="margin-bottom:8px">
+                  <button class="chip active" data-focus-assignee="" type="button">All</button>
+                </div>
+                <div id="analystFocusQueue"><div class="muted">Loading persistent Focus Queue...</div></div>
               </div>
             </div>
 
             <div class="panel analyst-shell">
               <div class="panel-head" style="margin-bottom:10px">
                 <div>
-                  <span class="panel-title">AI Office Manager (Scoped :8767 MCP)</span>
+                  <span class="panel-title" id="analystPanelTitle">AI Office Manager (Scoped :8767 MCP)</span>
                   <div class="muted" id="analystProviderMeta" style="font-family:var(--font-mono);font-size:11px;margin-top:3px">Connecting to Analyst engine...</div>
                 </div>
                 <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
@@ -1443,10 +1449,64 @@
     </div>
   </div>
 
+  <!-- NEW PERSISTENT FOCUS REMINDER MODAL (Issue #60) -->
+  <div class="modal-backdrop" id="reminderModal" onclick="if(event.target.id==='reminderModal')closeModal('reminderModal')">
+    <div class="modal-box" style="padding:18px">
+      <div class="panel-head">
+        <span class="panel-title">New Persistent Focus Reminder</span>
+        <button class="btn btn-sm" type="button" onclick="closeModal('reminderModal')">Close</button>
+      </div>
+      <form id="createReminderForm">
+        <label class="field-lbl" for="remTitle">Task / Follow-Up</label>
+        <input id="remTitle" required placeholder="e.g., Call Jordan back about roof wash gate code" />
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+          <div>
+            <label class="field-lbl" for="remContact">Contact Name</label>
+            <input id="remContact" placeholder="Jordan Miller" />
+          </div>
+          <div>
+            <label class="field-lbl" for="remPhone">Phone (Tap-to-Dial)</label>
+            <input id="remPhone" type="tel" placeholder="+1-555-0142" />
+          </div>
+        </div>
+        <div style="display:grid;grid-template-columns:1.2fr 0.8fr;gap:8px">
+          <div>
+            <label class="field-lbl" for="remDue">Due Time (Local)</label>
+            <input id="remDue" type="datetime-local" />
+          </div>
+          <div>
+            <label class="field-lbl" for="remPriority">Priority</label>
+            <select id="remPriority">
+              <option value="normal">Normal</option>
+              <option value="high" selected>High</option>
+              <option value="urgent">Urgent Alarm</option>
+            </select>
+          </div>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+          <div>
+            <label class="field-lbl" for="remAssignee">Assignee</label>
+            <select id="remAssignee"><option value="operator">operator</option></select>
+          </div>
+          <div>
+            <label class="field-lbl" for="remInterval">Escalate Every (min)</label>
+            <input id="remInterval" type="number" min="5" max="240" value="15" />
+          </div>
+        </div>
+        <label class="field-lbl" for="remNotes">Notes</label>
+        <textarea id="remNotes" rows="2" placeholder="Address, quote amount, gate code..."></textarea>
+        <div style="margin-top:14px;display:flex;gap:8px;justify-content:flex-end">
+          <button type="button" class="btn" onclick="closeModal('reminderModal')">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save Persistent Reminder</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- MOBILE PWA BOTTOM NAVIGATION -->
   <nav class="mobile-bottom-nav" id="mobileBottomNav">
     <button class="mobile-nav-btn active" data-mobile-view="view-cockpit" type="button">Cockpit</button>
-    <button class="mobile-nav-btn" data-mobile-view="view-analyst" type="button">Office AI</button>
+    <button class="mobile-nav-btn" id="mobileAnalystBtn" data-mobile-view="view-analyst" type="button">Office AI</button>
     <button class="mobile-nav-btn" data-mobile-view="view-timeline" type="button">Timeline</button>
     <button class="mobile-nav-btn" data-mobile-view="view-schedule" type="button">Schedule</button>
   </nav>
@@ -1490,6 +1550,8 @@
       analystMacros: [],
       analystSlashCommands: [],
       analystBusy: false,
+      analystPersona: { name: 'AI Office Manager', subtitle: 'Sovereign Exocortex Assistant', assignees: ['operator'] },
+      focusAssigneeFilter: '',
       mobileNavCooldownUntil: 0,
     };
 
@@ -2620,7 +2682,7 @@
     document.getElementById('cmdModal').addEventListener('click', e => { if (e.target.id === 'cmdModal') closeModal('cmdModal'); });
     document.addEventListener('keydown', e => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openCmdPalette(); }
-      if (e.key === 'Escape') { closeModal('cmdModal'); closeModal('editModal'); closeModal('lightboxModal'); closeModal('transcriptModal'); }
+      if (e.key === 'Escape') { closeModal('cmdModal'); closeModal('editModal'); closeModal('lightboxModal'); closeModal('transcriptModal'); closeModal('reminderModal'); }
     });
 
     // --- AI Office Manager / Analyst Tab (Issue #58) ---
@@ -2697,7 +2759,7 @@
         return `
           <div class="chat-msg role-${esc(m.role)}">
             <div class="chat-msg-head">
-              <span>${m.role === 'user' ? 'OPERATOR' : 'AI OFFICE MANAGER'} · GEN ${m.gen_number || 1}</span>
+              <span>${m.role === 'user' ? 'OPERATOR' : esc((state.analystPersona.name || 'AI OFFICE MANAGER').toUpperCase())} · GEN ${m.gen_number || 1}</span>
               ${speakBtn}
             </div>
             <div class="guide-body">${m.role === 'user' ? `<p>${esc(m.content)}</p>` : renderMarkdownLite(m.content)}</div>
@@ -2770,21 +2832,66 @@
       } catch (err) { showToast(err.message, true); }
     };
 
+    function applyPersonaBranding(persona) {
+      if (!persona || !persona.name) return;
+      state.analystPersona = persona;
+      const pname = persona.name;
+      VIEW_TITLES['view-analyst'] = pname;
+      const navLbl = document.getElementById('navAnalystLabel');
+      if (navLbl) navLbl.textContent = pname;
+      const mobBtn = document.getElementById('mobileAnalystBtn');
+      if (mobBtn) mobBtn.textContent = pname.length <= 10 ? pname : 'Office AI';
+      const panelTitle = document.getElementById('analystPanelTitle');
+      if (panelTitle) panelTitle.textContent = `${pname} — ${persona.subtitle || 'Scoped :8767 MCP'}`;
+      const inp = document.getElementById('analystInput');
+      if (inp) inp.placeholder = `Ask ${pname} anything or type / for commands (/briefing, /signals, /schedule)...`;
+      if (document.getElementById('view-analyst')?.classList.contains('active')) {
+        document.getElementById('topbarTitle').textContent = pname;
+      }
+
+      const assignees = Array.isArray(persona.assignees) && persona.assignees.length ? persona.assignees : ['operator'];
+      const chipsEl = document.getElementById('focusAssigneeChips');
+      if (chipsEl) {
+        chipsEl.innerHTML = [
+          `<button class="chip ${state.focusAssigneeFilter === '' ? 'active' : ''}" data-focus-assignee="" type="button">All</button>`,
+          ...assignees.map(a => `<button class="chip ${state.focusAssigneeFilter === a ? 'active' : ''}" data-focus-assignee="${esc(a)}" type="button">${esc(a.charAt(0).toUpperCase() + a.slice(1))}</button>`),
+        ].join('');
+        chipsEl.querySelectorAll('[data-focus-assignee]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            state.focusAssigneeFilter = btn.dataset.focusAssignee || '';
+            applyPersonaBranding(state.analystPersona);
+            loadConciergeFocusQueue();
+          });
+        });
+      }
+      const selEl = document.getElementById('remAssignee');
+      if (selEl) {
+        selEl.innerHTML = assignees.map(a => `<option value="${esc(a)}">${esc(a)}</option>`).join('') +
+          (assignees.length > 1 ? '<option value="both">both</option>' : '');
+      }
+    }
+
     async function loadAnalystBootstrap() {
       try {
         const data = await api('/api/analyst/bootstrap');
+        if (data.persona) applyPersonaBranding(data.persona);
         const active = data.active_thread || {};
         state.analystThreadId = state.analystThreadId || active.thread_id;
         state.analystThreads = data.threads || [];
         state.analystMessages = data.messages || [];
         state.analystMacros = data.macros || [];
         state.analystSlashCommands = data.slash_commands || [];
+        const badge = document.getElementById('navAnalystBadge');
+        if (badge && typeof data.open_reminders_count === 'number') {
+          badge.textContent = data.open_reminders_count > 0 ? String(data.open_reminders_count) : 'AI';
+        }
 
         const prov = data.provider || {};
         const baton = data.baton || {};
         const pct = Math.min(100, Math.max(2, Math.round(((baton.tokens_est || 0) / Math.max(1, baton.hard_limit || 500000)) * 100)));
+        const ntfyTxt = data.persona?.ntfy_configured ? ' · Push ON' : '';
         document.getElementById('analystProviderMeta').textContent =
-          `${prov.name || 'local'} (${prov.model || 'default'}) · MCP ${prov.mcp_connected ? 'ON (' + (prov.mcp_tool_count || 0) + ' tools)' : 'STANDBY'}`;
+          `${prov.name || 'local'} (${prov.model || 'default'}) · MCP ${prov.mcp_connected ? 'ON (' + (prov.mcp_tool_count || 0) + ' tools)' : 'STANDBY'}${ntfyTxt}`;
         document.getElementById('analystBatonMeta').textContent =
           `Gen ${active.gen_number || 1} · ${(baton.tokens_est || 0).toLocaleString()} / ${(baton.hard_limit || 500000).toLocaleString()} tokens`;
         document.getElementById('analystBatonBar').style.width = `${pct}%`;
@@ -2936,29 +3043,30 @@
       const el = document.getElementById('analystFocusQueue');
       if (!el) return;
       try {
-        const data = await api('/api/concierge/reminders');
-        if (!data.configured) {
-          el.innerHTML = `<div class="muted" style="font-size:12px">Optional <code>offline-assistant</code> (:8770) Focus Queue not linked. Set <code>AIM_CONCIERGE_TOKEN</code> in <code>.env</code> to display persistent alarms here.</div>`;
-          return;
-        }
-        if (!data.connected) {
-          el.innerHTML = `<div class="muted" style="color:var(--accent-amber);font-size:12px">Focus Queue offline (${esc(data.error || 'unreachable')}).</div>`;
-          return;
-        }
-        const rems = (data.reminders || []).filter(r => r.status !== 'DONE' && r.status !== 'DISMISSED_WITH_NOTE');
+        const qs = state.focusAssigneeFilter ? `?assignee=${encodeURIComponent(state.focusAssigneeFilter)}` : '';
+        const data = await api(`/api/reminders${qs}`);
+        const rems = data.reminders || [];
+        const badge = document.getElementById('focusOpenBadge');
+        if (badge) badge.textContent = String(rems.length);
+        const navBadge = document.getElementById('navAnalystBadge');
+        if (navBadge) navBadge.textContent = rems.length > 0 ? String(rems.length) : 'AI';
         if (!rems.length) {
-          el.innerHTML = `<div class="muted" style="font-size:12px">Focus Queue clear — 0 open reminders.</div>`;
+          el.innerHTML = `<div class="muted" style="font-size:12px">Focus Queue clear — 0 open reminders. Tap <strong>Sync Leads</strong> or <strong>+ Remind</strong>.</div>`;
           return;
         }
-        el.innerHTML = rems.slice(0, 8).map(r => `
+        el.innerHTML = rems.slice(0, 10).map(r => `
           <div class="focus-card">
-            <div style="font-size:12.5px;font-weight:600;margin-bottom:4px">${esc(r.title)}</div>
+            <div style="display:flex;justify-content:space-between;gap:6px;align-items:flex-start;margin-bottom:4px">
+              <div style="font-size:12.5px;font-weight:600">${esc(r.title)}</div>
+              <span class="tag ${r.status === 'ESCALATED' || r.priority === 'urgent' ? 'tag-mms' : 'tag-gcal'}">${esc(r.status || 'PENDING')}</span>
+            </div>
             <div class="muted" style="font-family:var(--font-mono);font-size:10.5px;margin-bottom:6px">
-              ${esc(r.status || 'PENDING')}${r.phone ? ` · <a href="tel:${esc(r.phone)}" style="color:var(--accent)">${esc(r.phone)}</a>` : ''}
+              ${esc(r.assignee || 'operator')}${r.phone ? ` · <a href="tel:${esc(r.phone)}" style="color:var(--accent)">${esc(r.phone)}</a>` : ''}
             </div>
             <div style="display:flex;gap:5px;flex-wrap:wrap">
               <button class="btn btn-sm btn-primary" type="button" onclick="conciergeReminderAct(${r.id},'done')">Done</button>
               <button class="btn btn-sm" type="button" onclick="conciergeReminderAct(${r.id},'snooze',15)">Snooze 15m</button>
+              <button class="btn btn-sm" type="button" onclick="conciergeReminderAct(${r.id},'snooze',60)">1h</button>
             </div>
           </div>
         `).join('');
@@ -2969,7 +3077,7 @@
 
     window.conciergeReminderAct = async (remId, action, minutes) => {
       try {
-        await api(`/api/concierge/reminders/${remId}/${action}`, {
+        await api(`/api/reminders/${remId}/${action}`, {
           method: 'POST',
           headers: {'Content-Type': 'application/json'},
           body: JSON.stringify(minutes ? { minutes } : {}),
@@ -2978,6 +3086,50 @@
         loadConciergeFocusQueue();
       } catch (err) { showToast(err.message, true); }
     };
+
+    document.getElementById('newReminderBtn')?.addEventListener('click', () => {
+      const now = new Date(Date.now() + 15 * 60000);
+      const pad = n => String(n).padStart(2, '0');
+      const dueEl = document.getElementById('remDue');
+      if (dueEl) dueEl.value = `${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())}T${pad(now.getHours())}:${pad(now.getMinutes())}`;
+      document.getElementById('reminderModal')?.classList.add('open');
+      document.getElementById('remTitle')?.focus();
+    });
+
+    document.getElementById('createReminderForm')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        await api('/api/reminders', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({
+            title: document.getElementById('remTitle').value.trim(),
+            contact_name: document.getElementById('remContact').value.trim(),
+            phone: document.getElementById('remPhone').value.trim(),
+            due_at: document.getElementById('remDue').value || undefined,
+            priority: document.getElementById('remPriority').value,
+            assignee: document.getElementById('remAssignee').value,
+            nag_interval_minutes: Number(document.getElementById('remInterval').value || 15),
+            notes: document.getElementById('remNotes').value.trim(),
+          }),
+        });
+        closeModal('reminderModal');
+        document.getElementById('createReminderForm').reset();
+        showToast('Persistent Focus Queue reminder created!');
+        loadConciergeFocusQueue();
+      } catch (err) { showToast(err.message, true); }
+    });
+
+    document.getElementById('seedFocusQueueBtn')?.addEventListener('click', async () => {
+      try {
+        showToast('Syncing flagged business signals...');
+        const res = await api('/api/reminders/seed', {
+          method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({}),
+        });
+        showToast(`Focus Queue synced (+${res.created_count || 0} new, ${res.skipped_count || 0} existing)`);
+        loadConciergeFocusQueue();
+      } catch (err) { showToast(err.message, true); }
+    });
 
     document.getElementById('analystForm')?.addEventListener('submit', (e) => {
       e.preventDefault();
@@ -3088,7 +3240,7 @@
           if (bcn) bcn.title = '1-to-1 Browser Preview of local :8766 Web UI powered by synthetic PII-free data';
         }
 
-        await Promise.all([loadOverview(), loadSources(), loadGCalAccounts(), loadUserGuide()]);
+        await Promise.all([loadOverview(), loadSources(), loadGCalAccounts(), loadUserGuide(), loadAnalystBootstrap()]);
         await Promise.all([loadTimeline(), loadSchedule()]);
 
         const paramView = params.get('view');

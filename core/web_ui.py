@@ -1285,6 +1285,25 @@ def make_handler_class(ctx: WebUIContext):
                     self._send_json(200, ctx.get_concierge_reminders(assignee=assignee))
                     return
 
+                if path == "/api/reminders":
+                    assignee = (qs.get("assignee") or [None])[0]
+                    inc_closed = (qs.get("include_closed") or ["0"])[0] in ("1", "true", "yes")
+                    analyst = ctx.get_analyst()
+                    rems = analyst.reminders.list_reminders(assignee=assignee, include_closed=inc_closed)
+                    self._send_json(200, {"reminders": rems, "count": len(rems)})
+                    return
+
+                if path == "/api/reminders/action":
+                    tok = (qs.get("token") or [""])[0]
+                    st_code, res = ctx.get_analyst().reminders.execute_signed_action(tok)
+                    self._send_json(st_code, res)
+                    return
+
+                if path == "/api/analyst/persona":
+                    p = ctx.get_analyst().get_persona()
+                    self._send_json(200, {k: v for k, v in p.items() if k != "profile_excerpt"})
+                    return
+
                 if path == "/api/analyst/bootstrap":
                     self._send_json(200, ctx.get_analyst().bootstrap())
                     return
@@ -1436,6 +1455,71 @@ def make_handler_class(ctx: WebUIContext):
                     ev = ctx.gcal_create_event(payload)
                     self._send_json(201, ev)
                     return
+                if parsed.path == "/api/reminders":
+                    payload = self._read_json_body()
+                    analyst = ctx.get_analyst()
+                    rem = analyst.reminders.create_reminder(
+                        title=str(payload.get("title") or ""),
+                        contact_name=str(payload.get("contact_name") or ""),
+                        phone=str(payload.get("phone") or ""),
+                        due_at=payload.get("due_at"),
+                        priority=str(payload.get("priority") or "high"),
+                        assignee=str(payload.get("assignee") or analyst.get_persona()["assignees"][0]),
+                        nag_interval_minutes=int(payload.get("nag_interval_minutes") or 15),
+                        notes=str(payload.get("notes") or ""),
+                    )
+                    self._send_json(201, {"ok": True, "reminder": rem})
+                    return
+
+                if parsed.path == "/api/reminders/tick":
+                    analyst = ctx.get_analyst()
+                    fired = analyst.reminders.tick_due_reminders(
+                        public_base_url=analyst.public_base_url(),
+                        delivery_fn=analyst.build_ntfy_sink(),
+                    )
+                    self._send_json(200, {"ok": True, "fired_count": len(fired), "fired": fired})
+                    return
+
+                if parsed.path == "/api/reminders/seed":
+                    payload = self._read_json_body()
+                    res = ctx.get_analyst().seed_focus_queue_from_mcp(
+                        date_str=payload.get("date") or None,
+                        default_assignee=payload.get("assignee") or None,
+                    )
+                    self._send_json(200 if res.get("ok") else 502, res)
+                    return
+
+                if parsed.path == "/api/reminders/action":
+                    qs = urllib.parse.parse_qs(parsed.query)
+                    payload = self._read_json_body()
+                    tok = str(payload.get("token") or (qs.get("token") or [""])[0]).strip()
+                    st_code, res = ctx.get_analyst().reminders.execute_signed_action(tok)
+                    self._send_json(st_code, res)
+                    return
+
+                m_native_rem = re.match(r"^/api/reminders/(\d+)/(done|snooze|dismiss)$", parsed.path)
+                if m_native_rem:
+                    rem_id, rem_action = int(m_native_rem.group(1)), m_native_rem.group(2)
+                    payload = self._read_json_body()
+                    store = ctx.get_analyst().reminders
+                    if rem_action == "done":
+                        updated = store.mark_done(rem_id, note=str(payload.get("note") or ""))
+                    elif rem_action == "snooze":
+                        updated = store.snooze(rem_id, minutes=int(payload.get("minutes") or 15))
+                    else:
+                        updated = store.dismiss(rem_id, note=str(payload.get("note") or ""))
+                    if not updated:
+                        self._send_json(404, {"ok": False, "error": f"Reminder {rem_id} not found."})
+                        return
+                    self._send_json(200, {"ok": True, "reminder": updated})
+                    return
+
+                if parsed.path == "/api/analyst/persona":
+                    payload = self._read_json_body()
+                    saved = ctx.get_analyst().save_persona(payload)
+                    self._send_json(200, {k: v for k, v in saved.items() if k != "profile_excerpt"})
+                    return
+
                 if parsed.path == "/api/analyst/chat":
                     payload = self._read_json_body()
                     prompt = str(payload.get("prompt") or "").strip()
@@ -1610,7 +1694,25 @@ def main() -> int:
         print(f"     Dashboard URL: http://{args.host}:{args.port}", flush=True)
         return 0
 
-    srv = create_server(host=args.host, port=args.port)
+    ctx = WebUIContext()
+    srv = create_server(host=args.host, port=args.port, ctx=ctx)
+    watchdog = None
+    try:
+        from core.reminder_engine import ReminderWatchdog
+
+        analyst = ctx.get_analyst()
+        interval_s = int(os.environ.get("AIM_WATCHDOG_INTERVAL_SEC") or "60")
+        if interval_s > 0:
+            watchdog = ReminderWatchdog(
+                analyst.reminders,
+                interval_seconds=interval_s,
+                public_base_url=analyst.public_base_url(),
+                delivery_fn=analyst.build_ntfy_sink(),
+            )
+            watchdog.start()
+    except Exception:
+        watchdog = None
+
     url = f"http://{args.host}:{srv.server_address[1]}"
     print(f"A.I.M. Calendar Emerald Matrix UI live at {url}", flush=True)
     if args.open_browser:
@@ -1625,6 +1727,8 @@ def main() -> int:
     except KeyboardInterrupt:
         pass
     finally:
+        if watchdog is not None:
+            watchdog.stop()
         srv.server_close()
     return 0
 

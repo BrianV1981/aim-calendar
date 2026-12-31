@@ -701,6 +701,39 @@ def _build_demo_adapter_script(payload: Dict[str, object]) -> str:
             return {{ ok: true, deleted: evId, mode: 'demo_in_memory' }};
           }}
 
+          if (p === '/api/reminders' && method === 'GET') {{
+            const assignee = (qs.get('assignee') || '').toLowerCase();
+            DEMO._reminders = DEMO._reminders || [
+              {{ id: 1, title: 'Confirm gate code #4821 with Jordan Miller', status: 'PENDING', priority: 'high', assignee: 'operator', phone: '+1-555-0142' }},
+              {{ id: 2, title: 'Send HOA paver sealing walkthrough invite to Maya Chen', status: 'NOTIFIED', priority: 'urgent', assignee: 'operator', phone: '+1-555-0199' }}
+            ];
+            const filtered = DEMO._reminders.filter(r => r.status !== 'DONE' && (!assignee || r.assignee === assignee));
+            return {{ reminders: filtered, count: filtered.length }};
+          }}
+
+          if (p === '/api/reminders' && method === 'POST') {{
+            const body = parseBody(opts);
+            DEMO._reminders = DEMO._reminders || [];
+            const item = {{ id: DEMO._reminders.length + 10, title: body.title || 'New Reminder', status: 'PENDING', priority: body.priority || 'high', assignee: body.assignee || 'operator', phone: body.phone || '' }};
+            DEMO._reminders.unshift(item);
+            return {{ ok: true, reminder: item }};
+          }}
+
+          if (p === '/api/reminders/seed' && method === 'POST') {{
+            return {{ ok: true, created_count: 1, skipped_count: 1 }};
+          }}
+
+          if (p.startsWith('/api/reminders/') && method === 'POST') {{
+            const m = p.match(/^\\/api\\/reminders\\/(\\d+)\\/(done|snooze|dismiss)$/);
+            if (m && DEMO._reminders) {{
+              const rid = Number(m[1]);
+              const act = m[2];
+              const found = DEMO._reminders.find(r => r.id === rid);
+              if (found) found.status = act === 'done' ? 'DONE' : (act === 'snooze' ? 'SNOOZED' : 'DISMISSED_WITH_NOTE');
+            }}
+            return {{ ok: true, mode: 'demo_in_memory' }};
+          }}
+
           if (p === '/api/concierge/reminders') {{
             return {{
               connected: true,
@@ -718,6 +751,8 @@ def _build_demo_adapter_script(payload: Dict[str, object]) -> str:
 
           if (p === '/api/analyst/bootstrap') {{
             return {{
+              persona: {{ name: 'AI Office Manager', subtitle: 'Sovereign Exocortex Assistant', assignees: ['operator'], ntfy_configured: false }},
+              open_reminders_count: 2,
               active_thread: {{ thread_id: 'thr_demo_01', gen_number: 1, title: 'Gen 1 — Office Manager', status: 'active', tokens_est: 4200 }},
               threads: [{{ thread_id: 'thr_demo_01', gen_number: 1, title: 'Gen 1 — Office Manager', status: 'active', message_count: 2, last_preview: 'Morning Briefing ready...' }}],
               messages: [

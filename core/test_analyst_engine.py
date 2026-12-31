@@ -271,6 +271,43 @@ class TestAnalystEngine(unittest.TestCase):
         self.assertEqual(st, 200)
         self.assertTrue("audio/mpeg" in ctype or "application/json" in ctype)
 
+    def test_native_focus_queue_persona_and_signed_lockscreen_api(self):
+        # 1. Customize local persona via API (e.g. A.I.D.A.)
+        st, _, prow = self._req(
+            "/api/analyst/persona",
+            method="POST",
+            body={"name": "A.I.D.A.", "subtitle": "Office Assistant", "assignees": ["Alex", "brian"]},
+        )
+        self.assertEqual(st, 200)
+        pdata = json.loads(prow)
+        self.assertEqual(pdata["name"], "A.I.D.A.")
+        self.assertEqual(pdata["assignees"], ["Alex", "brian"])
+
+        # 2. Seed Focus Queue directly from scoped business signals
+        st, _, sraw = self._req("/api/reminders/seed", method="POST", body={})
+        self.assertEqual(st, 200)
+        sdata = json.loads(sraw)
+        self.assertTrue(sdata["ok"])
+        self.assertGreaterEqual(sdata["created_count"], 1)
+
+        # 3. Create manual persistent reminder + execute signed lock-screen action
+        st, _, craw = self._req(
+            "/api/reminders",
+            method="POST",
+            body={"title": "Confirm Friday crew", "phone": "+1-555-0199", "priority": "urgent", "assignee": "Alex"},
+        )
+        self.assertEqual(st, 201)
+        rem_id = json.loads(craw)["reminder"]["id"]
+
+        st, _, lraw = self._req("/api/reminders?assignee=Alex")
+        self.assertEqual(st, 200)
+        self.assertTrue(any(r["id"] == rem_id for r in json.loads(lraw)["reminders"]))
+
+        tok = self.analyst.reminders.mint_action_token(rem_id, "done")
+        st, _, araw = self._req(f"/api/reminders/action?token={tok}", method="POST", body={})
+        self.assertEqual(st, 200)
+        self.assertEqual(json.loads(araw)["reminder"]["status"], "DONE")
+
 
 if __name__ == "__main__":
     unittest.main()

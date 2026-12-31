@@ -37,6 +37,8 @@ from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
 
 import requests
 
+from core.reminder_engine import ReminderStore, build_ntfy_delivery_sink
+
 _REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 
 TIER2_TOOLS = frozenset({"update_calendar_event"})
@@ -764,7 +766,9 @@ class AnalystEngine:
         analyst_dir = os.path.join(self.repo_root, "conversations", "analyst")
         os.makedirs(analyst_dir, exist_ok=True)
         self.store = AnalystThreadStore(os.path.join(analyst_dir, "conversations.db"))
+        self.reminders = ReminderStore(os.path.join(analyst_dir, "reminders.db"))
         self.macros_path = os.path.join(analyst_dir, "macros.json")
+        self.persona_path = os.path.join(analyst_dir, "persona.json")
 
         if mcp_bridge is not None:
             self.mcp = mcp_bridge
@@ -834,11 +838,126 @@ class AnalystEngine:
             json.dump(cleaned or DEFAULT_MACROS, mf, indent=2)
         return cleaned or list(DEFAULT_MACROS)
 
+    def get_persona(self) -> Dict[str, Any]:
+        """Returns customizable local assistant persona (defaults to generic 'AI Office Manager')."""
+        em = dict(self.env)
+        em.update({k: v for k, v in os.environ.items() if k.startswith(("AIM_ANALYST_", "AIM_NTFY_", "AIM_PUBLIC_"))})
+        saved: Dict[str, Any] = {}
+        if os.path.isfile(self.persona_path):
+            try:
+                with open(self.persona_path, "r", encoding="utf-8") as pf:
+                    loaded = json.load(pf)
+                if isinstance(loaded, dict):
+                    saved = loaded
+            except Exception:
+                saved = {}
+
+        name = str(saved.get("name") or em.get("AIM_ANALYST_NAME") or "AI Office Manager").strip() or "AI Office Manager"
+        subtitle = str(saved.get("subtitle") or em.get("AIM_ANALYST_SUBTITLE") or "Sovereign Exocortex Assistant").strip()
+        profile_path = str(saved.get("profile_path") or em.get("AIM_ANALYST_PROFILE_PATH") or "").strip()
+        raw_assignees = saved.get("assignees")
+        if not isinstance(raw_assignees, list) or not raw_assignees:
+            csv_a = (em.get("AIM_ANALYST_ASSIGNEES") or "operator").strip()
+            raw_assignees = [x.strip().lower() for x in csv_a.split(",") if x.strip()] or ["operator"]
+
+        profile_excerpt = ""
+        if profile_path and os.path.isfile(profile_path):
+            try:
+                with open(profile_path, "r", encoding="utf-8", errors="ignore") as prf:
+                    profile_excerpt = prf.read()[:3000].strip()
+            except OSError:
+                profile_excerpt = ""
+
+        ntfy_url = str(em.get("AIM_NTFY_TOPIC_URL") or "").strip()
+        return {
+            "name": name,
+            "subtitle": subtitle,
+            "assignees": [str(a).strip().lower() for a in raw_assignees if str(a).strip()],
+            "profile_path": profile_path,
+            "profile_loaded": bool(profile_excerpt),
+            "profile_excerpt": profile_excerpt,
+            "ntfy_configured": bool(ntfy_url),
+        }
+
+    def save_persona(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+        cur = self.get_persona()
+        name = str(payload.get("name") if payload.get("name") is not None else cur["name"]).strip()[:40] or "AI Office Manager"
+        subtitle = str(payload.get("subtitle") if payload.get("subtitle") is not None else cur["subtitle"]).strip()[:90]
+        profile_path = str(payload.get("profile_path") if payload.get("profile_path") is not None else cur["profile_path"]).strip()
+        assignees = payload.get("assignees")
+        if isinstance(assignees, str):
+            assignees = [a.strip().lower() for a in assignees.split(",") if a.strip()]
+        elif not isinstance(assignees, list):
+            assignees = cur["assignees"]
+        cleaned = {
+            "name": name,
+            "subtitle": subtitle,
+            "profile_path": profile_path,
+            "assignees": [str(a).strip().lower() for a in assignees if str(a).strip()][:6] or ["operator"],
+        }
+        with open(self.persona_path, "w", encoding="utf-8") as pf:
+            json.dump(cleaned, pf, indent=2)
+        return self.get_persona()
+
+    def build_system_prompt(self) -> str:
+        p = self.get_persona()
+        parts = [f"Your name is {p['name']} ({p['subtitle']}).", SYSTEM_PROMPT]
+        if p.get("profile_excerpt"):
+            parts.append(f"\n## Operator Profile & Operating Preferences\n{p['profile_excerpt']}")
+        return "\n".join(parts)
+
+    def _local_focus_tool_specs(self) -> List[Dict[str, Any]]:
+        return [
+            {
+                "name": "create_focus_reminder",
+                "description": "Create a persistent Tier-1 Focus Queue reminder with escalation watchdog and optional mobile push alert.",
+                "inputSchema": {
+                    "type": "object",
+                    "required": ["title"],
+                    "properties": {
+                        "title": {"type": "string", "description": "Short actionable follow-up title."},
+                        "contact_name": {"type": "string", "description": "Optional contact name."},
+                        "phone": {"type": "string", "description": "Optional phone number for tap-to-dial."},
+                        "due_at": {"type": "string", "description": "Optional ISO/local due time (defaults to now)."},
+                        "priority": {"type": "string", "enum": ["normal", "high", "urgent"]},
+                        "assignee": {"type": "string", "description": "Who should handle this reminder."},
+                        "nag_interval_minutes": {"type": "integer", "minimum": 5, "maximum": 240},
+                        "notes": {"type": "string", "description": "Extra context or quote details."},
+                    },
+                    "additionalProperties": False,
+                },
+            }
+        ]
+
+    def build_ntfy_sink(self):
+        em = dict(self.env)
+        em.update({k: v for k, v in os.environ.items() if k.startswith(("AIM_NTFY_", "AIM_PUBLIC_"))})
+        topic_url = str(em.get("AIM_NTFY_TOPIC_URL") or "").strip()
+        token = str(em.get("AIM_NTFY_TOKEN") or "").strip()
+        return build_ntfy_delivery_sink(topic_url, bearer_token=token) if topic_url else None
+
+    def public_base_url(self) -> str:
+        return str(os.environ.get("AIM_PUBLIC_BASE_URL") or self.env.get("AIM_PUBLIC_BASE_URL") or "").strip().rstrip("/")
+
+    def seed_focus_queue_from_mcp(self, *, date_str: Optional[str] = None, default_assignee: Optional[str] = None) -> Dict[str, Any]:
+        args: Dict[str, Any] = {}
+        if date_str:
+            args["date"] = date_str
+        res = self.mcp.call_tool("get_recent_business_signals", args)
+        if not res.get("ok"):
+            return {"ok": False, "error": res.get("error", "Unable to query business signals"), "created_count": 0}
+        signals = (res.get("data") or {}).get("signals") or []
+        assignee = default_assignee or (self.get_persona()["assignees"][0] if self.get_persona().get("assignees") else "operator")
+        seeded = self.reminders.seed_from_signals(signals, default_assignee=assignee)
+        return {"ok": True, "scanned_dates": (res.get("data") or {}).get("scanned_dates") or {}, **seeded}
+
     def bootstrap(self) -> Dict[str, Any]:
         active = self.store.get_or_create_active_thread()
         threads = self.store.list_threads(limit=25)
         messages = self.store.get_thread_messages(active["thread_id"], limit=80)
         approvals = self.store.list_pending_approvals()
+        persona = self.get_persona()
+        persona_public = {k: v for k, v in persona.items() if k != "profile_excerpt"}
         mcp_tools: List[str] = []
         mcp_connected = False
         try:
@@ -847,10 +966,12 @@ class AnalystEngine:
         except Exception:
             mcp_connected = False
         return {
+            "persona": persona_public,
             "active_thread": active,
             "threads": threads,
             "messages": messages,
             "pending_approvals": approvals,
+            "open_reminders_count": len(self.reminders.list_reminders()),
             "macros": self.get_macros(),
             "slash_commands": DEFAULT_SLASH_COMMANDS,
             "provider": {
@@ -1037,12 +1158,12 @@ class AnalystEngine:
                 self._emit(turn_id, "done", self.store.get_turn(turn_id) or {})
                 return
 
-            # 2. Load scoped MCP tools & recent conversation window
+            # 2. Load scoped MCP tools + native Focus Queue tool & recent conversation window
             self._emit(turn_id, "status", {"message": "Connecting to scoped :8767 MCP tools..."})
-            mcp_tools = self.mcp.list_tools()
+            mcp_tools = self.mcp.list_tools() + self._local_focus_tool_specs()
             openai_tools = [_mcp_tool_to_openai_spec(t) for t in mcp_tools]
 
-            messages: List[Dict[str, Any]] = [{"role": "system", "content": SYSTEM_PROMPT}]
+            messages: List[Dict[str, Any]] = [{"role": "system", "content": self.build_system_prompt()}]
             if thread.get("handoff_summary"):
                 messages.append({"role": "system", "content": f"Prior Baton-Relay Context:\n{thread['handoff_summary']}"})
             history = self.store.get_thread_messages(active_tid, limit=18)
@@ -1099,6 +1220,26 @@ class AnalystEngine:
                             "approval_id": apr["approval_id"],
                             "message": "Queued for explicit human operator approval via UI card.",
                         }
+                    elif tname == "create_focus_reminder":
+                        self._emit(turn_id, "status", {"message": "Adding persistent Focus Queue reminder..."})
+                        try:
+                            rem = self.reminders.create_reminder(
+                                title=str(parsed_args.get("title") or "Follow-up"),
+                                contact_name=str(parsed_args.get("contact_name") or ""),
+                                phone=str(parsed_args.get("phone") or ""),
+                                due_at=parsed_args.get("due_at"),
+                                priority=str(parsed_args.get("priority") or "high"),
+                                assignee=str(parsed_args.get("assignee") or (self.get_persona()["assignees"][0])),
+                                nag_interval_minutes=int(parsed_args.get("nag_interval_minutes") or 15),
+                                notes=str(parsed_args.get("notes") or ""),
+                            )
+                            ev_meta = {"tool": tname, "ok": True, "summary": f"Focus Queue reminder #{rem['id']} created"}
+                            tool_result_payload = {"ok": True, "reminder": rem}
+                        except Exception as exc:
+                            ev_meta = {"tool": tname, "ok": False, "summary": f"{tname}: {exc}"}
+                            tool_result_payload = {"ok": False, "error": str(exc)}
+                        tool_events.append(ev_meta)
+                        self._emit(turn_id, "tool", ev_meta)
                     else:
                         self._emit(turn_id, "status", {"message": f"Running {tname}..."})
                         res = self.mcp.call_tool(tname, parsed_args)
