@@ -47,31 +47,41 @@ DEFAULT_HARD_TOKENS = 500_000
 DEFAULT_MAX_TOOL_ROUNDS = 8
 DEFAULT_SSE_KEEPALIVE_S = 15.0
 
-DEFAULT_MACROS: List[Dict[str, str]] = [
+DEFAULT_MACROS: List[Dict[str, Any]] = [
     {
         "id": "morning-briefing",
         "label": "Morning Briefing",
         "prompt": "Give me a concise Morning Briefing: summarize today's urgent business signals, unreturned calls, and upcoming schedule for the next 3 days.",
+        "pinned": True,
+        "voice_triggers": ["morning briefing", "brief me"],
     },
     {
         "id": "unreturned-calls",
         "label": "Unreturned Calls",
         "prompt": "Check today's timeline and recent business signals for missed calls, voicemails, or callbacks that still need follow-up.",
+        "pinned": True,
+        "voice_triggers": ["unreturned calls", "missed calls"],
     },
     {
         "id": "next-3-days",
         "label": "Next 3 Days",
         "prompt": "List all scheduled jobs and calendar events for the next 3 days with times, locations, and any reminders.",
+        "pinned": True,
+        "voice_triggers": ["next three days", "next 3 days"],
     },
     {
         "id": "open-estimates",
         "label": "Open Estimates",
         "prompt": "Search our business exocortex for recent estimate and quote requests and list any that need a follow-up.",
+        "pinned": True,
+        "voice_triggers": ["open estimates", "open quotes"],
     },
     {
         "id": "add-reminder",
         "label": "Add Reminder",
         "prompt": "/remind ",
+        "pinned": True,
+        "voice_triggers": ["add reminder"],
     },
 ]
 
@@ -814,29 +824,67 @@ class AnalystEngine:
         resp.raise_for_status()
         return resp.json()
 
-    def get_macros(self) -> List[Dict[str, str]]:
+    @staticmethod
+    def _normalize_macro(m: Any) -> Optional[Dict[str, Any]]:
+        if not isinstance(m, dict):
+            return None
+        lbl = str(m.get("label") or "").strip()[:48]
+        raw_pr = str(m.get("prompt") or "")
+        if not lbl or not raw_pr.strip():
+            return None
+        keep_trail = raw_pr.endswith(" ")
+        pr = raw_pr.strip()[:599] + (" " if keep_trail else "")
+        pinned = True if "pinned" not in m else bool(m.get("pinned"))
+        raw_vt = m.get("voice_triggers")
+        if isinstance(raw_vt, str):
+            vt_list = [x.strip().lower()[:64] for x in raw_vt.split(",") if x.strip()]
+        elif isinstance(raw_vt, list):
+            vt_list = [str(x).strip().lower()[:64] for x in raw_vt if str(x).strip()]
+        else:
+            vt_list = []
+        dedup_vt: List[str] = []
+        for phrase in vt_list:
+            if phrase and phrase not in dedup_vt:
+                dedup_vt.append(phrase)
+            if len(dedup_vt) >= 6:
+                break
+        return {
+            "id": str(m.get("id") or uuid.uuid4().hex[:8]).strip()[:40] or uuid.uuid4().hex[:8],
+            "label": lbl,
+            "prompt": pr,
+            "pinned": pinned,
+            "voice_triggers": dedup_vt,
+        }
+
+    def get_macros(self) -> List[Dict[str, Any]]:
         if os.path.isfile(self.macros_path):
             try:
                 with open(self.macros_path, "r", encoding="utf-8") as mf:
                     data = json.load(mf)
                 if isinstance(data, list) and data:
-                    return data
+                    normalized = [n for n in (self._normalize_macro(x) for x in data[:32]) if n]
+                    if normalized:
+                        return normalized
             except Exception:
                 pass
-        return list(DEFAULT_MACROS)
+        return [dict(m, voice_triggers=list(m.get("voice_triggers") or [])) for m in DEFAULT_MACROS]
 
-    def save_macros(self, macros: List[Dict[str, str]]) -> List[Dict[str, str]]:
-        cleaned = []
-        for m in macros[:12]:
-            if not isinstance(m, dict):
-                continue
-            lbl = str(m.get("label") or "").strip()[:48]
-            pr = str(m.get("prompt") or "").strip()[:600]
-            if lbl and pr:
-                cleaned.append({"id": str(m.get("id") or uuid.uuid4().hex[:8]), "label": lbl, "prompt": pr})
+    def save_macros(self, macros: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        cleaned: List[Dict[str, Any]] = []
+        for m in (macros or [])[:32]:
+            norm = self._normalize_macro(m)
+            if norm:
+                cleaned.append(norm)
+        out = cleaned or [dict(m, voice_triggers=list(m.get("voice_triggers") or [])) for m in DEFAULT_MACROS]
         with open(self.macros_path, "w", encoding="utf-8") as mf:
-            json.dump(cleaned or DEFAULT_MACROS, mf, indent=2)
-        return cleaned or list(DEFAULT_MACROS)
+            json.dump(out, mf, indent=2)
+        return out
+
+    def reset_macros(self) -> List[Dict[str, Any]]:
+        defaults = [dict(m, voice_triggers=list(m.get("voice_triggers") or [])) for m in DEFAULT_MACROS]
+        with open(self.macros_path, "w", encoding="utf-8") as mf:
+            json.dump(defaults, mf, indent=2)
+        return defaults
 
     @staticmethod
     def _is_safe_profile_path(raw_path: str) -> bool:

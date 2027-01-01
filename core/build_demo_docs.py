@@ -750,6 +750,12 @@ def _build_demo_adapter_script(payload: Dict[str, object]) -> str:
           }}
 
           if (p === '/api/analyst/bootstrap') {{
+            DEMO._macros = DEMO._macros || [
+              {{ id: 'm1', label: 'Morning Briefing', prompt: '/briefing', pinned: true, voice_triggers: ['morning briefing', 'brief me'] }},
+              {{ id: 'm2', label: 'Unreturned Calls', prompt: '/signals', pinned: true, voice_triggers: ['unreturned calls', 'missed calls'] }},
+              {{ id: 'm3', label: 'Next 3 Days', prompt: '/schedule', pinned: true, voice_triggers: ['next 3 days', 'next three days'] }},
+              {{ id: 'm4', label: 'Add Reminder', prompt: '/remind ', pinned: true, voice_triggers: ['add reminder'] }}
+            ];
             return {{
               persona: {{ name: 'AI Office Manager', subtitle: 'Sovereign Exocortex Assistant', assignees: ['operator'], ntfy_configured: false }},
               open_reminders_count: 2,
@@ -775,11 +781,7 @@ def _build_demo_adapter_script(payload: Dict[str, object]) -> str:
                 }}
               ],
               pending_approvals: [],
-              macros: [
-                {{ id: 'm1', label: 'Morning Briefing', prompt: '/briefing' }},
-                {{ id: 'm2', label: 'Unreturned Calls', prompt: '/signals' }},
-                {{ id: 'm3', label: 'Next 3 Days', prompt: '/schedule' }}
-              ],
+              macros: DEMO._macros,
               slash_commands: [
                 {{ command: '/briefing', description: 'Run Morning Briefing' }},
                 {{ command: '/signals', description: 'List flagged business signals' }},
@@ -789,6 +791,31 @@ def _build_demo_adapter_script(payload: Dict[str, object]) -> str:
               provider: {{ name: 'demo', model: 'deepseek-chat (preview)', mcp_connected: true, mcp_tool_count: 9 }},
               baton: {{ tokens_est: 4200, soft_limit: 300000, hard_limit: 500000 }}
             }};
+          }}
+
+          if (p === '/api/analyst/macros') {{
+            const defaultDemoMacros = [
+              {{ id: 'm1', label: 'Morning Briefing', prompt: '/briefing', pinned: true, voice_triggers: ['morning briefing', 'brief me'] }},
+              {{ id: 'm2', label: 'Unreturned Calls', prompt: '/signals', pinned: true, voice_triggers: ['unreturned calls', 'missed calls'] }},
+              {{ id: 'm3', label: 'Next 3 Days', prompt: '/schedule', pinned: true, voice_triggers: ['next 3 days', 'next three days'] }},
+              {{ id: 'm4', label: 'Add Reminder', prompt: '/remind ', pinned: true, voice_triggers: ['add reminder'] }}
+            ];
+            if (method === 'POST') {{
+              const body = parseBody(opts);
+              if (body.reset) {{
+                DEMO._macros = defaultDemoMacros;
+              }} else if (Array.isArray(body.macros) && body.macros.length) {{
+                DEMO._macros = body.macros.map((m, idx) => ({{
+                  id: String(m.id || ('dm_' + idx)),
+                  label: String(m.label || 'Macro').slice(0, 48),
+                  prompt: String(m.prompt || ''),
+                  pinned: m.pinned !== false,
+                  voice_triggers: Array.isArray(m.voice_triggers) ? m.voice_triggers : []
+                }}));
+              }}
+            }}
+            DEMO._macros = DEMO._macros || defaultDemoMacros;
+            return {{ macros: DEMO._macros }};
           }}
 
           if (p === '/api/analyst/chat' && method === 'POST') {{

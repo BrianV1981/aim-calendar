@@ -184,6 +184,288 @@
       --vh: 1vh;
     }
 
+    /* Lightweight Mode (Milestone 2 #63: disables blur, aurora/grid & animations for max mobile speed) */
+    body.lightweight-mode {
+      background-image: none !important;
+    }
+    body.lightweight-mode .ld-mask-glass,
+    body.lightweight-mode .sidebar,
+    body.lightweight-mode .topbar,
+    body.lightweight-mode .panel,
+    body.lightweight-mode .mobile-bottom-nav,
+    body.lightweight-mode .modal-backdrop,
+    body.lightweight-mode .sidebar-backdrop {
+      backdrop-filter: none !important;
+      -webkit-backdrop-filter: none !important;
+    }
+    body.lightweight-mode .spotlight::after,
+    body.lightweight-mode .beacon-dot::after {
+      display: none !important;
+      animation: none !important;
+    }
+    body.lightweight-mode * {
+      transition-duration: 0.01ms !important;
+    }
+
+    /* InfoBubbles (? plain-English helpers, Milestone 2 #63) */
+    .info-bubble-wrap {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .info-bubble-btn {
+      width: 20px;
+      height: 20px;
+      border-radius: 999px;
+      border: 1px solid var(--border-strong);
+      background: var(--bg-subtle);
+      color: var(--text-secondary);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      flex-shrink: 0;
+      padding: 0;
+    }
+    .info-bubble-btn:hover,
+    .info-bubble-btn.open {
+      border-color: var(--accent);
+      color: var(--accent);
+      background: var(--bg-card-active);
+    }
+    .info-bubble-pop {
+      display: none;
+      margin-top: 6px;
+      padding: 8px 11px;
+      border-radius: 9px;
+      background: var(--bg-input);
+      border: 1px solid rgba(var(--accent-rgb), 0.35);
+      color: var(--text-secondary);
+      font-size: 12px;
+      line-height: 1.5;
+    }
+    .info-bubble-pop.open { display: block; }
+
+    /* Settings & Macro Studio Modals (Milestone 2 #63) */
+    .settings-tabs {
+      display: flex;
+      gap: 6px;
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      padding-bottom: 4px;
+      margin-bottom: 14px;
+      border-bottom: 1px solid var(--border-hairline);
+      scrollbar-width: none;
+    }
+    .settings-tabs::-webkit-scrollbar { display: none; }
+    .settings-tab {
+      flex-shrink: 0;
+      padding: 7px 12px;
+      border-radius: 8px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text-secondary);
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .settings-tab.active {
+      background: var(--bg-card-active);
+      border-color: rgba(var(--accent-rgb), 0.38);
+      color: var(--accent);
+    }
+    .settings-pane { display: none; }
+    .settings-pane.active { display: block; }
+    .setting-row {
+      padding: 12px 0;
+      border-bottom: 1px solid var(--border-hairline);
+    }
+    .setting-row:last-child { border-bottom: none; }
+    .setting-row-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .setting-title {
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+    .setting-summary {
+      font-size: 12px;
+      color: var(--text-muted);
+      margin-top: 2px;
+    }
+    .toggle-switch {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      width: 44px;
+      height: 24px;
+      flex-shrink: 0;
+      cursor: pointer;
+    }
+    .toggle-switch input {
+      opacity: 0;
+      width: 0;
+      height: 0;
+      position: absolute;
+    }
+    .toggle-slider {
+      position: absolute;
+      inset: 0;
+      border-radius: 999px;
+      background: var(--bg-subtle);
+      border: 1px solid var(--border-strong);
+      transition: background 0.16s ease, border-color 0.16s ease;
+    }
+    .toggle-slider::before {
+      content: "";
+      position: absolute;
+      width: 18px;
+      height: 18px;
+      left: 2px;
+      top: 2px;
+      border-radius: 50%;
+      background: var(--text-secondary);
+      transition: transform 0.16s ease, background 0.16s ease;
+    }
+    .toggle-switch input:checked + .toggle-slider {
+      background: rgba(var(--accent-rgb), 0.22);
+      border-color: var(--accent);
+    }
+    .toggle-switch input:checked + .toggle-slider::before {
+      transform: translateX(20px);
+      background: var(--accent);
+    }
+    .seg-group {
+      display: inline-flex;
+      gap: 4px;
+      padding: 3px;
+      border-radius: 9px;
+      background: var(--bg-input);
+      border: 1px solid var(--border-hairline);
+    }
+    .seg-btn {
+      padding: 5px 10px;
+      border-radius: 6px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text-secondary);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .seg-btn.active {
+      background: var(--bg-card-active);
+      border-color: rgba(var(--accent-rgb), 0.4);
+      color: var(--accent);
+    }
+    .bubble-swatches { display: flex; gap: 7px; flex-wrap: wrap; margin-top: 8px; }
+    .bubble-swatch {
+      padding: 5px 11px;
+      border-radius: 999px;
+      border: 1px solid var(--border-hairline);
+      background: var(--bg-input);
+      color: var(--text-secondary);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      cursor: pointer;
+    }
+    .bubble-swatch.active {
+      border-color: var(--accent);
+      color: var(--accent);
+      background: var(--bg-card-active);
+    }
+
+    /* Macro Studio Cards */
+    .macro-card {
+      padding: 11px 12px;
+      border-radius: 10px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-hairline);
+      margin-bottom: 8px;
+    }
+    .macro-card-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .macro-card-prompt {
+      font-size: 12px;
+      color: var(--text-secondary);
+      margin-top: 4px;
+      word-break: break-word;
+    }
+    .macro-card-actions {
+      display: flex;
+      gap: 5px;
+      flex-wrap: wrap;
+      margin-top: 8px;
+    }
+    .chip-studio-add {
+      border-style: dashed;
+      color: var(--accent-secondary);
+      border-color: rgba(var(--accent-secondary-rgb), 0.4);
+    }
+    .analyst-macros.hidden-bar { display: none !important; }
+
+    /* Operator Bubble Customization & Chat Font Size */
+    .chat-msg { font-size: var(--chat-font-size, 14px); }
+    .analyst-stream[data-user-align="left"] .chat-msg.role-user { align-self: flex-start; }
+    .analyst-stream[data-user-bubble="cyan"] .chat-msg.role-user {
+      background: rgba(var(--accent-secondary-rgb), 0.13);
+      border-color: rgba(var(--accent-secondary-rgb), 0.42);
+    }
+    .analyst-stream[data-user-bubble="violet"] .chat-msg.role-user {
+      background: rgba(167, 139, 250, 0.13);
+      border-color: rgba(167, 139, 250, 0.42);
+    }
+    .analyst-stream[data-user-bubble="amber"] .chat-msg.role-user {
+      background: rgba(251, 191, 36, 0.12);
+      border-color: rgba(251, 191, 36, 0.4);
+    }
+    .analyst-stream[data-user-bubble="neutral"] .chat-msg.role-user {
+      background: var(--bg-subtle);
+      border-color: var(--border-strong);
+    }
+
+    /* Contextual Topbar Controls & Mobile Sheet Helper */
+    .btn.topbar-ctx-btn { display: none; }
+    .btn.topbar-ctx-btn.ctx-show { display: inline-flex; }
+    .mobile-sheet-header {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding-bottom: 10px;
+      margin-bottom: 10px;
+      border-bottom: 1px solid var(--border-hairline);
+    }
+    .sheet-backdrop {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 64;
+      background: rgba(0, 0, 0, 0.65);
+      backdrop-filter: blur(4px);
+      -webkit-backdrop-filter: blur(4px);
+    }
+    .sheet-backdrop.open { display: block; }
+    .sidebar-footer-actions {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 8px;
+    }
+
     /* Refractive Glass Frame */
     .ld-mask-glass {
       background: var(--bg-card);
@@ -348,8 +630,7 @@
       border-bottom: 1px solid var(--border-hairline);
       padding: 0 24px; display: flex; align-items: center; justify-content: space-between; gap: 14px;
     }
-    .topbar-left { display: flex; align-items: center; gap: 12px; min-width: 0; }
-    .mobile-menu-btn { display: none; }
+    .topbar-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
     .page-title { font-size: 15px; font-weight: 700; letter-spacing: -0.01em; }
     .live-beacon {
       display: inline-flex; align-items: center; gap: 7px;
@@ -391,7 +672,6 @@
     .btn-ghost-cyan:hover { background: rgba(var(--accent-secondary-rgb), 0.12); border-color: var(--accent-secondary); }
     .btn-danger { color: var(--accent-rose); border-color: rgba(251, 113, 133, 0.32); }
     .btn-danger:hover { background: rgba(251, 113, 133, 0.12); border-color: var(--accent-rose); }
-    .btn.mobile-menu-btn { display: none; }
 
     /* Content Area */
     .content { padding: 22px 24px 48px; max-width: 1440px; width: 100%; margin: 0 auto; }
@@ -576,38 +856,7 @@
       font-size: 13px; line-height: 1.6;
     }
 
-    /* AI Office Manager / Analyst Tab & Mobile-First PWA Shell (Issues #58, #62) */
-    .analyst-mobile-subtabs {
-      display: none;
-      gap: 6px;
-      margin-bottom: 10px;
-      padding: 4px;
-      border-radius: 10px;
-      background: var(--bg-elevated);
-      border: 1px solid var(--border-hairline);
-    }
-    .analyst-subtab-btn {
-      flex: 1;
-      min-height: 38px;
-      border: 1px solid transparent;
-      border-radius: 8px;
-      background: transparent;
-      color: var(--text-secondary);
-      font-family: var(--font-mono);
-      font-size: 12px;
-      font-weight: 600;
-      cursor: pointer;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 6px;
-      transition: all 0.14s ease;
-    }
-    .analyst-subtab-btn.active {
-      background: var(--bg-card-active);
-      border-color: rgba(var(--accent-rgb), 0.38);
-      color: var(--accent);
-    }
+    /* AI Office Manager / Analyst Tab & Mobile-First PWA Shell (Issues #58, #62, #63) */
     .split-analyst { display: grid; grid-template-columns: 300px 1fr; gap: 18px; align-items: start; }
     .analyst-side-col { min-width: 0; }
     .analyst-shell { display: flex; flex-direction: column; min-height: 70vh; max-height: 78vh; min-width: 0; position: relative; }
@@ -904,7 +1153,7 @@
     svg.ic { width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 1.85; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
 
     /* ==========================================================================
-       AUTHORITATIVE MOBILE-FIRST OVERRIDES (ALWAYS LAST IN CASCADE — Issue #66)
+       AUTHORITATIVE MOBILE-FIRST OVERRIDES (ALWAYS LAST IN CASCADE — Issues #66, #63)
        ========================================================================== */
     @media (max-width: 1020px) {
       .guide-toc { position: static; }
@@ -925,76 +1174,85 @@
         transition: left 0.2s cubic-bezier(0.22, 1, 0.36, 1);
       }
       .sidebar.open { left: 0; box-shadow: var(--shadow-float); }
-      .btn.mobile-menu-btn,
-      .mobile-menu-btn { display: inline-flex !important; }
+      .sidebar .kbd { display: none; }
 
       .topbar {
         height: auto;
-        min-height: 52px;
-        padding: calc(6px + env(safe-area-inset-top)) 12px 6px;
+        min-height: 48px;
+        padding: calc(5px + env(safe-area-inset-top)) 12px 5px;
         gap: 8px;
       }
       .topbar .live-beacon,
-      .topbar #quickScheduleBtn,
-      .topbar #refreshBtn .btn-label { display: none; }
+      .topbar #refreshBtn { display: none; }
       .topbar .page-title {
         font-size: 15px;
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
       }
-      .btn.mobile-menu-btn,
-      .topbar #refreshBtn {
-        min-width: 40px; min-height: 40px; padding: 0 10px;
+      .topbar-right { gap: 6px; flex-shrink: 0; }
+      .topbar-right .btn {
+        min-width: 36px;
+        min-height: 36px;
+        padding: 0 9px;
+        font-size: 11.5px;
       }
-      .content { padding: 12px 12px calc(76px + env(safe-area-inset-bottom)); }
+      .topbar-right #openSettingsBtn .btn-label { display: none; }
+      .content { padding: 10px 12px calc(74px + env(safe-area-inset-bottom)); }
       .mobile-bottom-nav { display: grid; }
 
-      /* Mobile-first A.I.D.A., Timeline & Schedule pane switchers */
-      .analyst-mobile-subtabs { display: flex; }
+      /* Zero-Redundancy Mobile Panes + Slide-Up Sheets (no stacked subtab bars!) */
       .split-analyst { grid-template-columns: 1fr; gap: 0; }
-      #view-analyst[data-mobile-pane="chat"] .analyst-side-col { display: none; }
-      #view-analyst[data-mobile-pane="focus"] .analyst-shell,
-      #view-analyst[data-mobile-pane="focus"] #analystThreadsPanel { display: none; }
-      #view-analyst[data-mobile-pane="threads"] .analyst-shell,
-      #view-analyst[data-mobile-pane="threads"] #analystFocusPanel { display: none; }
+      #view-analyst[data-mobile-pane="chat"] .analyst-side-col { display: contents; }
+      #view-analyst[data-mobile-pane="chat"] #analystFocusPanel { display: none; }
+      #view-analyst[data-mobile-pane="chat"] #analystThreadsPanel:not(.sheet-open) { display: none; }
+      #view-analyst[data-mobile-pane="focus"] .analyst-shell { display: none; }
+      #view-analyst[data-mobile-pane="focus"] #analystThreadsPanel:not(.sheet-open) { display: none; }
 
-      #view-timeline[data-mobile-pane="feed"] .timeline-nav-col { display: none; }
-      #view-timeline[data-mobile-pane="calendar"] .timeline-feed-col { display: none; }
-      #view-schedule[data-mobile-pane="upcoming"] .schedule-form-col { display: none; }
-      #view-schedule[data-mobile-pane="new"] .schedule-list-col { display: none; }
+      #view-timeline .timeline-nav-col:not(.sheet-open) { display: none; }
+      #view-schedule .schedule-form-col:not(.sheet-open) { display: none; }
+
+      /* Slide-up bottom sheet presentation for Threads, Timeline Calendar/Vault & New Event */
+      .mobile-sheet-panel.sheet-open {
+        display: block !important;
+        position: fixed !important;
+        left: 10px;
+        right: 10px;
+        bottom: calc(10px + env(safe-area-inset-bottom));
+        max-height: calc(var(--vv-height, 100dvh) - 68px);
+        overflow-y: auto;
+        z-index: 66;
+        margin: 0 !important;
+        background: var(--bg-popover) !important;
+        border: 1px solid var(--border-strong) !important;
+        border-radius: 16px !important;
+        padding: 16px !important;
+        box-shadow: var(--shadow-float) !important;
+        -webkit-overflow-scrolling: touch;
+      }
+      .mobile-sheet-panel.sheet-open .mobile-sheet-header { display: flex; }
 
       body.view-is-analyst .content {
-        padding: 8px 8px calc(68px + env(safe-area-inset-bottom));
+        padding: 6px 8px calc(66px + env(safe-area-inset-bottom));
       }
       body.view-is-analyst.mobile-keyboard-open .mobile-bottom-nav { display: none !important; }
       body.view-is-analyst.mobile-keyboard-open .content {
         padding-bottom: 6px !important;
       }
       .analyst-shell {
-        padding: 10px;
+        padding: 8px;
         margin-bottom: 0;
-        height: calc(var(--vv-height, 100dvh) - 172px);
+        height: calc(var(--vv-height, 100dvh) - 122px);
         min-height: 360px;
-        max-height: calc(var(--vv-height, 100dvh) - 172px);
+        max-height: calc(var(--vv-height, 100dvh) - 122px);
       }
       body.view-is-analyst.mobile-keyboard-open .analyst-shell {
-        height: calc(var(--vv-height, 100dvh) - 112px);
+        height: calc(var(--vv-height, 100dvh) - 64px);
         min-height: 240px;
-        max-height: calc(var(--vv-height, 100dvh) - 112px);
+        max-height: calc(var(--vv-height, 100dvh) - 64px);
       }
-      .analyst-shell .panel-head { margin-bottom: 6px !important; flex-wrap: nowrap; align-items: center; gap: 6px; }
-      .analyst-shell #analystPanelTitle { display: none; }
-      .analyst-shell #analystProviderMeta {
-        font-size: 10px !important;
-        margin-top: 0 !important;
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        max-width: 38vw;
-      }
-      .analyst-shell .analyst-toggles { flex-wrap: nowrap !important; gap: 4px !important; flex-shrink: 0; }
-      .analyst-shell .rem-pill { padding: 3px 6px !important; font-size: 10.5px !important; white-space: nowrap; }
+      /* Hide redundant inline chat header on mobile — title/Threads/Macros/Settings live in the single Topbar */
+      .analyst-shell > .panel-head { display: none !important; }
       .analyst-macros {
         flex-wrap: nowrap;
         flex-shrink: 0;
@@ -1010,7 +1268,7 @@
       .analyst-macros::-webkit-scrollbar { display: none; }
       .analyst-macros .chip { flex-shrink: 0; min-height: 34px; padding: 6px 12px; font-size: 12px; white-space: nowrap; }
       .analyst-stream { padding: 10px; gap: 10px; }
-      .chat-msg { max-width: 96%; padding: 10px 12px; font-size: 14px; }
+      .chat-msg { max-width: 96%; padding: 10px 12px; }
       .analyst-composer #analystMicBtn,
       .analyst-composer #analystSendBtn {
         min-width: 44px; min-height: 44px;
@@ -1028,10 +1286,15 @@
       .panel-head { flex-wrap: wrap; gap: 8px; }
       .call-audio-player { min-width: 0; width: 100%; max-width: 100%; }
       #inlineFilter { width: 100% !important; }
+      .modal-backdrop {
+        align-items: flex-end;
+        padding: 12px 10px calc(10px + env(safe-area-inset-bottom));
+      }
       .modal-box {
-        width: calc(100vw - 20px) !important;
-        max-height: calc(var(--vv-height, 100dvh) - 24px);
+        width: 100% !important;
+        max-height: calc(var(--vv-height, 100dvh) - 36px);
         overflow-y: auto;
+        border-radius: 16px;
       }
       .focus-card .btn-sm { min-height: 38px; padding: 6px 12px; font-size: 12px; }
     }
@@ -1093,36 +1356,44 @@
       </div>
 
       <div class="sidebar-footer">
-        <div class="nav-section-label" style="padding-left:2px">aim-connect Theme</div>
-        <div class="theme-grid" id="themeGrid">
-          <button class="theme-btn" data-theme-pick="emerald" title="Emerald Matrix">
-            <span class="swatch" style="background:linear-gradient(135deg,#050505 50%,#00ffa3 50%)"></span>Mint
+        <div class="sidebar-footer-actions">
+          <button class="btn" id="sidebarSettingsBtn" type="button">
+            <svg class="ic" viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
+            <span>Settings</span>
           </button>
-          <button class="theme-btn" data-theme-pick="oled" title="OLED Pitch Black">
-            <span class="swatch" style="background:linear-gradient(135deg,#000000 50%,#00b8ff 50%)"></span>OLED
-          </button>
-          <button class="theme-btn" data-theme-pick="light" title="Daylight Pro">
-            <span class="swatch" style="background:linear-gradient(135deg,#f8fafc 50%,#047857 50%)"></span>Light
-          </button>
-          <button class="theme-btn" data-theme-pick="navy" title="Classic A.I.M. Navy">
-            <span class="swatch" style="background:linear-gradient(135deg,#050a14 50%,#ff5722 50%)"></span>Navy
+          <button class="btn" id="sidebarRefreshBtn" type="button" title="Refresh all live telemetry" aria-label="Refresh telemetry">
+            <svg class="ic" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
           </button>
         </div>
       </div>
     </aside>
     <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+    <div class="sheet-backdrop" id="sheetBackdrop"></div>
 
     <!-- MAIN WORKSPACE -->
     <div class="main-col">
       <header class="topbar">
         <div class="topbar-left">
-          <button class="btn btn-sm mobile-menu-btn" id="mobileMenuBtn" aria-label="Open menu">
-            <svg class="ic" viewBox="0 0 24 24"><line x1="4" x2="20" y1="6" y2="6"/><line x1="4" x2="20" y1="12" y2="12"/><line x1="4" x2="20" y1="18" y2="18"/></svg>
-          </button>
           <span class="page-title" id="topbarTitle">Command Cockpit</span>
           <span class="live-beacon" id="liveBeacon"><span class="beacon-dot"></span> <span id="liveBeaconLabel">LIVE SYNC</span></span>
         </div>
         <div class="topbar-right">
+          <button class="btn btn-sm topbar-ctx-btn" id="topThreadsBtn" type="button" title="Baton-Relay Threads & History">
+            <svg class="ic" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg>
+            <span id="topThreadsLabel">Gen 1</span>
+          </button>
+          <button class="btn btn-sm btn-ghost-cyan topbar-ctx-btn" id="topMacrosBtn" type="button" title="Open Macro Studio">
+            <svg class="ic" viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+            <span>Macros</span>
+          </button>
+          <button class="btn btn-sm topbar-ctx-btn" id="topTimelinePickerBtn" type="button" title="Pick Date or Vault">
+            <svg class="ic" viewBox="0 0 24 24"><path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/></svg>
+            <span id="topTimelineDateLabel">Date</span>
+          </button>
+          <button class="btn btn-sm btn-primary topbar-ctx-btn" id="topNewEventBtn" type="button" title="Schedule New Event">
+            <svg class="ic" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
+            <span>Event</span>
+          </button>
           <button class="btn" id="refreshBtn" title="Refresh all live telemetry" aria-label="Refresh">
             <svg class="ic" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
             <span class="btn-label">Refresh</span>
@@ -1130,6 +1401,10 @@
           <button class="btn btn-primary" id="quickScheduleBtn">
             <svg class="ic" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
             New Event / Notice
+          </button>
+          <button class="btn" id="openSettingsBtn" type="button" title="Appearance, Voice & App Settings" aria-label="Settings">
+            <svg class="ic" viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
+            <span class="btn-label">Settings</span>
           </button>
         </div>
       </header>
@@ -1201,16 +1476,15 @@
           </div>
         </section>
 
-        <!-- 1b. AI OFFICE MANAGER / ANALYST (Issues #58, #62) -->
+        <!-- 1b. AI OFFICE MANAGER / ANALYST (Issues #58, #62, #63) -->
         <section id="view-analyst" class="view" data-mobile-pane="chat">
-          <div class="analyst-mobile-subtabs" id="analystMobileSubtabs" role="tablist">
-            <button class="analyst-subtab-btn active" data-analyst-pane="chat" type="button">Chat</button>
-            <button class="analyst-subtab-btn" data-analyst-pane="focus" type="button">Focus <span class="nav-badge" id="mobileSubFocusBadge">0</span></button>
-            <button class="analyst-subtab-btn" data-analyst-pane="threads" type="button">Threads</button>
-          </div>
           <div class="split-analyst">
             <div class="analyst-side-col">
-              <div class="panel" id="analystThreadsPanel">
+              <div class="panel mobile-sheet-panel" id="analystThreadsPanel">
+                <div class="mobile-sheet-header">
+                  <span class="panel-title">Threads &amp; History</span>
+                  <button class="btn btn-sm" type="button" onclick="closeMobileSheets()">Done</button>
+                </div>
                 <div class="panel-head" style="margin-bottom:8px">
                   <span class="panel-title">Baton-Relay Threads</span>
                   <button class="btn btn-sm btn-primary" id="analystNewThreadBtn" type="button">+ New Gen</button>
@@ -1219,7 +1493,7 @@
                 <div class="progress-track" style="margin-top:0;margin-bottom:10px"><div class="progress-fill" id="analystBatonBar" style="width:2%"></div></div>
                 <input id="analystHistorySearch" placeholder="Search chat history (FTS5)..." style="margin-bottom:10px" />
                 <div id="analystHistoryHits" style="display:none;margin-bottom:10px"></div>
-                <div id="analystThreadList" style="max-height:220px;overflow-y:auto"></div>
+                <div id="analystThreadList" style="max-height:240px;overflow-y:auto"></div>
               </div>
 
               <div class="panel" id="analystFocusPanel">
@@ -1243,13 +1517,8 @@
                   <span class="panel-title" id="analystPanelTitle">AI Office Manager (Scoped :8767 MCP)</span>
                   <div class="muted" id="analystProviderMeta" style="font-family:var(--font-mono);font-size:11px;margin-top:3px">Connecting to Analyst engine...</div>
                 </div>
-                <div class="analyst-toggles" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
-                  <label class="rem-pill" style="padding:4px 8px;font-size:11px" title="Parked Reading Mode: off by default so long replies stay still while reading">
-                    <input type="checkbox" id="analystAutoScroll" /> Auto-Scroll
-                  </label>
-                  <label class="rem-pill" style="padding:4px 8px;font-size:11px">
-                    <input type="checkbox" id="analystAutoSpeak" /> Auto-Speak
-                  </label>
+                <div style="display:flex;gap:6px;align-items:center;flex-shrink:0">
+                  <button class="btn btn-sm btn-ghost-cyan" id="desktopMacrosBtn" type="button" title="Create, pin & reorder macros">Macro Studio</button>
                 </div>
               </div>
 
@@ -1264,7 +1533,7 @@
                 <div class="slash-menu" id="analystSlashMenu"></div>
                 <form class="analyst-composer" id="analystForm">
                   <button class="btn btn-sm" id="analystMicBtn" type="button" title="Voice Dictation (Web Speech API)" aria-label="Voice dictation"><svg class="ic" viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg></button>
-                  <textarea id="analystInput" rows="1" placeholder="Ask A.I.D.A. or type / ..." autocomplete="off"></textarea>
+                  <textarea id="analystInput" rows="1" placeholder="Ask AI Office Manager or type / ..." autocomplete="off"></textarea>
                   <button class="btn btn-primary" id="analystSendBtn" type="submit">Send</button>
                 </form>
               </div>
@@ -1273,13 +1542,13 @@
         </section>
 
         <!-- 2. TIMELINE & VAULTS -->
-        <section id="view-timeline" class="view" data-mobile-pane="feed">
-          <div class="analyst-mobile-subtabs" id="timelineMobileSubtabs" role="tablist">
-            <button class="analyst-subtab-btn active" data-timeline-pane="feed" type="button">Daily Log</button>
-            <button class="analyst-subtab-btn" data-timeline-pane="calendar" type="button">Calendar &amp; Vault</button>
-          </div>
+        <section id="view-timeline" class="view">
           <div class="split-timeline">
-            <div class="timeline-nav-col">
+            <div class="timeline-nav-col mobile-sheet-panel" id="timelineNavSheet">
+              <div class="mobile-sheet-header">
+                <span class="panel-title">Calendar &amp; Vault</span>
+                <button class="btn btn-sm" type="button" onclick="closeMobileSheets()">Done</button>
+              </div>
               <div class="panel">
                 <div class="panel-head" style="margin-bottom:10px">
                   <span class="panel-title">Month Navigator</span>
@@ -1327,13 +1596,13 @@
         </section>
 
         <!-- 3. LIVE GOOGLE CALENDAR SCHEDULE & NOTICES -->
-        <section id="view-schedule" class="view" data-mobile-pane="upcoming">
-          <div class="analyst-mobile-subtabs" id="scheduleMobileSubtabs" role="tablist">
-            <button class="analyst-subtab-btn active" data-schedule-pane="upcoming" type="button">Upcoming Schedule</button>
-            <button class="analyst-subtab-btn" data-schedule-pane="new" type="button">+ New Event</button>
-          </div>
+        <section id="view-schedule" class="view">
           <div class="split-schedule">
-            <div class="ld-mask-glass schedule-form-col" style="padding:18px">
+            <div class="ld-mask-glass schedule-form-col mobile-sheet-panel" id="scheduleFormSheet" style="padding:18px">
+              <div class="mobile-sheet-header">
+                <span class="panel-title">New Event / Notice</span>
+                <button class="btn btn-sm" type="button" onclick="closeMobileSheets()">Close</button>
+              </div>
               <div class="panel-head">
                 <span class="panel-title">
                   <svg class="ic" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
@@ -1752,8 +2021,324 @@
     </div>
   </div>
 
-  <!-- MOBILE PWA BOTTOM NAVIGATION (5-Tab aim-connect Thumb Bar, Issue #62) -->
+  <!-- SETTINGS MODAL (Milestone 2 #63 — aim-connect UX Parity + Plain-English ? InfoBubbles) -->
+  <div class="modal-backdrop" id="settingsModal" onclick="if(event.target.id==='settingsModal')closeModal('settingsModal')">
+    <div class="modal-box" style="padding:18px;max-width:600px">
+      <div class="panel-head" style="margin-bottom:10px">
+        <span class="panel-title">Settings &amp; Preferences</span>
+        <button class="btn btn-sm" type="button" onclick="closeModal('settingsModal')">Done</button>
+      </div>
+
+      <div class="settings-tabs" id="settingsTabs" role="tablist">
+        <button class="settings-tab active" data-settings-pane="set-appearance" type="button">Appearance</button>
+        <button class="settings-tab" data-settings-pane="set-voice" type="button">Voice</button>
+        <button class="settings-tab" data-settings-pane="set-reading" type="button">Reading</button>
+        <button class="settings-tab" data-settings-pane="set-app" type="button">App</button>
+      </div>
+
+      <!-- TAB 1: APPEARANCE -->
+      <div class="settings-pane active" id="set-appearance">
+        <div class="setting-row">
+          <div class="setting-row-top">
+            <div>
+              <div class="info-bubble-wrap">
+                <span class="setting-title">Color Theme</span>
+                <button class="info-bubble-btn" type="button" data-info-target="infoTheme" aria-label="About Color Theme">?</button>
+              </div>
+              <div class="setting-summary">Pick your look (shared with aim-connect).</div>
+            </div>
+          </div>
+          <div class="info-bubble-pop" id="infoTheme">Switches the whole interface between Emerald Matrix, pure-black OLED (great for phone battery), Daylight Pro (bright outdoors), and Classic Navy.</div>
+          <div class="theme-grid" id="themeGrid" style="margin-top:10px">
+            <button class="theme-btn" data-theme-pick="emerald" type="button" title="Emerald Matrix">
+              <span class="swatch" style="background:linear-gradient(135deg,#050505 50%,#00ffa3 50%)"></span>Mint
+            </button>
+            <button class="theme-btn" data-theme-pick="oled" type="button" title="OLED Pitch Black">
+              <span class="swatch" style="background:linear-gradient(135deg,#000000 50%,#00b8ff 50%)"></span>OLED
+            </button>
+            <button class="theme-btn" data-theme-pick="light" type="button" title="Daylight Pro">
+              <span class="swatch" style="background:linear-gradient(135deg,#f8fafc 50%,#047857 50%)"></span>Light
+            </button>
+            <button class="theme-btn" data-theme-pick="navy" type="button" title="Classic A.I.M. Navy">
+              <span class="swatch" style="background:linear-gradient(135deg,#050a14 50%,#ff5722 50%)"></span>Navy
+            </button>
+          </div>
+        </div>
+
+        <div class="setting-row">
+          <div class="setting-row-top">
+            <div>
+              <div class="info-bubble-wrap">
+                <span class="setting-title">Operator Chat Bubble</span>
+                <button class="info-bubble-btn" type="button" data-info-target="infoBubble" aria-label="About Operator Chat Bubble">?</button>
+              </div>
+              <div class="setting-summary">Customize your message color and side.</div>
+            </div>
+            <div class="seg-group" id="settingBubbleAlign">
+              <button class="seg-btn active" data-align="right" type="button">Right</button>
+              <button class="seg-btn" data-align="left" type="button">Left</button>
+            </div>
+          </div>
+          <div class="info-bubble-pop" id="infoBubble">Changes the tint and left/right alignment of your own messages in AI Office Manager chat so you can scan long conversations faster.</div>
+          <div class="bubble-swatches" id="settingBubbleColor">
+            <button class="bubble-swatch active" data-bubble-color="accent" type="button">Theme Accent</button>
+            <button class="bubble-swatch" data-bubble-color="cyan" type="button">Cyan</button>
+            <button class="bubble-swatch" data-bubble-color="violet" type="button">Violet</button>
+            <button class="bubble-swatch" data-bubble-color="amber" type="button">Amber</button>
+            <button class="bubble-swatch" data-bubble-color="neutral" type="button">Neutral</button>
+          </div>
+        </div>
+
+        <div class="setting-row">
+          <div class="setting-row-top">
+            <div>
+              <div class="info-bubble-wrap">
+                <span class="setting-title">Chat Font Size</span>
+                <button class="info-bubble-btn" type="button" data-info-target="infoFont" aria-label="About Chat Font Size">?</button>
+              </div>
+              <div class="setting-summary">Adjust message readability on phone or desktop.</div>
+            </div>
+            <div class="seg-group" id="settingFontSize">
+              <button class="seg-btn" data-font-size="13" type="button">S</button>
+              <button class="seg-btn active" data-font-size="14" type="button">M</button>
+              <button class="seg-btn" data-font-size="16" type="button">L</button>
+              <button class="seg-btn" data-font-size="18" type="button">XL</button>
+            </div>
+          </div>
+          <div class="info-bubble-pop" id="infoFont">Makes chat messages smaller to fit more on screen or larger for easier hands-free reading in bright sunlight.</div>
+        </div>
+
+        <div class="setting-row">
+          <div class="setting-row-top">
+            <div>
+              <div class="info-bubble-wrap">
+                <span class="setting-title">Lightweight Mode</span>
+                <button class="info-bubble-btn" type="button" data-info-target="infoLight" aria-label="About Lightweight Mode">?</button>
+              </div>
+              <div class="setting-summary">Faster scrolling &amp; lower phone battery use.</div>
+            </div>
+            <label class="toggle-switch">
+              <input type="checkbox" id="settingLightweight" />
+              <span class="toggle-slider"></span>
+            </label>
+          </div>
+          <div class="info-bubble-pop" id="infoLight">Turns off frosted glass blur, background grid lighting, and pulse animations so older phones stay cool and ultra-responsive.</div>
+        </div>
+      </div>
+
+      <!-- TAB 2: VOICE & AUDIO -->
+      <div class="settings-pane" id="set-voice">
+        <div class="setting-row">
+          <div class="setting-row-top">
+            <div>
+              <div class="info-bubble-wrap">
+                <span class="setting-title">Auto-Speak Summaries (🔊)</span>
+                <button class="info-bubble-btn" type="button" data-info-target="infoSpeak" aria-label="About Auto-Speak">?</button>
+              </div>
+              <div class="setting-summary">Read the short spoken summary out loud after replies.</div>
+            </div>
+            <label class="toggle-switch">
+              <input type="checkbox" id="analystAutoSpeak" />
+              <span class="toggle-slider"></span>
+            </label>
+          </div>
+          <div class="info-bubble-pop" id="infoSpeak">Automatically plays the plain-English 🔊 summary at the end of every AI answer — ideal while driving or working hands-free.</div>
+        </div>
+
+        <div class="setting-row">
+          <div class="setting-row-top">
+            <div>
+              <div class="info-bubble-wrap">
+                <span class="setting-title">TTS Voice Picker</span>
+                <button class="info-bubble-btn" type="button" data-info-target="infoVoice" aria-label="About TTS Voice">?</button>
+              </div>
+              <div class="setting-summary">Choose neural server voice or device speech voice.</div>
+            </div>
+            <button class="btn btn-sm btn-ghost-cyan" id="settingTestVoiceBtn" type="button">Test Voice</button>
+          </div>
+          <div class="info-bubble-pop" id="infoVoice">Use Server Neural TTS for crisp studio speech (when edge-tts is installed) or pick any voice built into your phone or browser.</div>
+          <select id="settingTtsVoice" style="margin-top:8px">
+            <option value="server:en-US-AriaNeural">Server Neural — Aria (Default)</option>
+            <option value="server:en-US-JennyNeural">Server Neural — Jenny</option>
+            <option value="server:en-US-GuyNeural">Server Neural — Guy</option>
+          </select>
+        </div>
+
+        <div class="setting-row">
+          <div class="setting-row-top">
+            <div>
+              <div class="info-bubble-wrap">
+                <span class="setting-title">Completion Chime</span>
+                <button class="info-bubble-btn" type="button" data-info-target="infoChime" aria-label="About Completion Chime">?</button>
+              </div>
+              <div class="setting-summary">Play a soft chime when an AI reply finishes.</div>
+            </div>
+            <label class="toggle-switch">
+              <input type="checkbox" id="settingChime" />
+              <span class="toggle-slider"></span>
+            </label>
+          </div>
+          <div class="info-bubble-pop" id="infoChime">Emits a gentle two-tone chime through your device speaker once a background AI lookup completes, without reading the full reply aloud.</div>
+        </div>
+
+        <div class="setting-row">
+          <div class="setting-row-top">
+            <div>
+              <div class="info-bubble-wrap">
+                <span class="setting-title">Voice Macro Triggers</span>
+                <button class="info-bubble-btn" type="button" data-info-target="infoVoiceMacros" aria-label="About Voice Macros">?</button>
+              </div>
+              <div class="setting-summary">Say a macro trigger phrase into the mic to auto-run it.</div>
+            </div>
+            <label class="toggle-switch">
+              <input type="checkbox" id="settingVoiceMacros" checked />
+              <span class="toggle-slider"></span>
+            </label>
+          </div>
+          <div class="info-bubble-pop" id="infoVoiceMacros">When dictating with the microphone button, matching phrases like "morning briefing" or "unreturned calls" immediately fire that Macro Studio shortcut.</div>
+        </div>
+      </div>
+
+      <!-- TAB 3: READING & CHAT -->
+      <div class="settings-pane" id="set-reading">
+        <div class="setting-row">
+          <div class="setting-row-top">
+            <div>
+              <div class="info-bubble-wrap">
+                <span class="setting-title">Auto-Scroll (Off = Parked Reading Mode)</span>
+                <button class="info-bubble-btn" type="button" data-info-target="infoScroll" aria-label="About Parked Reading Mode">?</button>
+              </div>
+              <div class="setting-summary">Keep OFF so long answers never yank your screen.</div>
+            </div>
+            <label class="toggle-switch">
+              <input type="checkbox" id="analystAutoScroll" />
+              <span class="toggle-slider"></span>
+            </label>
+          </div>
+          <div class="info-bubble-pop" id="infoScroll">Parked Reading Mode (OFF by default) holds your scroll position while you read earlier replies, lighting up the ↓ button when a new answer arrives below.</div>
+        </div>
+
+        <div class="setting-row">
+          <div class="setting-row-top">
+            <div>
+              <div class="info-bubble-wrap">
+                <span class="setting-title">Show Pinned Macro Bar</span>
+                <button class="info-bubble-btn" type="button" data-info-target="infoMacroBar" aria-label="About Pinned Macro Bar">?</button>
+              </div>
+              <div class="setting-summary">Display 1-tap pinned shortcuts above the chat stream.</div>
+            </div>
+            <label class="toggle-switch">
+              <input type="checkbox" id="settingShowMacroBar" checked />
+              <span class="toggle-slider"></span>
+            </label>
+          </div>
+          <div class="info-bubble-pop" id="infoMacroBar">Hiding the pinned macro pill strip gives you extra chat height while keeping all macros 1 tap away inside Macro Studio.</div>
+        </div>
+
+        <div class="setting-row">
+          <div class="setting-row-top">
+            <div>
+              <div class="setting-title">Manage Custom Macros</div>
+              <div class="setting-summary">Create, edit, pin, reorder, or attach voice triggers.</div>
+            </div>
+            <button class="btn btn-sm btn-primary" id="settingsOpenMacroStudioBtn" type="button">Open Macro Studio</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 4: APP & SECURITY -->
+      <div class="settings-pane" id="set-app">
+        <div class="setting-row">
+          <div class="setting-row-top">
+            <div>
+              <div class="info-bubble-wrap">
+                <span class="setting-title">Install Mobile App (PWA)</span>
+                <button class="info-bubble-btn" type="button" data-info-target="infoPwa" aria-label="About Install Mobile App">?</button>
+              </div>
+              <div class="setting-summary" id="pwaInstallHint">Add A.I.M. Calendar to your phone home screen for full-screen app mode.</div>
+            </div>
+            <button class="btn btn-sm btn-primary" id="installPwaBtn" type="button">Install App</button>
+          </div>
+          <div class="info-bubble-pop" id="infoPwa">Works offline-ready on Android &amp; iPhone with no App Store required. On iPhone Safari tap Share → Add to Home Screen; on Android Chrome tap Install.</div>
+        </div>
+
+        <div class="setting-row">
+          <div class="setting-title">Engine &amp; Security Status</div>
+          <div class="setting-summary" id="settingsProviderStatus" style="font-family:var(--font-mono);margin-top:4px">Checking live provider &amp; MCP status...</div>
+          <div class="setting-summary" style="margin-top:6px">Protected by localhost binding, Host allowlist &amp; JSON CSRF guards. Layer-2 3FA + WebAuthn passkeys ship in Milestone 3 (#64).</div>
+        </div>
+
+        <div class="setting-row">
+          <div class="setting-title" style="margin-bottom:8px">Quick Links</div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn btn-sm" type="button" onclick="closeModal('settingsModal');switchView('view-control')">Onboarding &amp; Control</button>
+            <button class="btn btn-sm" type="button" onclick="closeModal('settingsModal');switchView('view-guide')">User's Guide</button>
+            <button class="btn btn-sm btn-ghost-cyan" type="button" onclick="closeModal('settingsModal');boot()">Refresh Telemetry</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MACRO STUDIO MODAL (Milestone 2 #63) -->
+  <div class="modal-backdrop" id="macroStudioModal" onclick="if(event.target.id==='macroStudioModal')closeModal('macroStudioModal')">
+    <div class="modal-box" style="padding:18px;max-width:640px">
+      <div class="panel-head" style="margin-bottom:10px">
+        <div class="info-bubble-wrap">
+          <span class="panel-title">Macro Studio</span>
+          <button class="info-bubble-btn" type="button" data-info-target="infoMacroStudio" aria-label="About Macro Studio">?</button>
+        </div>
+        <button class="btn btn-sm" type="button" onclick="closeModal('macroStudioModal')">Done</button>
+      </div>
+      <div class="info-bubble-pop" id="infoMacroStudio" style="margin-bottom:10px">Macros are 1-tap or voice-activated prompts saved locally to your workspace. Pin your favorites to the chat bar, or end a prompt with a space (like "/remind ") to pre-fill the composer.</div>
+
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:12px">
+        <div class="chips" id="macroFilterChips">
+          <button class="chip active" data-macro-filter="all" type="button">All</button>
+          <button class="chip" data-macro-filter="pinned" type="button">Pinned</button>
+          <button class="chip" data-macro-filter="voice" type="button">Voice</button>
+        </div>
+        <button class="btn btn-sm btn-primary" id="macroNewToggleBtn" type="button">+ New Macro</button>
+      </div>
+
+      <form id="macroEditorForm" style="display:none;padding:12px;border-radius:10px;background:var(--bg-input);border:1px solid var(--border-strong);margin-bottom:12px">
+        <input type="hidden" id="macroEditId" />
+        <div class="panel-title" id="macroEditorTitle" style="margin-bottom:6px">Create Macro</div>
+        <label class="field-lbl" for="macroLabelInput">Button Label</label>
+        <input id="macroLabelInput" maxlength="48" required placeholder="e.g., Weekly Invoice Check" />
+        <label class="field-lbl" for="macroPromptInput">Prompt Template (end with a space to pre-fill instead of auto-send)</label>
+        <textarea id="macroPromptInput" rows="2" maxlength="600" required placeholder="e.g., Search our business exocortex for unpaid invoices from this week."></textarea>
+        <label class="field-lbl" for="macroVoiceInput">Voice Trigger Phrases (optional, comma-separated)</label>
+        <input id="macroVoiceInput" placeholder="e.g., invoice check, unpaid bills" />
+        <label class="rem-pill" style="margin-top:10px">
+          <input type="checkbox" id="macroPinnedInput" checked />
+          Pin to 1-tap composer bar
+        </label>
+        <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px">
+          <button class="btn btn-sm" id="macroCancelEditBtn" type="button">Cancel</button>
+          <button class="btn btn-sm btn-primary" type="submit">Save Macro</button>
+        </div>
+      </form>
+
+      <div id="macroStudioList" style="max-height:44vh;overflow-y:auto;margin-bottom:12px"></div>
+
+      <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:space-between;padding-top:10px;border-top:1px solid var(--border-hairline)">
+        <div style="display:flex;gap:6px;flex-wrap:wrap">
+          <button class="btn btn-sm" id="macroExportBtn" type="button">Export JSON</button>
+          <button class="btn btn-sm" id="macroImportBtn" type="button">Import JSON</button>
+          <input type="file" id="macroImportFile" accept="application/json,.json" style="display:none" />
+        </div>
+        <button class="btn btn-sm btn-danger" id="macroResetBtn" type="button">Reset Defaults</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MOBILE PWA BOTTOM NAVIGATION (Zero-Redundancy 5-Tab Thumb Bar — More on Far Left, Issue #63) -->
   <nav class="mobile-bottom-nav" id="mobileBottomNav" aria-label="Mobile Navigation">
+    <button class="mobile-nav-btn" id="mobileMoreBtn" data-mobile-more="1" type="button">
+      <svg class="ic" viewBox="0 0 24 24"><line x1="4" x2="20" y1="6" y2="6"/><line x1="4" x2="20" y1="12" y2="12"/><line x1="4" x2="20" y1="18" y2="18"/></svg>
+      <span>More</span>
+    </button>
     <button class="mobile-nav-btn" id="mobileAnalystBtn" data-mobile-view="view-analyst" data-mobile-pane="chat" type="button">
       <svg class="ic" viewBox="0 0 24 24"><path d="M12 3l1.9 5.8L20 10l-6.1 1.2L12 17l-1.9-5.8L4 10l6.1-1.2L12 3z"/></svg>
       <span id="mobileAnalystLabel">Office AI</span>
@@ -1770,10 +2355,6 @@
     <button class="mobile-nav-btn" data-mobile-view="view-schedule" type="button">
       <svg class="ic" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
       <span>Schedule</span>
-    </button>
-    <button class="mobile-nav-btn" id="mobileMoreBtn" data-mobile-more="1" type="button">
-      <svg class="ic" viewBox="0 0 24 24"><line x1="4" x2="20" y1="6" y2="6"/><line x1="4" x2="20" y1="12" y2="12"/><line x1="4" x2="20" y1="18" y2="18"/></svg>
-      <span>More</span>
     </button>
   </nav>
 
@@ -1977,6 +2558,12 @@
           }
 
           if (p === '/api/analyst/bootstrap') {
+            DEMO._macros = DEMO._macros || [
+              { id: 'm1', label: 'Morning Briefing', prompt: '/briefing', pinned: true, voice_triggers: ['morning briefing', 'brief me'] },
+              { id: 'm2', label: 'Unreturned Calls', prompt: '/signals', pinned: true, voice_triggers: ['unreturned calls', 'missed calls'] },
+              { id: 'm3', label: 'Next 3 Days', prompt: '/schedule', pinned: true, voice_triggers: ['next 3 days', 'next three days'] },
+              { id: 'm4', label: 'Add Reminder', prompt: '/remind ', pinned: true, voice_triggers: ['add reminder'] }
+            ];
             return {
               persona: { name: 'AI Office Manager', subtitle: 'Sovereign Exocortex Assistant', assignees: ['operator'], ntfy_configured: false },
               open_reminders_count: 2,
@@ -2002,11 +2589,7 @@
                 }
               ],
               pending_approvals: [],
-              macros: [
-                { id: 'm1', label: 'Morning Briefing', prompt: '/briefing' },
-                { id: 'm2', label: 'Unreturned Calls', prompt: '/signals' },
-                { id: 'm3', label: 'Next 3 Days', prompt: '/schedule' }
-              ],
+              macros: DEMO._macros,
               slash_commands: [
                 { command: '/briefing', description: 'Run Morning Briefing' },
                 { command: '/signals', description: 'List flagged business signals' },
@@ -2016,6 +2599,31 @@
               provider: { name: 'demo', model: 'deepseek-chat (preview)', mcp_connected: true, mcp_tool_count: 9 },
               baton: { tokens_est: 4200, soft_limit: 300000, hard_limit: 500000 }
             };
+          }
+
+          if (p === '/api/analyst/macros') {
+            const defaultDemoMacros = [
+              { id: 'm1', label: 'Morning Briefing', prompt: '/briefing', pinned: true, voice_triggers: ['morning briefing', 'brief me'] },
+              { id: 'm2', label: 'Unreturned Calls', prompt: '/signals', pinned: true, voice_triggers: ['unreturned calls', 'missed calls'] },
+              { id: 'm3', label: 'Next 3 Days', prompt: '/schedule', pinned: true, voice_triggers: ['next 3 days', 'next three days'] },
+              { id: 'm4', label: 'Add Reminder', prompt: '/remind ', pinned: true, voice_triggers: ['add reminder'] }
+            ];
+            if (method === 'POST') {
+              const body = parseBody(opts);
+              if (body.reset) {
+                DEMO._macros = defaultDemoMacros;
+              } else if (Array.isArray(body.macros) && body.macros.length) {
+                DEMO._macros = body.macros.map((m, idx) => ({
+                  id: String(m.id || ('dm_' + idx)),
+                  label: String(m.label || 'Macro').slice(0, 48),
+                  prompt: String(m.prompt || ''),
+                  pinned: m.pinned !== false,
+                  voice_triggers: Array.isArray(m.voice_triggers) ? m.voice_triggers : []
+                }));
+              }
+            }
+            DEMO._macros = DEMO._macros || defaultDemoMacros;
+            return { macros: DEMO._macros };
           }
 
           if (p === '/api/analyst/chat' && method === 'POST') {
@@ -2122,10 +2730,32 @@
       focusAssigneeFilter: '',
       mobileNavCooldownUntil: 0,
       analystMobilePane: 'chat',
+      activeViewId: 'view-cockpit',
       analystAutoScroll: (() => { try { return localStorage.getItem('aim_analyst_autoscroll') === '1'; } catch { return false; } })(),
       analystUnreadBelow: false,
       analystInitialScrolled: false,
       mobileBaselineHeight: 0,
+      macroStudioFilter: 'all',
+      deferredInstallPrompt: null,
+      uiSettings: (() => {
+        const defaults = {
+          userBubbleColor: 'accent',
+          userBubbleAlign: 'right',
+          chatFontSize: 14,
+          lightweightMode: false,
+          autoSpeak: false,
+          ttsVoice: 'server:en-US-AriaNeural',
+          completionChime: false,
+          voiceMacros: true,
+          showMacroBar: true,
+        };
+        try {
+          const raw = JSON.parse(localStorage.getItem('aim_ui_settings_v1') || '{}');
+          return { ...defaults, ...(raw && typeof raw === 'object' ? raw : {}) };
+        } catch {
+          return defaults;
+        }
+      })(),
     };
 
     // --- Mobile Viewport & Soft-Keyboard Engine (ported from aim-connect mobileViewportUtils.js, Issue #62) ---
@@ -2176,7 +2806,7 @@
       window.visualViewport.addEventListener('resize', syncMobileViewport);
       window.visualViewport.addEventListener('scroll', syncMobileViewport);
     }
-    window.addEventListener('resize', () => { state.mobileBaselineHeight = 0; syncMobileViewport(); });
+    window.addEventListener('resize', () => { state.mobileBaselineHeight = 0; syncMobileViewport(); syncTopbarContext(); });
     document.addEventListener('focusin', () => setTimeout(syncMobileViewport, 60));
     syncMobileViewport();
 
@@ -2228,8 +2858,9 @@
     applyTheme((() => { try { return localStorage.getItem('aim-ui-theme') || 'emerald'; } catch { return 'emerald'; } })());
     document.querySelectorAll('.theme-btn').forEach(b => b.addEventListener('click', () => applyTheme(b.dataset.themePick)));
 
-    // Spotlight hover tracking
+    // Spotlight hover tracking (automatically paused in Lightweight Mode)
     document.addEventListener('mousemove', (e) => {
+      if (state.uiSettings && state.uiSettings.lightweightMode) return;
       document.querySelectorAll('.spotlight').forEach(card => {
         const r = card.getBoundingClientRect();
         card.style.setProperty('--mx', `${e.clientX - r.left}px`);
@@ -2237,25 +2868,264 @@
       });
     });
 
-    // Sidebar Drawer & Backdrop Helper
+    // --- UI Preferences, Settings Modal & ? InfoBubbles (Milestone 2 #63) ---
+    function saveUiSettings() {
+      try { localStorage.setItem('aim_ui_settings_v1', JSON.stringify(state.uiSettings)); } catch {}
+    }
+
+    function applyUiSettings() {
+      const s = state.uiSettings || {};
+      document.body.classList.toggle('lightweight-mode', Boolean(s.lightweightMode));
+      const fsize = [13, 14, 16, 18].includes(Number(s.chatFontSize)) ? Number(s.chatFontSize) : 14;
+      document.documentElement.style.setProperty('--chat-font-size', `${fsize}px`);
+
+      const stream = document.getElementById('analystStream');
+      if (stream) {
+        stream.setAttribute('data-user-bubble', s.userBubbleColor || 'accent');
+        stream.setAttribute('data-user-align', s.userBubbleAlign === 'left' ? 'left' : 'right');
+      }
+      const macroBar = document.getElementById('analystMacros');
+      if (macroBar) macroBar.classList.toggle('hidden-bar', s.showMacroBar === false);
+
+      const lw = document.getElementById('settingLightweight');
+      if (lw) lw.checked = Boolean(s.lightweightMode);
+      const spk = document.getElementById('analystAutoSpeak');
+      if (spk) spk.checked = Boolean(s.autoSpeak);
+      const scr = document.getElementById('analystAutoScroll');
+      if (scr) scr.checked = Boolean(state.analystAutoScroll);
+      const chm = document.getElementById('settingChime');
+      if (chm) chm.checked = Boolean(s.completionChime);
+      const vm = document.getElementById('settingVoiceMacros');
+      if (vm) vm.checked = s.voiceMacros !== false;
+      const smb = document.getElementById('settingShowMacroBar');
+      if (smb) smb.checked = s.showMacroBar !== false;
+      const vsel = document.getElementById('settingTtsVoice');
+      if (vsel && s.ttsVoice && Array.from(vsel.options).some(o => o.value === s.ttsVoice)) {
+        vsel.value = s.ttsVoice;
+      }
+
+      document.querySelectorAll('#settingBubbleAlign .seg-btn').forEach(b => {
+        b.classList.toggle('active', b.dataset.align === (s.userBubbleAlign || 'right'));
+      });
+      document.querySelectorAll('#settingBubbleColor .bubble-swatch').forEach(b => {
+        b.classList.toggle('active', b.dataset.bubbleColor === (s.userBubbleColor || 'accent'));
+      });
+      document.querySelectorAll('#settingFontSize .seg-btn').forEach(b => {
+        b.classList.toggle('active', Number(b.dataset.fontSize) === fsize);
+      });
+    }
+
+    function populateTtsVoices() {
+      const sel = document.getElementById('settingTtsVoice');
+      if (!sel) return;
+      const serverOpts = [
+        { value: 'server:en-US-AriaNeural', label: 'Server Neural — Aria (Default)' },
+        { value: 'server:en-US-JennyNeural', label: 'Server Neural — Jenny' },
+        { value: 'server:en-US-GuyNeural', label: 'Server Neural — Guy' },
+      ];
+      const browserVoices = ('speechSynthesis' in window && typeof window.speechSynthesis.getVoices === 'function')
+        ? window.speechSynthesis.getVoices().slice(0, 30)
+        : [];
+      const curVal = (state.uiSettings && state.uiSettings.ttsVoice) || 'server:en-US-AriaNeural';
+      sel.innerHTML = [
+        ...serverOpts.map(o => `<option value="${esc(o.value)}">${esc(o.label)}</option>`),
+        ...browserVoices.map(v => `<option value="browser:${esc(v.name)}">Device — ${esc(v.name)} (${esc(v.lang)})</option>`),
+      ].join('');
+      if (Array.from(sel.options).some(o => o.value === curVal)) sel.value = curVal;
+    }
+    if ('speechSynthesis' in window) {
+      populateTtsVoices();
+      window.speechSynthesis.onvoiceschanged = populateTtsVoices;
+    }
+
+    function playCompletionChime() {
+      if (!state.uiSettings || !state.uiSettings.completionChime) return;
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        const ctx = new AudioCtx();
+        const now = ctx.currentTime;
+        [[523.25, 0], [659.25, 0.09]].forEach(([freq, offset]) => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, now + offset);
+          gain.gain.setValueAtTime(0.001, now + offset);
+          gain.gain.exponentialRampToValueAtTime(0.08, now + offset + 0.02);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.16);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(now + offset);
+          osc.stop(now + offset + 0.18);
+        });
+      } catch {}
+    }
+
+    window.openSettingsModal = (tabId) => {
+      toggleSidebar(false);
+      closeMobileSheets();
+      populateTtsVoices();
+      applyUiSettings();
+      const provMeta = document.getElementById('analystProviderMeta');
+      const setProv = document.getElementById('settingsProviderStatus');
+      if (provMeta && setProv) setProv.textContent = provMeta.textContent || 'Connected';
+      if (tabId) {
+        document.querySelectorAll('#settingsTabs .settings-tab').forEach(b => b.classList.toggle('active', b.dataset.settingsPane === tabId));
+        document.querySelectorAll('#settingsModal .settings-pane').forEach(p => p.classList.toggle('active', p.id === tabId));
+      }
+      document.getElementById('settingsModal')?.classList.add('open');
+    };
+
+    document.querySelectorAll('#settingsTabs .settings-tab').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('#settingsTabs .settings-tab').forEach(b => b.classList.remove('active'));
+        document.querySelectorAll('#settingsModal .settings-pane').forEach(p => p.classList.remove('active'));
+        btn.classList.add('active');
+        document.getElementById(btn.dataset.settingsPane)?.classList.add('active');
+      });
+    });
+
+    document.querySelectorAll('.info-bubble-btn[data-info-target]').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const target = document.getElementById(btn.dataset.infoTarget);
+        if (!target) return;
+        const willOpen = !target.classList.contains('open');
+        btn.classList.toggle('open', willOpen);
+        target.classList.toggle('open', willOpen);
+      });
+    });
+
+    document.querySelectorAll('#settingBubbleAlign .seg-btn').forEach(b => {
+      b.addEventListener('click', () => {
+        state.uiSettings.userBubbleAlign = b.dataset.align === 'left' ? 'left' : 'right';
+        saveUiSettings();
+        applyUiSettings();
+      });
+    });
+    document.querySelectorAll('#settingBubbleColor .bubble-swatch').forEach(b => {
+      b.addEventListener('click', () => {
+        state.uiSettings.userBubbleColor = b.dataset.bubbleColor || 'accent';
+        saveUiSettings();
+        applyUiSettings();
+      });
+    });
+    document.querySelectorAll('#settingFontSize .seg-btn').forEach(b => {
+      b.addEventListener('click', () => {
+        state.uiSettings.chatFontSize = Number(b.dataset.fontSize) || 14;
+        saveUiSettings();
+        applyUiSettings();
+      });
+    });
+    document.getElementById('settingLightweight')?.addEventListener('change', (e) => {
+      state.uiSettings.lightweightMode = Boolean(e.target.checked);
+      saveUiSettings();
+      applyUiSettings();
+    });
+    document.getElementById('analystAutoSpeak')?.addEventListener('change', (e) => {
+      state.uiSettings.autoSpeak = Boolean(e.target.checked);
+      saveUiSettings();
+    });
+    document.getElementById('settingTtsVoice')?.addEventListener('change', (e) => {
+      state.uiSettings.ttsVoice = e.target.value || 'server:en-US-AriaNeural';
+      saveUiSettings();
+    });
+    document.getElementById('settingTestVoiceBtn')?.addEventListener('click', () => {
+      playSpokenSummary('Voice preview ready. Your AI Office Manager is online.');
+    });
+    document.getElementById('settingChime')?.addEventListener('change', (e) => {
+      state.uiSettings.completionChime = Boolean(e.target.checked);
+      saveUiSettings();
+      if (state.uiSettings.completionChime) playCompletionChime();
+    });
+    document.getElementById('settingVoiceMacros')?.addEventListener('change', (e) => {
+      state.uiSettings.voiceMacros = Boolean(e.target.checked);
+      saveUiSettings();
+    });
+    document.getElementById('settingShowMacroBar')?.addEventListener('change', (e) => {
+      state.uiSettings.showMacroBar = Boolean(e.target.checked);
+      saveUiSettings();
+      applyUiSettings();
+    });
+    document.getElementById('settingsOpenMacroStudioBtn')?.addEventListener('click', () => {
+      closeModal('settingsModal');
+      openMacroStudio();
+    });
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      state.deferredInstallPrompt = e;
+      const hint = document.getElementById('pwaInstallHint');
+      if (hint) hint.textContent = 'Ready to install directly onto your home screen.';
+    });
+    document.getElementById('installPwaBtn')?.addEventListener('click', async () => {
+      if (state.deferredInstallPrompt) {
+        state.deferredInstallPrompt.prompt();
+        await state.deferredInstallPrompt.userChoice.catch(() => {});
+        state.deferredInstallPrompt = null;
+        return;
+      }
+      const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent || '');
+      showToast(isIos ? 'In Safari tap Share → Add to Home Screen.' : 'In Chrome open menu (⋮) → Install app / Add to Home Screen.');
+    });
+
+    // Sidebar Drawer & Mobile Slide-Up Sheets (Zero Duplicate Triggers)
     function toggleSidebar(forceOpen) {
       const sb = document.getElementById('sidebar');
       const bd = document.getElementById('sidebarBackdrop');
       if (!sb) return;
       const willOpen = typeof forceOpen === 'boolean' ? forceOpen : !sb.classList.contains('open');
+      if (willOpen) closeMobileSheets();
       sb.classList.toggle('open', willOpen);
       if (bd) bd.classList.toggle('open', willOpen);
+      const moreBtn = document.getElementById('mobileMoreBtn');
+      if (moreBtn) moreBtn.classList.toggle('active', willOpen);
+    }
+
+    window.closeMobileSheets = () => {
+      document.querySelectorAll('.mobile-sheet-panel.sheet-open').forEach(el => el.classList.remove('sheet-open'));
+      document.getElementById('sheetBackdrop')?.classList.remove('open');
+    };
+
+    window.openMobileSheet = (elId) => {
+      toggleSidebar(false);
+      closeMobileSheets();
+      const target = document.getElementById(elId);
+      if (!target) return;
+      target.classList.add('sheet-open');
+      document.getElementById('sheetBackdrop')?.classList.add('open');
+    };
+
+    function syncTopbarContext() {
+      const isMob = window.innerWidth <= 960;
+      const viewId = state.activeViewId || 'view-cockpit';
+      const pane = state.analystMobilePane || 'chat';
+      const setShow = (id, show) => {
+        const el = document.getElementById(id);
+        if (el) el.classList.toggle('ctx-show', Boolean(show));
+      };
+      setShow('topThreadsBtn', isMob && viewId === 'view-analyst' && pane === 'chat');
+      setShow('topMacrosBtn', isMob && viewId === 'view-analyst' && pane === 'chat');
+      setShow('topTimelinePickerBtn', isMob && viewId === 'view-timeline');
+      setShow('topNewEventBtn', isMob && viewId === 'view-schedule');
+      const quickSched = document.getElementById('quickScheduleBtn');
+      if (quickSched) quickSched.style.display = isMob ? 'none' : '';
+
+      const titleEl = document.getElementById('topbarTitle');
+      if (titleEl) {
+        if (viewId === 'view-analyst' && isMob && pane === 'focus') {
+          titleEl.textContent = 'Focus Queue';
+        } else {
+          titleEl.textContent = VIEW_TITLES[viewId] || 'A.I.M. Calendar';
+        }
+      }
     }
 
     function setAnalystMobilePane(pane) {
-      const valid = ['chat', 'focus', 'threads'].includes(pane) ? pane : 'chat';
+      const valid = pane === 'focus' ? 'focus' : 'chat';
       state.analystMobilePane = valid;
+      closeMobileSheets();
       const sec = document.getElementById('view-analyst');
       if (sec) sec.setAttribute('data-mobile-pane', valid);
-      document.querySelectorAll('.analyst-subtab-btn[data-analyst-pane]').forEach(b => {
-        b.classList.toggle('active', b.dataset.analystPane === valid);
-      });
-      // Sync bottom nav active state between Office AI (chat/threads) and Focus
       if (sec && sec.classList.contains('active')) {
         document.querySelectorAll('.mobile-nav-btn[data-mobile-view]').forEach(b => {
           const isAnalystBtn = b.dataset.mobileView === 'view-analyst';
@@ -2269,11 +3139,13 @@
         });
       }
       if (valid === 'focus') loadConciergeFocusQueue();
-      if (valid === 'threads') renderAnalystThreads();
+      syncTopbarContext();
     }
 
     // View Switching (with iPhone keyboard ghost-click cooldown shield)
     window.switchView = (viewId, opts = {}) => {
+      state.activeViewId = viewId;
+      closeMobileSheets();
       document.querySelectorAll('.nav-item[data-view]').forEach(b => b.classList.toggle('active', b.dataset.view === viewId));
       document.querySelectorAll('.mobile-nav-btn[data-mobile-view]').forEach(b => {
         if (viewId === 'view-analyst') {
@@ -2291,7 +3163,6 @@
       });
       document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === viewId));
       document.body.classList.toggle('view-is-analyst', viewId === 'view-analyst');
-      document.getElementById('topbarTitle').textContent = VIEW_TITLES[viewId] || 'A.I.M. Calendar';
       toggleSidebar(false);
       if (viewId === 'view-schedule' && state.gcalAccounts.length) loadSchedule();
       if (viewId === 'view-analyst') {
@@ -2299,36 +3170,10 @@
         loadAnalystBootstrap();
         loadConciergeFocusQueue();
       }
+      syncTopbarContext();
       syncMobileViewport();
     };
     document.querySelectorAll('.nav-item[data-view]').forEach(b => b.addEventListener('click', () => switchView(b.dataset.view)));
-    function setTimelineMobilePane(pane) {
-      const valid = pane === 'calendar' ? 'calendar' : 'feed';
-      const sec = document.getElementById('view-timeline');
-      if (sec) sec.setAttribute('data-mobile-pane', valid);
-      document.querySelectorAll('.analyst-subtab-btn[data-timeline-pane]').forEach(b => {
-        b.classList.toggle('active', b.dataset.timelinePane === valid);
-      });
-    }
-
-    function setScheduleMobilePane(pane) {
-      const valid = pane === 'new' ? 'new' : 'upcoming';
-      const sec = document.getElementById('view-schedule');
-      if (sec) sec.setAttribute('data-mobile-pane', valid);
-      document.querySelectorAll('.analyst-subtab-btn[data-schedule-pane]').forEach(b => {
-        b.classList.toggle('active', b.dataset.schedulePane === valid);
-      });
-    }
-
-    document.querySelectorAll('.analyst-subtab-btn[data-analyst-pane]').forEach(b => {
-      b.addEventListener('click', () => setAnalystMobilePane(b.dataset.analystPane));
-    });
-    document.querySelectorAll('.analyst-subtab-btn[data-timeline-pane]').forEach(b => {
-      b.addEventListener('click', () => setTimelineMobilePane(b.dataset.timelinePane));
-    });
-    document.querySelectorAll('.analyst-subtab-btn[data-schedule-pane]').forEach(b => {
-      b.addEventListener('click', () => setScheduleMobilePane(b.dataset.schedulePane));
-    });
     document.querySelectorAll('.mobile-nav-btn[data-mobile-view]').forEach(b => {
       b.addEventListener('click', (e) => {
         if (Date.now() < state.mobileNavCooldownUntil) { e.preventDefault(); return; }
@@ -2340,18 +3185,33 @@
       toggleSidebar();
     });
     document.getElementById('sidebarBackdrop')?.addEventListener('click', () => toggleSidebar(false));
+    document.getElementById('sheetBackdrop')?.addEventListener('click', () => closeMobileSheets());
+    document.getElementById('topThreadsBtn')?.addEventListener('click', () => {
+      renderAnalystThreads();
+      openMobileSheet('analystThreadsPanel');
+    });
+    document.getElementById('topMacrosBtn')?.addEventListener('click', () => openMacroStudio());
+    document.getElementById('desktopMacrosBtn')?.addEventListener('click', () => openMacroStudio());
+    document.getElementById('topTimelinePickerBtn')?.addEventListener('click', () => openMobileSheet('timelineNavSheet'));
+    document.getElementById('topNewEventBtn')?.addEventListener('click', () => {
+      openMobileSheet('scheduleFormSheet');
+      setTimeout(() => document.getElementById('evTitle')?.focus(), 80);
+    });
+    document.getElementById('openSettingsBtn')?.addEventListener('click', () => openSettingsModal());
+    document.getElementById('sidebarSettingsBtn')?.addEventListener('click', () => openSettingsModal());
+    document.getElementById('sidebarRefreshBtn')?.addEventListener('click', () => { toggleSidebar(false); boot(); });
     document.addEventListener('focusout', (e) => {
-      if (e.target && ['INPUT', 'TEXTAREA'].includes(e.target.tagName)) {
+      if (isTextInputElement(e.target)) {
         state.mobileNavCooldownUntil = Date.now() + 450;
       }
       setTimeout(syncMobileViewport, 120);
     });
-    document.getElementById('mobileMenuBtn').addEventListener('click', () => toggleSidebar());
-    document.getElementById('quickScheduleBtn').addEventListener('click', () => {
+    document.getElementById('quickScheduleBtn')?.addEventListener('click', () => {
       switchView('view-schedule');
-      setScheduleMobilePane('new');
-      document.getElementById('evTitle').focus();
+      if (window.innerWidth <= 960) openMobileSheet('scheduleFormSheet');
+      document.getElementById('evTitle')?.focus();
     });
+    applyUiSettings();
 
     window.closeModal = (id) => document.getElementById(id).classList.remove('open');
     window.openLightbox = (url) => {
@@ -2909,6 +3769,9 @@
         `;
       }
 
+      const topDateLbl = document.getElementById('topTimelineDateLabel');
+      if (topDateLbl && data.date) topDateLbl.textContent = data.date.slice(5);
+
       renderMonthGrid(data.month, data.month_days || {}, data.date);
       renderTimelineFeed();
       renderCockpitRecent();
@@ -2961,7 +3824,7 @@
         btn.addEventListener('click', () => {
           state.activeDate = btn.dataset.date;
           loadTimeline();
-          if (window.innerWidth <= 960) setTimelineMobilePane('feed');
+          closeMobileSheets();
         });
       });
     }
@@ -3297,6 +4160,7 @@
         document.getElementById('evTitle').value = '';
         document.getElementById('evLocation').value = '';
         document.getElementById('evDescription').value = '';
+        closeMobileSheets();
         loadSchedule();
       } catch (err) { showToast(err.message, true); }
     });
@@ -3357,6 +4221,8 @@
         { label: 'Go to Exocortex Search', cat: 'View', run: () => { switchView('view-search'); document.getElementById('searchInput').focus(); } },
         { label: 'Go to Onboarding & Control (Email / GCal Wizard)', cat: 'View', run: () => switchView('view-control') },
         { label: "Go to Operator & User's Guide", cat: 'Docs', run: () => switchView('view-guide') },
+        { label: 'Open Settings & Preferences (Themes, Voice, Reading)', cat: 'Settings', run: () => openSettingsModal() },
+        { label: 'Open Macro Studio (Create, Pin & Voice Macros)', cat: 'Macros', run: () => openMacroStudio() },
         { label: 'Theme: Emerald Matrix (Obsidian + Mint)', cat: 'Theme', run: () => applyTheme('emerald') },
         { label: 'Theme: OLED Pitch Black', cat: 'Theme', run: () => applyTheme('oled') },
         { label: 'Theme: Daylight Pro (Light)', cat: 'Theme', run: () => applyTheme('light') },
@@ -3403,7 +4269,16 @@
     document.getElementById('cmdModal').addEventListener('click', e => { if (e.target.id === 'cmdModal') closeModal('cmdModal'); });
     document.addEventListener('keydown', e => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openCmdPalette(); }
-      if (e.key === 'Escape') { closeModal('cmdModal'); closeModal('editModal'); closeModal('lightboxModal'); closeModal('transcriptModal'); closeModal('reminderModal'); }
+      if (e.key === 'Escape') {
+        closeMobileSheets();
+        closeModal('cmdModal');
+        closeModal('editModal');
+        closeModal('lightboxModal');
+        closeModal('transcriptModal');
+        closeModal('reminderModal');
+        closeModal('settingsModal');
+        closeModal('macroStudioModal');
+      }
     });
 
     // --- AI Office Manager / Analyst Tab (Issue #58) ---
@@ -3421,26 +4296,250 @@
       `).join('') || '<div class="muted">No threads yet.</div>';
     }
 
+    function runMacroPrompt(promptText) {
+      const p = String(promptText || '');
+      if (!p.trim()) return;
+      const inp = document.getElementById('analystInput');
+      if (p.endsWith(' ')) {
+        if (inp) {
+          inp.value = p;
+          autoResizeAnalystInput();
+          inp.focus();
+        }
+      } else {
+        sendAnalystPrompt(p);
+      }
+    }
+
     function renderAnalystMacros() {
       const el = document.getElementById('analystMacros');
       if (!el) return;
-      el.innerHTML = (state.analystMacros || []).map(m => `
-        <button class="chip" type="button" data-macro-prompt="${esc(m.prompt)}">${esc(m.label)}</button>
-      `).join('');
+      const pinned = (state.analystMacros || []).filter(m => m && m.pinned !== false);
+      el.innerHTML = [
+        ...pinned.map(m => `<button class="chip" type="button" data-macro-prompt="${esc(m.prompt)}">${esc(m.label)}</button>`),
+        `<button class="chip chip-studio-add" type="button" id="macroBarStudioBtn" title="Manage macros in Macro Studio">+ Studio</button>`,
+      ].join('');
       el.querySelectorAll('[data-macro-prompt]').forEach(btn => {
-        btn.addEventListener('click', () => {
-          const p = btn.dataset.macroPrompt || '';
-          const inp = document.getElementById('analystInput');
-          if (p.endsWith(' ')) {
-            inp.value = p;
-            autoResizeAnalystInput();
-            inp.focus();
-          } else {
-            sendAnalystPrompt(p);
-          }
-        });
+        btn.addEventListener('click', () => runMacroPrompt(btn.dataset.macroPrompt || ''));
       });
+      document.getElementById('macroBarStudioBtn')?.addEventListener('click', () => openMacroStudio());
     }
+
+    // --- Macro Studio Modal (Milestone 2 #63) ---
+    async function persistMacros(nextList) {
+      try {
+        const res = await api('/api/analyst/macros', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({ macros: nextList }),
+        });
+        state.analystMacros = res.macros || nextList;
+        renderAnalystMacros();
+        renderMacroStudioList();
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    }
+
+    function openMacroEditor(macroObj = null) {
+      const form = document.getElementById('macroEditorForm');
+      if (!form) return;
+      document.getElementById('macroEditorTitle').textContent = macroObj ? 'Edit Macro' : 'Create Macro';
+      document.getElementById('macroEditId').value = macroObj ? (macroObj.id || '') : '';
+      document.getElementById('macroLabelInput').value = macroObj ? (macroObj.label || '') : '';
+      document.getElementById('macroPromptInput').value = macroObj ? (macroObj.prompt || '') : '';
+      document.getElementById('macroVoiceInput').value = macroObj && Array.isArray(macroObj.voice_triggers)
+        ? macroObj.voice_triggers.join(', ')
+        : '';
+      document.getElementById('macroPinnedInput').checked = macroObj ? (macroObj.pinned !== false) : true;
+      form.style.display = 'block';
+      document.getElementById('macroLabelInput')?.focus();
+    }
+
+    function renderMacroStudioList() {
+      const listEl = document.getElementById('macroStudioList');
+      if (!listEl) return;
+      const all = state.analystMacros || [];
+      const filt = state.macroStudioFilter || 'all';
+      const visible = all
+        .map((m, idx) => ({ m, idx }))
+        .filter(({ m }) => {
+          if (filt === 'pinned') return m.pinned !== false;
+          if (filt === 'voice') return Array.isArray(m.voice_triggers) && m.voice_triggers.length > 0;
+          return true;
+        });
+
+      document.querySelectorAll('#macroFilterChips .chip').forEach(ch => {
+        ch.classList.toggle('active', ch.dataset.macroFilter === filt);
+      });
+
+      if (!visible.length) {
+        listEl.innerHTML = `<div class="muted" style="padding:12px 4px">No macros match this filter. Tap <strong>+ New Macro</strong> to add one.</div>`;
+        return;
+      }
+
+      listEl.innerHTML = visible.map(({ m, idx }) => {
+        const isPinned = m.pinned !== false;
+        const vt = Array.isArray(m.voice_triggers) ? m.voice_triggers : [];
+        return `
+          <div class="macro-card">
+            <div class="macro-card-top">
+              <div style="min-width:0">
+                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                  <strong style="font-size:13px">${esc(m.label)}</strong>
+                  ${isPinned ? '<span class="tag tag-sms">Pinned</span>' : '<span class="tag tag-note">Unpinned</span>'}
+                  ${vt.map(v => `<span class="tag tag-call" style="display:inline-flex;align-items:center;gap:4px"><svg class="ic" style="width:11px;height:11px" viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/></svg>${esc(v)}</span>`).join('')}
+                </div>
+                <div class="macro-card-prompt">${esc(m.prompt)}</div>
+              </div>
+            </div>
+            <div class="macro-card-actions">
+              <button class="btn btn-sm btn-primary" type="button" onclick="macroStudioRun(${idx})">Run</button>
+              <button class="btn btn-sm btn-ghost-cyan" type="button" onclick="macroStudioTogglePin(${idx})">${isPinned ? 'Unpin' : 'Pin'}</button>
+              <button class="btn btn-sm" type="button" onclick="macroStudioMove(${idx}, -1)" ${idx === 0 ? 'disabled' : ''} title="Move up">↑</button>
+              <button class="btn btn-sm" type="button" onclick="macroStudioMove(${idx}, 1)" ${idx === all.length - 1 ? 'disabled' : ''} title="Move down">↓</button>
+              <button class="btn btn-sm" type="button" onclick="macroStudioEdit(${idx})">Edit</button>
+              <button class="btn btn-sm btn-danger" type="button" onclick="macroStudioDelete(${idx})">Del</button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    window.openMacroStudio = () => {
+      toggleSidebar(false);
+      closeMobileSheets();
+      const form = document.getElementById('macroEditorForm');
+      if (form) form.style.display = 'none';
+      renderMacroStudioList();
+      document.getElementById('macroStudioModal')?.classList.add('open');
+    };
+
+    window.macroStudioRun = (idx) => {
+      const m = (state.analystMacros || [])[idx];
+      if (!m) return;
+      closeModal('macroStudioModal');
+      switchView('view-analyst', { mobilePane: 'chat' });
+      runMacroPrompt(m.prompt);
+    };
+
+    window.macroStudioTogglePin = (idx) => {
+      const next = (state.analystMacros || []).map((m, i) => i === idx ? { ...m, pinned: m.pinned === false } : m);
+      persistMacros(next);
+    };
+
+    window.macroStudioMove = (idx, delta) => {
+      const next = [...(state.analystMacros || [])];
+      const swapIdx = idx + delta;
+      if (swapIdx < 0 || swapIdx >= next.length) return;
+      [next[idx], next[swapIdx]] = [next[swapIdx], next[idx]];
+      persistMacros(next);
+    };
+
+    window.macroStudioEdit = (idx) => {
+      const m = (state.analystMacros || [])[idx];
+      if (m) openMacroEditor(m);
+    };
+
+    window.macroStudioDelete = (idx) => {
+      const next = (state.analystMacros || []).filter((_, i) => i !== idx);
+      if (!next.length) { showToast('Keep at least one macro or click Reset Defaults.', true); return; }
+      persistMacros(next);
+      showToast('Macro deleted');
+    };
+
+    function matchVoiceMacro(spokenText) {
+      if (state.uiSettings && state.uiSettings.voiceMacros === false) return null;
+      const norm = String(spokenText || '').toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+      if (!norm) return null;
+      for (const m of (state.analystMacros || [])) {
+        const triggers = Array.isArray(m.voice_triggers) ? m.voice_triggers : [];
+        for (const t of triggers) {
+          const tn = String(t || '').toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+          if (tn && (norm === tn || (tn.length >= 4 && norm.includes(tn)))) {
+            return m;
+          }
+        }
+      }
+      return null;
+    }
+
+    document.querySelectorAll('#macroFilterChips .chip').forEach(ch => {
+      ch.addEventListener('click', () => {
+        state.macroStudioFilter = ch.dataset.macroFilter || 'all';
+        renderMacroStudioList();
+      });
+    });
+    document.getElementById('macroNewToggleBtn')?.addEventListener('click', () => openMacroEditor(null));
+    document.getElementById('macroCancelEditBtn')?.addEventListener('click', () => {
+      const form = document.getElementById('macroEditorForm');
+      if (form) form.style.display = 'none';
+    });
+    document.getElementById('macroEditorForm')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const editId = document.getElementById('macroEditId').value.trim();
+      const label = document.getElementById('macroLabelInput').value.trim();
+      const rawPrompt = document.getElementById('macroPromptInput').value;
+      if (!label || !rawPrompt.trim()) return;
+      const voiceTriggers = document.getElementById('macroVoiceInput').value
+        .split(',')
+        .map(s => s.trim().toLowerCase())
+        .filter(Boolean);
+      const pinned = document.getElementById('macroPinnedInput').checked;
+      const next = [...(state.analystMacros || [])];
+      if (editId) {
+        const idx = next.findIndex(m => m.id === editId);
+        if (idx >= 0) next[idx] = { ...next[idx], label, prompt: rawPrompt, pinned, voice_triggers: voiceTriggers };
+      } else {
+        next.push({ id: `m_${Date.now().toString(36)}`, label, prompt: rawPrompt, pinned, voice_triggers: voiceTriggers });
+      }
+      await persistMacros(next);
+      document.getElementById('macroEditorForm').style.display = 'none';
+      showToast(editId ? 'Macro updated' : 'Macro created');
+    });
+    document.getElementById('macroExportBtn')?.addEventListener('click', () => {
+      const jsonStr = JSON.stringify(state.analystMacros || [], null, 2);
+      try {
+        const blob = new Blob([jsonStr], { type: 'application/json' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = 'aim-calendar-macros.json';
+        a.click();
+      } catch {}
+      if (navigator.clipboard) navigator.clipboard.writeText(jsonStr).catch(() => {});
+      showToast('Exported macros JSON');
+    });
+    document.getElementById('macroImportBtn')?.addEventListener('click', () => {
+      document.getElementById('macroImportFile')?.click();
+    });
+    document.getElementById('macroImportFile')?.addEventListener('change', async (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      try {
+        const parsed = JSON.parse(await file.text());
+        const arr = Array.isArray(parsed) ? parsed : (Array.isArray(parsed.macros) ? parsed.macros : null);
+        if (!arr || !arr.length) throw new Error('JSON must contain a non-empty macro array.');
+        await persistMacros(arr);
+        showToast(`Imported ${arr.length} macros`);
+      } catch (err) {
+        showToast(`Import failed: ${err.message}`, true);
+      }
+      e.target.value = '';
+    });
+    document.getElementById('macroResetBtn')?.addEventListener('click', async () => {
+      if (!confirm('Reset all macros back to built-in defaults?')) return;
+      try {
+        const res = await api('/api/analyst/macros', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({ reset: true }),
+        });
+        state.analystMacros = res.macros || [];
+        renderAnalystMacros();
+        renderMacroStudioList();
+        showToast('Macros reset to defaults');
+      } catch (err) { showToast(err.message, true); }
+    });
 
     function isStreamNearBottom(el, thresholdPx = 48) {
       if (!el) return true;
@@ -3555,20 +4654,34 @@
       await playSpokenSummary(m.spoken_summary || m.content || '');
     };
 
+    function speakWithBrowserVoice(text, preferredName = '') {
+      if (!('speechSynthesis' in window) || !text) return;
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance(text);
+      if (preferredName) {
+        const match = (window.speechSynthesis.getVoices() || []).find(v => v.name === preferredName);
+        if (match) utter.voice = match;
+      }
+      window.speechSynthesis.speak(utter);
+    }
+
     async function playSpokenSummary(text) {
       if (!text) return;
+      const voicePref = (state.uiSettings && state.uiSettings.ttsVoice) || 'server:en-US-AriaNeural';
       try {
+        if (voicePref.startsWith('browser:')) {
+          speakWithBrowserVoice(text, voicePref.slice(8));
+          return;
+        }
+        const serverVoice = voicePref.startsWith('server:') ? voicePref.slice(7) : 'en-US-AriaNeural';
         if (window.__AIM_DEMO_MODE__) {
-          if ('speechSynthesis' in window) {
-            window.speechSynthesis.cancel();
-            window.speechSynthesis.speak(new SpeechSynthesisUtterance(text));
-          }
+          speakWithBrowserVoice(text);
           return;
         }
         const res = await fetch('/api/analyst/tts', {
           method: 'POST',
           headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify({ text }),
+          body: JSON.stringify({ text, voice: serverVoice }),
         });
         const ctype = res.headers.get('Content-Type') || '';
         if (res.ok && ctype.includes('audio/')) {
@@ -3578,10 +4691,7 @@
           return;
         }
         const fallback = await res.json().catch(() => ({ text }));
-        if ('speechSynthesis' in window) {
-          window.speechSynthesis.cancel();
-          window.speechSynthesis.speak(new SpeechSynthesisUtterance(fallback.text || text));
-        }
+        speakWithBrowserVoice(fallback.text || text);
       } catch {}
     }
 
@@ -3604,8 +4714,12 @@
       try {
         const data = await api(`/api/analyst/threads/${encodeURIComponent(threadId)}`);
         state.analystMessages = data.messages || [];
+        const picked = (state.analystThreads || []).find(t => t.thread_id === threadId);
+        const genLbl = document.getElementById('topThreadsLabel');
+        if (genLbl && picked) genLbl.textContent = `Gen ${picked.gen_number}`;
         renderAnalystThreads();
         renderAnalystMessages({ forceScroll: true });
+        closeMobileSheets();
         if (window.innerWidth <= 960) setAnalystMobilePane('chat');
       } catch (err) { showToast(err.message, true); }
     };
@@ -3622,9 +4736,10 @@
       const panelTitle = document.getElementById('analystPanelTitle');
       if (panelTitle) panelTitle.textContent = `${pname} — ${persona.subtitle || 'Scoped :8767 MCP'}`;
       const inp = document.getElementById('analystInput');
-      if (inp) inp.placeholder = window.innerWidth <= 768 ? `Ask ${pname} or type / ...` : `Ask ${pname} anything or type / for commands (/briefing, /signals, /schedule)...`;
+      const shortPname = pname.length <= 12 ? pname : 'Office AI';
+      if (inp) inp.placeholder = window.innerWidth <= 768 ? `Ask ${shortPname} or / ...` : `Ask ${pname} anything or type / for commands (/briefing, /signals, /schedule)...`;
       if (document.getElementById('view-analyst')?.classList.contains('active')) {
-        document.getElementById('topbarTitle').textContent = pname;
+        syncTopbarContext();
       }
 
       const assignees = Array.isArray(persona.assignees) && persona.assignees.length ? persona.assignees : ['operator'];
@@ -3669,18 +4784,20 @@
             mobB.textContent = String(data.open_reminders_count);
             mobB.classList.toggle('show', data.open_reminders_count > 0);
           }
-          const subB = document.getElementById('mobileSubFocusBadge');
-          if (subB) subB.textContent = String(data.open_reminders_count);
         }
 
         const prov = data.provider || {};
         const baton = data.baton || {};
         const pct = Math.min(100, Math.max(2, Math.round(((baton.tokens_est || 0) / Math.max(1, baton.hard_limit || 500000)) * 100)));
         const ntfyTxt = data.persona?.ntfy_configured ? ' · Push ON' : '';
-        document.getElementById('analystProviderMeta').textContent =
-          `${prov.name || 'local'} (${prov.model || 'default'}) · MCP ${prov.mcp_connected ? 'ON (' + (prov.mcp_tool_count || 0) + ' tools)' : 'STANDBY'}${ntfyTxt}`;
+        const provText = `${prov.name || 'local'} (${prov.model || 'default'}) · MCP ${prov.mcp_connected ? 'ON (' + (prov.mcp_tool_count || 0) + ' tools)' : 'STANDBY'}${ntfyTxt}`;
+        document.getElementById('analystProviderMeta').textContent = provText;
+        const setProv = document.getElementById('settingsProviderStatus');
+        if (setProv) setProv.textContent = provText;
         document.getElementById('analystBatonMeta').textContent =
           `Gen ${active.gen_number || 1} · ${(baton.tokens_est || 0).toLocaleString()} / ${(baton.hard_limit || 500000).toLocaleString()} tokens`;
+        const topGen = document.getElementById('topThreadsLabel');
+        if (topGen) topGen.textContent = `Gen ${active.gen_number || 1}`;
         document.getElementById('analystBatonBar').style.width = `${pct}%`;
 
         renderAnalystMacros();
@@ -3711,6 +4828,7 @@
               if (turn.action_links && turn.action_links.length) last.action_links = turn.action_links;
               renderAnalystMessages();
             }
+            playCompletionChime();
             if (document.getElementById('analystAutoSpeak')?.checked && turn.spoken_summary) {
               playSpokenSummary(turn.spoken_summary);
             }
@@ -3763,6 +4881,7 @@
           renderAnalystMessages();
           bar.textContent = '';
           state.analystBusy = false;
+          playCompletionChime();
           if (document.getElementById('analystAutoSpeak')?.checked && turn.spoken_summary) {
             playSpokenSummary(turn.spoken_summary);
           }
@@ -3811,6 +4930,7 @@
             state.analystMessages[state.analystMessages.length - 1].action_links = finishedTurn.action_links;
             renderAnalystMessages();
           }
+          playCompletionChime();
           if (document.getElementById('analystAutoSpeak')?.checked && finishedTurn.spoken_summary) {
             playSpokenSummary(finishedTurn.spoken_summary);
           }
@@ -3835,8 +4955,6 @@
         const rems = data.reminders || [];
         const badge = document.getElementById('focusOpenBadge');
         if (badge) badge.textContent = String(rems.length);
-        const subBadge = document.getElementById('mobileSubFocusBadge');
-        if (subBadge) subBadge.textContent = String(rems.length);
         const mobBadge = document.getElementById('mobileFocusBadge');
         if (mobBadge) {
           mobBadge.textContent = String(rems.length);
@@ -3996,6 +5114,12 @@
       btn.innerHTML = '<span style="color:var(--accent-rose);font-weight:800">REC</span>';
       rec.onresult = (ev) => {
         const txt = ev.results?.[0]?.[0]?.transcript || '';
+        const matchedMacro = matchVoiceMacro(txt);
+        if (matchedMacro) {
+          showToast(`Voice Macro: ${matchedMacro.label}`);
+          runMacroPrompt(matchedMacro.prompt);
+          return;
+        }
         const inp = document.getElementById('analystInput');
         inp.value = inp.value ? `${inp.value} ${txt}` : txt;
         autoResizeAnalystInput();
@@ -4034,7 +5158,6 @@
       } catch {}
     });
 
-    document.getElementById('reloadFocusQueueBtn')?.addEventListener('click', loadConciergeFocusQueue);
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') {
         const pendingTurn = (() => { try { return sessionStorage.getItem('aim_analyst_active_turn'); } catch { return null; } })();
@@ -4084,8 +5207,10 @@
           const lowV = paramView.toLowerCase();
           switchView(viewMap[lowV], lowV === 'focus' ? { mobilePane: 'focus' } : {});
         } else if (window.innerWidth <= 768) {
-          // Mobile-first default entry: open A.I.D.A. / AI Office Manager directly
+          // Mobile-first default entry: open AI Office Manager directly
           switchView('view-analyst', { mobilePane: 'chat' });
+        } else {
+          syncTopbarContext();
         }
       } catch (err) {
         showToast(`Load error: ${err.message}`, true);

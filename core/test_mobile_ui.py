@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """
-TDD tests for Milestone 1 Mobile-First UI Overhaul (Issue #62):
+TDD tests for Mobile-First UI Overhaul + Milestone 2 Macro Studio & Settings Modal (Issues #62, #63, #66, #67):
   - aim-connect visualViewport & soft-keyboard state engine
-  - 5-tab mobile bottom nav + sidebar backdrop + mobile-first A.I.D.A. default entry
-  - Edge-to-edge mobile A.I.D.A. pane switcher (Chat / Focus / Threads)
-  - Parked Reading Mode (auto-scroll OFF by default) + floating hop-to-bottom button
-  - 16px iOS anti-zoom inputs, safe-area insets, multiline auto-resize composer
+  - Zero-redundancy 5-tab mobile bottom nav (`More` on far left, NO top-left hamburger duplicate)
+  - Zero stacked mobile subtab bars (slide-up sheets for Threads, Calendar/Vault, and New Event)
+  - Milestone 2 (#63): Macro Studio Modal (All/Pinned/Voice filters, CRUD, pin, reorder, voice triggers, export/import)
+  - Milestone 2 (#63): Settings Modal (4 themes, bubble color/alignment, font size, Lightweight Mode,
+    TTS voice picker + Test Voice, completion chime, Parked Reading Mode, ? InfoBubbles, Install PWA)
+  - 16px iOS anti-zoom inputs, safe-area insets, multiline auto-resize composer, native scroll guard
   - Demo parity (`docs/index.html`) preserved 1-to-1
 """
 
@@ -39,34 +41,117 @@ class TestMobileFirstUI(unittest.TestCase):
         ):
             self.assertIn(token, self.html, f"Missing mobile viewport token: {token}")
 
-    def test_five_tab_mobile_bottom_nav_and_sidebar_backdrop(self):
+    def test_zero_redundancy_bottom_nav_more_on_left_and_no_top_hamburger(self):
+        # Top-left hamburger button MUST NOT exist (More on bottom-left is the sole drawer opener)
+        self.assertNotIn('id="mobileMenuBtn"', self.html)
         for token in (
             'id="sidebarBackdrop"',
+            'id="sheetBackdrop"',
             'id="mobileBottomNav"',
+            'id="mobileMoreBtn"',
             'id="mobileAnalystBtn"',
             'id="mobileAnalystLabel"',
             'id="mobileFocusBtn"',
             'id="mobileFocusBadge"',
-            'id="mobileMoreBtn"',
             "grid-template-columns: repeat(5, 1fr);",
             "body.view-is-analyst.mobile-keyboard-open .mobile-bottom-nav { display: none !important; }",
         ):
             self.assertIn(token, self.html, f"Missing mobile nav token: {token}")
 
-    def test_edge_to_edge_mobile_analyst_pane_switcher_and_default_entry(self):
-        for token in (
+        # Verify More is placed on the far LEFT of #mobileBottomNav (before Chat, Focus, Timeline, Schedule)
+        nav_m = re.search(r'<nav[^>]+id="mobileBottomNav"[\s\S]*?</nav>', self.html)
+        self.assertIsNotNone(nav_m, "Missing #mobileBottomNav")
+        nav_html = nav_m.group(0)
+        idx_more = nav_html.find('id="mobileMoreBtn"')
+        idx_chat = nav_html.find('id="mobileAnalystBtn"')
+        idx_focus = nav_html.find('id="mobileFocusBtn"')
+        idx_time = nav_html.find('data-mobile-view="view-timeline"')
+        idx_sched = nav_html.find('data-mobile-view="view-schedule"')
+        self.assertTrue(
+            0 <= idx_more < idx_chat < idx_focus < idx_time < idx_sched,
+            "Bottom nav order must be [More | Chat | Focus | Timeline | Schedule]",
+        )
+
+    def test_zero_redundant_mobile_subtab_bars_and_slide_up_sheets(self):
+        # Redundant mobile subtab bars must be gone
+        for forbidden in (
             'id="analystMobileSubtabs"',
-            'data-analyst-pane="chat"',
-            'data-analyst-pane="focus"',
-            'data-analyst-pane="threads"',
+            'id="timelineMobileSubtabs"',
+            'id="scheduleMobileSubtabs"',
+            'id="reloadFocusQueueBtn"',
+        ):
+            self.assertNotIn(forbidden, self.html, f"Redundant element still present: {forbidden}")
+
+        # Contextual topbar actions & slide-up sheets replace them cleanly
+        for token in (
+            'id="topThreadsBtn"',
+            'id="topMacrosBtn"',
+            'id="topTimelinePickerBtn"',
+            'id="topNewEventBtn"',
+            'id="openSettingsBtn"',
             'id="analystThreadsPanel"',
-            'id="analystFocusPanel"',
+            'id="timelineNavSheet"',
+            'id="scheduleFormSheet"',
+            "window.openMobileSheet",
+            "window.closeMobileSheets",
+            "function syncTopbarContext(",
             "function setAnalystMobilePane(",
-            '#view-analyst[data-mobile-pane="chat"] .analyst-side-col { display: none; }',
             "window.innerWidth <= 768",
             "switchView('view-analyst', { mobilePane: 'chat' });",
         ):
-            self.assertIn(token, self.html, f"Missing mobile analyst pane token: {token}")
+            self.assertIn(token, self.html, f"Missing streamlined sheet/topbar token: {token}")
+
+    def test_milestone2_settings_modal_and_infobubbles(self):
+        for token in (
+            'id="settingsModal"',
+            'id="settingsTabs"',
+            'data-settings-pane="set-appearance"',
+            'data-settings-pane="set-voice"',
+            'data-settings-pane="set-reading"',
+            'data-settings-pane="set-app"',
+            'id="settingBubbleAlign"',
+            'id="settingBubbleColor"',
+            'id="settingFontSize"',
+            'id="settingLightweight"',
+            'id="analystAutoSpeak"',
+            'id="settingTtsVoice"',
+            'id="settingTestVoiceBtn"',
+            'id="settingChime"',
+            'id="settingVoiceMacros"',
+            'id="analystAutoScroll"',
+            'id="settingShowMacroBar"',
+            'id="installPwaBtn"',
+            'class="info-bubble-btn"',
+            'class="info-bubble-pop"',
+            "body.lightweight-mode",
+            "function applyUiSettings(",
+            "function populateTtsVoices(",
+            "function playCompletionChime(",
+            "aim_ui_settings_v1",
+        ):
+            self.assertIn(token, self.html, f"Missing Settings Modal (#63) token: {token}")
+
+    def test_milestone2_macro_studio_modal(self):
+        for token in (
+            'id="macroStudioModal"',
+            'id="macroFilterChips"',
+            'data-macro-filter="all"',
+            'data-macro-filter="pinned"',
+            'data-macro-filter="voice"',
+            'id="macroEditorForm"',
+            'id="macroLabelInput"',
+            'id="macroPromptInput"',
+            'id="macroVoiceInput"',
+            'id="macroPinnedInput"',
+            'id="macroStudioList"',
+            'id="macroExportBtn"',
+            'id="macroImportBtn"',
+            'id="macroResetBtn"',
+            "window.openMacroStudio",
+            "function matchVoiceMacro(",
+            "function persistMacros(",
+        ):
+            self.assertIn(token, self.html, f"Missing Macro Studio (#63) token: {token}")
 
     def test_parked_reading_mode_and_hop_to_bottom_button(self):
         for token in (
@@ -100,25 +185,12 @@ class TestMobileFirstUI(unittest.TestCase):
         self.assertNotIn("overscroll-behavior-y: none", html_m.group(1))
         self.assertNotIn("overscroll-behavior-y: none", body_m.group(1))
 
-    def test_mobile_first_timeline_schedule_and_unsqashed_macros(self):
-        for token in (
-            'id="timelineMobileSubtabs"',
-            'id="scheduleMobileSubtabs"',
-            "function setTimelineMobilePane(",
-            "function setScheduleMobilePane(",
-            "min-height: 38px;",
-            "flex-shrink: 0;",
-            "grid-template-columns: repeat(2, 1fr) !important;",
-        ):
-            self.assertIn(token, self.html, f"Missing Issue #67 mobile layout token: {token}")
-
     def test_mobile_sidebar_fixed_rule_comes_after_desktop_sticky_rule(self):
         """Regression guard for Issue #66: mobile @media fixed drawer MUST come after base .sidebar sticky."""
         style_m = re.search(r"<style>([\s\S]*?)</style>", self.html)
         self.assertIsNotNone(style_m)
         css = style_m.group(1)
         sticky_idx = css.find("position: sticky;")
-        # Find the mobile fixed sidebar rule
         mobile_sidebar_m = re.search(r"@media\s*\(max-width:\s*960px\)[\s\S]*?\.sidebar\s*\{[\s\S]*?position:\s*fixed;", css)
         self.assertIsNotNone(mobile_sidebar_m, "Mobile fixed .sidebar rule missing")
         self.assertGreater(
@@ -132,9 +204,11 @@ class TestMobileFirstUI(unittest.TestCase):
             docs_html = f.read()
         for token in (
             "computeMobileViewportState",
-            "analystMobileSubtabs",
+            "settingsModal",
+            "macroStudioModal",
             "analystHopBottomBtn",
             "mobileFocusBadge",
+            "openMobileSheet",
         ):
             self.assertIn(token, docs_html, f"Missing {token} in docs/index.html")
 

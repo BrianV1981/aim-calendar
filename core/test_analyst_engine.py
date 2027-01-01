@@ -242,14 +242,45 @@ class TestAnalystEngine(unittest.TestCase):
         self.mock_session.patch.assert_called_once()
 
     def test_baton_rollover_macros_and_tts_fallback(self):
-        # Save custom macro
+        # Save custom macros with pinned flag, voice_triggers, and trailing-space fill-in prompt
         st, _, mraw = self._req(
             "/api/analyst/macros",
             method="POST",
-            body={"macros": [{"id": "custom1", "label": "Roof Leads", "prompt": "/search roof"}]},
+            body={
+                "macros": [
+                    {
+                        "id": "custom1",
+                        "label": "Roof Leads",
+                        "prompt": "/search roof",
+                        "pinned": True,
+                        "voice_triggers": ["Roof Leads", "roof leads", "find roof"],
+                    },
+                    {
+                        "id": "custom2",
+                        "label": "Quick Remind",
+                        "prompt": "/remind ",
+                        "pinned": False,
+                        "voice_triggers": "remind me, add task",
+                    },
+                ]
+            },
         )
         self.assertEqual(st, 200)
-        self.assertEqual(json.loads(mraw)["macros"][0]["label"], "Roof Leads")
+        saved_macros = json.loads(mraw)["macros"]
+        self.assertEqual(len(saved_macros), 2)
+        self.assertEqual(saved_macros[0]["label"], "Roof Leads")
+        self.assertTrue(saved_macros[0]["pinned"])
+        self.assertEqual(saved_macros[0]["voice_triggers"], ["roof leads", "find roof"])
+        self.assertEqual(saved_macros[1]["prompt"], "/remind ")
+        self.assertFalse(saved_macros[1]["pinned"])
+        self.assertEqual(saved_macros[1]["voice_triggers"], ["remind me", "add task"])
+
+        # Reset macros back to built-in defaults
+        st, _, rraw = self._req("/api/analyst/macros", method="POST", body={"reset": True})
+        self.assertEqual(st, 200)
+        reset_macros = json.loads(rraw)["macros"]
+        self.assertGreaterEqual(len(reset_macros), 4)
+        self.assertTrue(all("pinned" in m and "voice_triggers" in m for m in reset_macros))
 
         # /new seals Gen 1 and opens Gen 2
         st, _, _ = self._req(

@@ -1671,7 +1671,10 @@ def make_handler_class(ctx: WebUIContext):
 
                 if parsed.path == "/api/analyst/macros":
                     payload = self._read_json_body()
-                    saved = ctx.get_analyst().save_macros(payload.get("macros") or [])
+                    if payload.get("reset"):
+                        saved = ctx.get_analyst().reset_macros()
+                    else:
+                        saved = ctx.get_analyst().save_macros(payload.get("macros") or [])
                     self._send_json(200, {"macros": saved})
                     return
 
