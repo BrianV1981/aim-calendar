@@ -177,15 +177,11 @@
       min-height: var(--vv-height, 100dvh);
       line-height: 1.5;
       -webkit-font-smoothing: antialiased;
-      overflow-x: hidden;
-      overscroll-behavior-y: none;
     }
     html {
       --vv-height: 100dvh;
       --vv-top: 0px;
       --vh: 1vh;
-      overflow-x: hidden;
-      overscroll-behavior-y: none;
     }
 
     /* AIM-Analyst Refractive Glass Frame */
@@ -236,6 +232,7 @@
       grid-template-columns: 260px 1fr;
       min-height: 100vh;
       min-height: var(--vv-height, 100dvh);
+      overflow-x: clip;
     }
     .sidebar-backdrop {
       display: none;
@@ -344,7 +341,7 @@
     }
 
     /* Main Column + Topbar */
-    .main-col { display: flex; flex-direction: column; min-width: 0; }
+    .main-col { display: flex; flex-direction: column; min-width: 0; overflow-x: clip; }
     .topbar {
       height: 58px; position: sticky; top: 0; z-index: 30;
       background: var(--bg-header); backdrop-filter: blur(14px);
@@ -614,13 +611,14 @@
     .split-analyst { display: grid; grid-template-columns: 300px 1fr; gap: 18px; align-items: start; }
     .analyst-side-col { min-width: 0; }
     .analyst-shell { display: flex; flex-direction: column; min-height: 70vh; max-height: 78vh; min-width: 0; position: relative; }
+    .analyst-shell > .panel-head { flex-shrink: 0; }
     .analyst-macros {
-      display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px;
+      display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; flex-shrink: 0;
     }
     .analyst-stream-wrap {
       position: relative;
       flex: 1;
-      min-height: 0;
+      min-height: 160px;
       display: flex;
       flex-direction: column;
       margin-bottom: 8px;
@@ -630,7 +628,7 @@
       background: var(--bg-input); border: 1px solid var(--border-hairline);
       display: flex; flex-direction: column; gap: 12px;
       -webkit-overflow-scrolling: touch;
-      overscroll-behavior-y: contain;
+      touch-action: pan-y;
     }
     .hop-bottom-btn {
       position: absolute;
@@ -706,7 +704,7 @@
       padding: 10px 12px;
       overflow-y: auto;
     }
-    .analyst-status-bar { font-family: var(--font-mono); font-size: 11px; color: var(--accent-secondary); min-height: 16px; margin-bottom: 6px; }
+    .analyst-status-bar { font-family: var(--font-mono); font-size: 11px; color: var(--accent-secondary); min-height: 16px; margin-bottom: 6px; flex-shrink: 0; }
     .thread-row {
       width: 100%; text-align: left; padding: 10px 11px; border-radius: 8px;
       border: 1px solid var(--border-hairline); background: var(--bg-subtle);
@@ -952,7 +950,7 @@
       .content { padding: 12px 12px calc(76px + env(safe-area-inset-bottom)); }
       .mobile-bottom-nav { display: grid; }
 
-      /* Mobile-first A.I.D.A. view: full-height edge-to-edge stage with pane switcher */
+      /* Mobile-first A.I.D.A., Timeline & Schedule pane switchers */
       .analyst-mobile-subtabs { display: flex; }
       .split-analyst { grid-template-columns: 1fr; gap: 0; }
       #view-analyst[data-mobile-pane="chat"] .analyst-side-col { display: none; }
@@ -960,6 +958,11 @@
       #view-analyst[data-mobile-pane="focus"] #analystThreadsPanel { display: none; }
       #view-analyst[data-mobile-pane="threads"] .analyst-shell,
       #view-analyst[data-mobile-pane="threads"] #analystFocusPanel { display: none; }
+
+      #view-timeline[data-mobile-pane="feed"] .timeline-nav-col { display: none; }
+      #view-timeline[data-mobile-pane="calendar"] .timeline-feed-col { display: none; }
+      #view-schedule[data-mobile-pane="upcoming"] .schedule-form-col { display: none; }
+      #view-schedule[data-mobile-pane="new"] .schedule-list-col { display: none; }
 
       body.view-is-analyst .content {
         padding: 8px 8px calc(68px + env(safe-area-inset-bottom));
@@ -971,14 +974,16 @@
       .analyst-shell {
         padding: 10px;
         margin-bottom: 0;
-        min-height: calc(var(--vv-height, 100dvh) - 178px);
-        max-height: calc(var(--vv-height, 100dvh) - 178px);
+        height: calc(var(--vv-height, 100dvh) - 172px);
+        min-height: 360px;
+        max-height: calc(var(--vv-height, 100dvh) - 172px);
       }
       body.view-is-analyst.mobile-keyboard-open .analyst-shell {
-        min-height: calc(var(--vv-height, 100dvh) - 116px);
-        max-height: calc(var(--vv-height, 100dvh) - 116px);
+        height: calc(var(--vv-height, 100dvh) - 112px);
+        min-height: 240px;
+        max-height: calc(var(--vv-height, 100dvh) - 112px);
       }
-      .analyst-shell .panel-head { margin-bottom: 6px !important; flex-wrap: nowrap; align-items: center; }
+      .analyst-shell .panel-head { margin-bottom: 6px !important; flex-wrap: nowrap; align-items: center; gap: 6px; }
       .analyst-shell #analystPanelTitle { display: none; }
       .analyst-shell #analystProviderMeta {
         font-size: 10px !important;
@@ -986,19 +991,24 @@
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
-        max-width: 44vw;
+        max-width: 38vw;
       }
-      .analyst-shell .rem-pill { padding: 3px 6px !important; font-size: 10.5px !important; }
+      .analyst-shell .analyst-toggles { flex-wrap: nowrap !important; gap: 4px !important; flex-shrink: 0; }
+      .analyst-shell .rem-pill { padding: 3px 6px !important; font-size: 10.5px !important; white-space: nowrap; }
       .analyst-macros {
         flex-wrap: nowrap;
+        flex-shrink: 0;
+        min-height: 38px;
+        align-items: center;
         overflow-x: auto;
         -webkit-overflow-scrolling: touch;
+        touch-action: pan-x;
         scrollbar-width: none;
         padding-bottom: 2px;
         margin-bottom: 8px;
       }
       .analyst-macros::-webkit-scrollbar { display: none; }
-      .analyst-macros .chip { flex-shrink: 0; min-height: 34px; padding: 6px 12px; font-size: 12px; }
+      .analyst-macros .chip { flex-shrink: 0; min-height: 34px; padding: 6px 12px; font-size: 12px; white-space: nowrap; }
       .analyst-stream { padding: 10px; gap: 10px; }
       .chat-msg { max-width: 96%; padding: 10px 12px; font-size: 14px; }
       .analyst-composer #analystMicBtn,
@@ -1010,6 +1020,10 @@
 
     @media (max-width: 768px) {
       input, select, textarea { font-size: 16px !important; }
+      .kpi-grid { grid-template-columns: repeat(2, 1fr) !important; gap: 10px; margin-bottom: 14px; }
+      .kpi-card { padding: 12px; }
+      .kpi-val { font-size: 22px; }
+      .kpi-sub { font-size: 11px; }
       .panel { padding: 14px; }
       .panel-head { flex-wrap: wrap; gap: 8px; }
       .call-audio-player { min-width: 0; width: 100%; max-width: 100%; }
@@ -1229,12 +1243,12 @@
                   <span class="panel-title" id="analystPanelTitle">AI Office Manager (Scoped :8767 MCP)</span>
                   <div class="muted" id="analystProviderMeta" style="font-family:var(--font-mono);font-size:11px;margin-top:3px">Connecting to Analyst engine...</div>
                 </div>
-                <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+                <div class="analyst-toggles" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
                   <label class="rem-pill" style="padding:4px 8px;font-size:11px" title="Parked Reading Mode: off by default so long replies stay still while reading">
                     <input type="checkbox" id="analystAutoScroll" /> Auto-Scroll
                   </label>
                   <label class="rem-pill" style="padding:4px 8px;font-size:11px">
-                    <input type="checkbox" id="analystAutoSpeak" /> Auto-Speak 🔊
+                    <input type="checkbox" id="analystAutoSpeak" /> Auto-Speak
                   </label>
                 </div>
               </div>
@@ -1259,9 +1273,13 @@
         </section>
 
         <!-- 2. TIMELINE & VAULTS -->
-        <section id="view-timeline" class="view">
+        <section id="view-timeline" class="view" data-mobile-pane="feed">
+          <div class="analyst-mobile-subtabs" id="timelineMobileSubtabs" role="tablist">
+            <button class="analyst-subtab-btn active" data-timeline-pane="feed" type="button">Daily Log</button>
+            <button class="analyst-subtab-btn" data-timeline-pane="calendar" type="button">Calendar &amp; Vault</button>
+          </div>
           <div class="split-timeline">
-            <div>
+            <div class="timeline-nav-col">
               <div class="panel">
                 <div class="panel-head" style="margin-bottom:10px">
                   <span class="panel-title">Month Navigator</span>
@@ -1282,7 +1300,7 @@
               </div>
             </div>
 
-            <div class="panel">
+            <div class="panel timeline-feed-col">
               <div class="panel-head">
                 <div>
                   <span class="panel-title" id="timelineTitle">Daily Log</span>
@@ -1309,9 +1327,13 @@
         </section>
 
         <!-- 3. LIVE GOOGLE CALENDAR SCHEDULE & NOTICES -->
-        <section id="view-schedule" class="view">
+        <section id="view-schedule" class="view" data-mobile-pane="upcoming">
+          <div class="analyst-mobile-subtabs" id="scheduleMobileSubtabs" role="tablist">
+            <button class="analyst-subtab-btn active" data-schedule-pane="upcoming" type="button">Upcoming Schedule</button>
+            <button class="analyst-subtab-btn" data-schedule-pane="new" type="button">+ New Event</button>
+          </div>
           <div class="split-schedule">
-            <div class="ld-mask-glass" style="padding:18px">
+            <div class="ld-mask-glass schedule-form-col" style="padding:18px">
               <div class="panel-head">
                 <span class="panel-title">
                   <svg class="ic" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
@@ -1358,7 +1380,7 @@
               </form>
             </div>
 
-            <div class="panel">
+            <div class="panel schedule-list-col">
               <div class="panel-head">
                 <div>
                   <span class="panel-title">Live Upcoming Schedule</span>
@@ -2102,6 +2124,7 @@
       analystMobilePane: 'chat',
       analystAutoScroll: (() => { try { return localStorage.getItem('aim_analyst_autoscroll') === '1'; } catch { return false; } })(),
       analystUnreadBelow: false,
+      analystInitialScrolled: false,
       mobileBaselineHeight: 0,
     };
 
@@ -2272,8 +2295,32 @@
       syncMobileViewport();
     };
     document.querySelectorAll('.nav-item[data-view]').forEach(b => b.addEventListener('click', () => switchView(b.dataset.view)));
+    function setTimelineMobilePane(pane) {
+      const valid = pane === 'calendar' ? 'calendar' : 'feed';
+      const sec = document.getElementById('view-timeline');
+      if (sec) sec.setAttribute('data-mobile-pane', valid);
+      document.querySelectorAll('.analyst-subtab-btn[data-timeline-pane]').forEach(b => {
+        b.classList.toggle('active', b.dataset.timelinePane === valid);
+      });
+    }
+
+    function setScheduleMobilePane(pane) {
+      const valid = pane === 'new' ? 'new' : 'upcoming';
+      const sec = document.getElementById('view-schedule');
+      if (sec) sec.setAttribute('data-mobile-pane', valid);
+      document.querySelectorAll('.analyst-subtab-btn[data-schedule-pane]').forEach(b => {
+        b.classList.toggle('active', b.dataset.schedulePane === valid);
+      });
+    }
+
     document.querySelectorAll('.analyst-subtab-btn[data-analyst-pane]').forEach(b => {
       b.addEventListener('click', () => setAnalystMobilePane(b.dataset.analystPane));
+    });
+    document.querySelectorAll('.analyst-subtab-btn[data-timeline-pane]').forEach(b => {
+      b.addEventListener('click', () => setTimelineMobilePane(b.dataset.timelinePane));
+    });
+    document.querySelectorAll('.analyst-subtab-btn[data-schedule-pane]').forEach(b => {
+      b.addEventListener('click', () => setScheduleMobilePane(b.dataset.schedulePane));
     });
     document.querySelectorAll('.mobile-nav-btn[data-mobile-view]').forEach(b => {
       b.addEventListener('click', (e) => {
@@ -2295,6 +2342,7 @@
     document.getElementById('mobileMenuBtn').addEventListener('click', () => toggleSidebar());
     document.getElementById('quickScheduleBtn').addEventListener('click', () => {
       switchView('view-schedule');
+      setScheduleMobilePane('new');
       document.getElementById('evTitle').focus();
     });
 
@@ -2903,7 +2951,11 @@
       const grid = document.getElementById('calGrid');
       grid.innerHTML = html;
       grid.querySelectorAll('.cal-cell[data-date]').forEach(btn => {
-        btn.addEventListener('click', () => { state.activeDate = btn.dataset.date; loadTimeline(); });
+        btn.addEventListener('click', () => {
+          state.activeDate = btn.dataset.date;
+          loadTimeline();
+          if (window.innerWidth <= 960) setTimelineMobilePane('feed');
+        });
       });
     }
 
@@ -3475,9 +3527,13 @@
       const newCount = state.analystMessages.length;
       el.dataset.msgCount = String(newCount);
 
-      // Parked Reading Mode (aim-analyst North Star): stay parked unless forceScroll or Auto-Scroll ON (and already near bottom)
-      if (opts.forceScroll || (prevCount === 0 && newCount > 0) || (state.analystAutoScroll && wasNearBottom)) {
+      // Parked Reading Mode (aim-analyst North Star): land at latest message on first visible render, stay parked when reading up
+      const isVisible = el.clientHeight > 0;
+      const shouldInitialScroll = isVisible && !state.analystInitialScrolled && newCount > 0;
+      if (opts.forceScroll || shouldInitialScroll || (state.analystAutoScroll && wasNearBottom)) {
+        if (isVisible && newCount > 0) state.analystInitialScrolled = true;
         el.scrollTop = el.scrollHeight;
+        requestAnimationFrame(() => { el.scrollTop = el.scrollHeight; updateHopBottomBtn(); });
         state.analystUnreadBelow = false;
       } else {
         el.scrollTop = prevScrollTop;

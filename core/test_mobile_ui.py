@@ -84,7 +84,33 @@ class TestMobileFirstUI(unittest.TestCase):
         self.assertRegex(self.html, r'<textarea[^>]+id="analystInput"')
         self.assertIn("function autoResizeAnalystInput(", self.html)
         self.assertIn("input, select, textarea { font-size: 16px !important; }", self.html)
-        self.assertIn("overflow-x: hidden;", self.html)
+        self.assertIn("overflow-x: clip;", self.html)
+
+    def test_no_scroll_locking_overflow_hidden_on_html_or_body(self):
+        """Regression guard for Issue #67: html/body MUST NOT set overflow-x: hidden (breaks mobile touch scroll)."""
+        style_m = re.search(r"<style>([\s\S]*?)</style>", self.html)
+        self.assertIsNotNone(style_m)
+        css = style_m.group(1)
+        html_m = re.search(r"html\s*\{([^}]*)\}", css)
+        body_m = re.search(r"body\s*\{([^}]*)\}", css)
+        self.assertIsNotNone(html_m)
+        self.assertIsNotNone(body_m)
+        self.assertNotIn("overflow-x: hidden", html_m.group(1))
+        self.assertNotIn("overflow-x: hidden", body_m.group(1))
+        self.assertNotIn("overscroll-behavior-y: none", html_m.group(1))
+        self.assertNotIn("overscroll-behavior-y: none", body_m.group(1))
+
+    def test_mobile_first_timeline_schedule_and_unsqashed_macros(self):
+        for token in (
+            'id="timelineMobileSubtabs"',
+            'id="scheduleMobileSubtabs"',
+            "function setTimelineMobilePane(",
+            "function setScheduleMobilePane(",
+            "min-height: 38px;",
+            "flex-shrink: 0;",
+            "grid-template-columns: repeat(2, 1fr) !important;",
+        ):
+            self.assertIn(token, self.html, f"Missing Issue #67 mobile layout token: {token}")
 
     def test_mobile_sidebar_fixed_rule_comes_after_desktop_sticky_rule(self):
         """Regression guard for Issue #66: mobile @media fixed drawer MUST come after base .sidebar sticky."""
