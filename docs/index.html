@@ -174,8 +174,18 @@
       background-attachment: fixed;
       color: var(--text-primary);
       min-height: 100vh;
+      min-height: var(--vv-height, 100dvh);
       line-height: 1.5;
       -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
+      overscroll-behavior-y: none;
+    }
+    html {
+      --vv-height: 100dvh;
+      --vv-top: 0px;
+      --vh: 1vh;
+      overflow-x: hidden;
+      overscroll-behavior-y: none;
     }
 
     /* AIM-Analyst Refractive Glass Frame */
@@ -225,12 +235,26 @@
       display: grid;
       grid-template-columns: 260px 1fr;
       min-height: 100vh;
+      min-height: var(--vv-height, 100dvh);
     }
+    .sidebar-backdrop {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 55;
+      background: rgba(0, 0, 0, 0.62);
+      backdrop-filter: blur(4px);
+      -webkit-backdrop-filter: blur(4px);
+    }
+    .sidebar-backdrop.open { display: block; }
     @media (max-width: 960px) {
       .app-shell { grid-template-columns: 1fr; }
       .sidebar {
-        position: fixed; left: -280px; top: 0; bottom: 0; width: 268px; z-index: 60;
-        transition: left 0.2s ease;
+        position: fixed; left: -290px; top: 0; bottom: 0; width: min(286px, 84vw); z-index: 60;
+        height: 100dvh;
+        padding-top: calc(14px + env(safe-area-inset-top));
+        padding-bottom: calc(16px + env(safe-area-inset-bottom));
+        transition: left 0.2s cubic-bezier(0.22, 1, 0.36, 1);
       }
       .sidebar.open { left: 0; box-shadow: var(--shadow-float); }
       .mobile-menu-btn { display: inline-flex !important; }
@@ -567,20 +591,90 @@
       font-size: 13px; line-height: 1.6;
     }
 
-    /* AI Office Manager / Analyst Tab & Mobile PWA Shell (Issue #58) */
+    /* AI Office Manager / Analyst Tab & Mobile-First PWA Shell (Issues #58, #62) */
+    .analyst-mobile-subtabs {
+      display: none;
+      gap: 6px;
+      margin-bottom: 10px;
+      padding: 4px;
+      border-radius: 10px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-hairline);
+    }
+    .analyst-subtab-btn {
+      flex: 1;
+      min-height: 38px;
+      border: 1px solid transparent;
+      border-radius: 8px;
+      background: transparent;
+      color: var(--text-secondary);
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      transition: all 0.14s ease;
+    }
+    .analyst-subtab-btn.active {
+      background: var(--bg-card-active);
+      border-color: rgba(var(--accent-rgb), 0.38);
+      color: var(--accent);
+    }
     .split-analyst { display: grid; grid-template-columns: 300px 1fr; gap: 18px; align-items: start; }
-    @media (max-width: 1060px) { .split-analyst { grid-template-columns: 1fr; } }
-    .analyst-shell { display: flex; flex-direction: column; min-height: 70vh; max-height: 78vh; }
-    .analyst-macros { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+    .analyst-side-col { min-width: 0; }
+    .analyst-shell { display: flex; flex-direction: column; min-height: 70vh; max-height: 78vh; min-width: 0; position: relative; }
+    .analyst-macros {
+      display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px;
+    }
+    .analyst-stream-wrap {
+      position: relative;
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      margin-bottom: 8px;
+    }
     .analyst-stream {
-      flex: 1; overflow-y: auto; padding: 12px; border-radius: 11px;
+      flex: 1; min-height: 0; overflow-y: auto; padding: 12px; border-radius: 11px;
       background: var(--bg-input); border: 1px solid var(--border-hairline);
-      display: flex; flex-direction: column; gap: 12px; margin-bottom: 12px;
+      display: flex; flex-direction: column; gap: 12px;
+      -webkit-overflow-scrolling: touch;
+      overscroll-behavior-y: contain;
+    }
+    .hop-bottom-btn {
+      position: absolute;
+      right: 12px;
+      bottom: 12px;
+      z-index: 15;
+      width: 40px;
+      height: 40px;
+      border-radius: 999px;
+      border: 1px solid rgba(var(--accent-rgb), 0.55);
+      background: var(--bg-popover);
+      color: var(--accent);
+      box-shadow: var(--shadow-float);
+      font-size: 16px;
+      font-weight: 800;
+      cursor: pointer;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      transition: transform 0.14s ease, background 0.14s ease;
+    }
+    .hop-bottom-btn.visible { display: inline-flex; }
+    .hop-bottom-btn.has-unread {
+      background: var(--accent);
+      color: var(--accent-fg);
+      animation: ldPulse 1.8s ease infinite;
     }
     .chat-msg {
       padding: 12px 14px; border-radius: 11px; border: 1px solid var(--border-hairline);
-      background: var(--bg-elevated); max-width: 92%;
+      background: var(--bg-elevated); max-width: 92%; word-break: break-word; overflow-wrap: anywhere;
     }
+    .chat-msg .guide-body table { display: block; overflow-x: auto; max-width: 100%; -webkit-overflow-scrolling: touch; }
     .chat-msg.role-user {
       align-self: flex-end; background: var(--bg-card-active);
       border-color: rgba(var(--accent-rgb), 0.35);
@@ -601,47 +695,154 @@
       background: rgba(251, 191, 36, 0.08); border: 1px solid rgba(251, 191, 36, 0.38);
     }
     .approval-card-title { font-family: var(--font-mono); font-size: 11px; font-weight: 700; color: var(--accent-amber); margin-bottom: 5px; }
-    .analyst-composer-wrap { position: relative; }
+    .analyst-composer-wrap { position: relative; flex-shrink: 0; }
     .slash-menu {
       position: absolute; left: 0; right: 0; bottom: calc(100% + 6px); z-index: 40;
       background: var(--bg-popover); border: 1px solid var(--border-strong); border-radius: 10px;
       box-shadow: var(--shadow-float); padding: 6px; display: none;
+      max-height: 220px; overflow-y: auto;
     }
     .slash-menu.open { display: block; }
     .slash-item {
-      display: flex; justify-content: space-between; gap: 10px; padding: 7px 10px;
-      border-radius: 7px; cursor: pointer; font-size: 12.5px;
+      display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 9px 10px;
+      border-radius: 7px; cursor: pointer; font-size: 12.5px; min-height: 40px;
     }
     .slash-item:hover { background: var(--bg-card-active); color: var(--accent); }
-    .analyst-composer { display: flex; gap: 8px; align-items: center; }
+    .analyst-composer { display: flex; gap: 8px; align-items: flex-end; }
+    .analyst-composer textarea {
+      flex: 1;
+      resize: none;
+      min-height: 42px;
+      max-height: 124px;
+      line-height: 1.4;
+      padding: 10px 12px;
+      overflow-y: auto;
+    }
     .analyst-status-bar { font-family: var(--font-mono); font-size: 11px; color: var(--accent-secondary); min-height: 16px; margin-bottom: 6px; }
     .thread-row {
-      width: 100%; text-align: left; padding: 8px 10px; border-radius: 8px;
+      width: 100%; text-align: left; padding: 10px 11px; border-radius: 8px;
       border: 1px solid var(--border-hairline); background: var(--bg-subtle);
       color: var(--text-secondary); cursor: pointer; margin-bottom: 6px; font-size: 12px;
     }
     .thread-row.active { border-color: var(--accent); background: var(--bg-card-active); color: var(--accent); }
     .focus-card {
-      padding: 10px 11px; border-radius: 9px; background: var(--bg-elevated);
+      padding: 11px 12px; border-radius: 9px; background: var(--bg-elevated);
       border: 1px solid var(--border-hairline); border-left: 3px solid var(--accent-amber); margin-bottom: 8px;
     }
     .mobile-bottom-nav {
       display: none; position: fixed; left: 0; right: 0; bottom: 0; z-index: 50;
       background: var(--bg-header); backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
       border-top: 1px solid var(--border-hairline);
-      padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
-      grid-template-columns: repeat(4, 1fr); gap: 6px;
+      padding: 6px 6px calc(6px + env(safe-area-inset-bottom));
+      grid-template-columns: repeat(5, 1fr); gap: 4px;
     }
     .mobile-nav-btn {
-      display: flex; flex-direction: column; align-items: center; gap: 2px;
-      padding: 6px 4px; border-radius: 8px; border: 1px solid transparent;
-      background: transparent; color: var(--text-secondary); font-size: 10.5px; font-family: var(--font-mono);
+      position: relative;
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+      min-height: 46px; padding: 5px 2px; border-radius: 9px; border: 1px solid transparent;
+      background: transparent; color: var(--text-secondary); font-size: 10px; font-family: var(--font-mono);
+      cursor: pointer; -webkit-tap-highlight-color: transparent;
     }
+    .mobile-nav-btn svg.ic { width: 17px; height: 17px; }
     .mobile-nav-btn.active { color: var(--accent); background: var(--bg-card-active); border-color: rgba(var(--accent-rgb), 0.3); }
+    .mobile-nav-badge {
+      position: absolute; top: 2px; right: calc(50% - 19px);
+      min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px;
+      background: var(--accent-amber); color: #050505;
+      font-family: var(--font-mono); font-size: 9.5px; font-weight: 800;
+      display: none; align-items: center; justify-content: center;
+    }
+    .mobile-nav-badge.show { display: inline-flex; }
+
     @media (max-width: 960px) {
+      .topbar {
+        height: auto;
+        min-height: 52px;
+        padding: calc(6px + env(safe-area-inset-top)) 12px 6px;
+        gap: 8px;
+      }
+      .topbar .live-beacon,
+      .topbar #quickScheduleBtn,
+      .topbar #refreshBtn .btn-label { display: none; }
+      .topbar .page-title {
+        font-size: 15px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .btn.mobile-menu-btn,
+      .topbar #refreshBtn {
+        min-width: 40px; min-height: 40px; padding: 0 10px;
+      }
+      .content { padding: 12px 12px calc(76px + env(safe-area-inset-bottom)); }
       .mobile-bottom-nav { display: grid; }
-      .content { padding-bottom: 84px; }
-      .analyst-shell { max-height: none; min-height: 62vh; }
+
+      /* Mobile-first A.I.D.A. view: full-height edge-to-edge stage with pane switcher */
+      .analyst-mobile-subtabs { display: flex; }
+      .split-analyst { grid-template-columns: 1fr; gap: 0; }
+      #view-analyst[data-mobile-pane="chat"] .analyst-side-col { display: none; }
+      #view-analyst[data-mobile-pane="focus"] .analyst-shell,
+      #view-analyst[data-mobile-pane="focus"] #analystThreadsPanel { display: none; }
+      #view-analyst[data-mobile-pane="threads"] .analyst-shell,
+      #view-analyst[data-mobile-pane="threads"] #analystFocusPanel { display: none; }
+
+      body.view-is-analyst .content {
+        padding: 8px 8px calc(68px + env(safe-area-inset-bottom));
+      }
+      body.view-is-analyst.mobile-keyboard-open .mobile-bottom-nav { display: none !important; }
+      body.view-is-analyst.mobile-keyboard-open .content {
+        padding-bottom: 6px !important;
+      }
+      .analyst-shell {
+        padding: 10px;
+        margin-bottom: 0;
+        min-height: calc(var(--vv-height, 100dvh) - 182px);
+        max-height: calc(var(--vv-height, 100dvh) - 182px);
+      }
+      body.view-is-analyst.mobile-keyboard-open .analyst-shell {
+        min-height: calc(var(--vv-height, 100dvh) - 116px);
+        max-height: calc(var(--vv-height, 100dvh) - 116px);
+      }
+      .analyst-shell .panel-head { margin-bottom: 6px !important; }
+      .analyst-shell #analystProviderMeta {
+        font-size: 10px !important;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        max-width: 62vw;
+      }
+      .analyst-macros {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        scrollbar-width: none;
+        padding-bottom: 2px;
+        margin-bottom: 8px;
+      }
+      .analyst-macros::-webkit-scrollbar { display: none; }
+      .analyst-macros .chip { flex-shrink: 0; min-height: 34px; padding: 6px 12px; font-size: 12px; }
+      .analyst-stream { padding: 10px; gap: 10px; }
+      .chat-msg { max-width: 96%; padding: 10px 12px; font-size: 14px; }
+      .analyst-composer #analystMicBtn,
+      .analyst-composer #analystSendBtn {
+        min-width: 44px; min-height: 44px;
+      }
+      .toast { bottom: calc(74px + env(safe-area-inset-bottom)); left: 12px; right: 12px; text-align: center; }
+    }
+
+    @media (max-width: 768px) {
+      input, select, textarea { font-size: 16px !important; }
+      .panel { padding: 14px; }
+      .panel-head { flex-wrap: wrap; gap: 8px; }
+      .call-audio-player { min-width: 0; width: 100%; max-width: 100%; }
+      #inlineFilter { width: 100% !important; }
+      .modal-box {
+        width: calc(100vw - 20px) !important;
+        max-height: calc(var(--vv-height, 100dvh) - 24px);
+        overflow-y: auto;
+      }
+      .focus-card .btn-sm { min-height: 38px; padding: 6px 12px; font-size: 12px; }
     }
 
     /* MMS Visual Context Card (locomo-v2) */
@@ -880,21 +1081,22 @@
         </div>
       </div>
     </aside>
+    <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
 
     <!-- MAIN WORKSPACE -->
     <div class="main-col">
       <header class="topbar">
         <div class="topbar-left">
-          <button class="btn btn-sm mobile-menu-btn" id="mobileMenuBtn">
+          <button class="btn btn-sm mobile-menu-btn" id="mobileMenuBtn" aria-label="Open menu">
             <svg class="ic" viewBox="0 0 24 24"><line x1="4" x2="20" y1="6" y2="6"/><line x1="4" x2="20" y1="12" y2="12"/><line x1="4" x2="20" y1="18" y2="18"/></svg>
           </button>
           <span class="page-title" id="topbarTitle">Command Cockpit</span>
           <span class="live-beacon" id="liveBeacon"><span class="beacon-dot"></span> <span id="liveBeaconLabel">LIVE SYNC</span></span>
         </div>
         <div class="topbar-right">
-          <button class="btn" id="refreshBtn" title="Refresh all live telemetry">
+          <button class="btn" id="refreshBtn" title="Refresh all live telemetry" aria-label="Refresh">
             <svg class="ic" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
-            Refresh
+            <span class="btn-label">Refresh</span>
           </button>
           <button class="btn btn-primary" id="quickScheduleBtn">
             <svg class="ic" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
@@ -970,11 +1172,16 @@
           </div>
         </section>
 
-        <!-- 1b. AI OFFICE MANAGER / ANALYST (Issue #58) -->
-        <section id="view-analyst" class="view">
+        <!-- 1b. AI OFFICE MANAGER / ANALYST (Issues #58, #62) -->
+        <section id="view-analyst" class="view" data-mobile-pane="chat">
+          <div class="analyst-mobile-subtabs" id="analystMobileSubtabs" role="tablist">
+            <button class="analyst-subtab-btn active" data-analyst-pane="chat" type="button">Chat</button>
+            <button class="analyst-subtab-btn" data-analyst-pane="focus" type="button">Focus <span class="nav-badge" id="mobileSubFocusBadge">0</span></button>
+            <button class="analyst-subtab-btn" data-analyst-pane="threads" type="button">Threads</button>
+          </div>
           <div class="split-analyst">
-            <div>
-              <div class="panel">
+            <div class="analyst-side-col">
+              <div class="panel" id="analystThreadsPanel">
                 <div class="panel-head" style="margin-bottom:8px">
                   <span class="panel-title">Baton-Relay Threads</span>
                   <button class="btn btn-sm btn-primary" id="analystNewThreadBtn" type="button">+ New Gen</button>
@@ -986,7 +1193,7 @@
                 <div id="analystThreadList" style="max-height:220px;overflow-y:auto"></div>
               </div>
 
-              <div class="panel">
+              <div class="panel" id="analystFocusPanel">
                 <div class="panel-head" style="margin-bottom:8px">
                   <span class="panel-title">Focus Queue <span class="nav-badge" id="focusOpenBadge">0</span></span>
                   <div style="display:flex;gap:5px">
@@ -1003,11 +1210,14 @@
 
             <div class="panel analyst-shell">
               <div class="panel-head" style="margin-bottom:10px">
-                <div>
+                <div style="min-width:0">
                   <span class="panel-title" id="analystPanelTitle">AI Office Manager (Scoped :8767 MCP)</span>
                   <div class="muted" id="analystProviderMeta" style="font-family:var(--font-mono);font-size:11px;margin-top:3px">Connecting to Analyst engine...</div>
                 </div>
                 <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+                  <label class="rem-pill" style="padding:4px 8px;font-size:11px" title="Parked Reading Mode: off by default so long replies stay still while reading">
+                    <input type="checkbox" id="analystAutoScroll" /> Auto-Scroll
+                  </label>
                   <label class="rem-pill" style="padding:4px 8px;font-size:11px">
                     <input type="checkbox" id="analystAutoSpeak" /> Auto-Speak 🔊
                   </label>
@@ -1015,14 +1225,17 @@
               </div>
 
               <div class="analyst-macros" id="analystMacros"></div>
-              <div class="analyst-stream" id="analystStream"></div>
+              <div class="analyst-stream-wrap">
+                <div class="analyst-stream" id="analystStream"></div>
+                <button class="hop-bottom-btn" id="analystHopBottomBtn" type="button" title="Jump to latest reply" aria-label="Jump to bottom">↓</button>
+              </div>
               <div class="analyst-status-bar" id="analystStatusBar"></div>
 
               <div class="analyst-composer-wrap">
                 <div class="slash-menu" id="analystSlashMenu"></div>
                 <form class="analyst-composer" id="analystForm">
-                  <button class="btn btn-sm" id="analystMicBtn" type="button" title="Voice Dictation (Web Speech API)">🎤</button>
-                  <input id="analystInput" placeholder="Ask your AI Office Manager or type / for commands (/briefing, /signals, /schedule)..." autocomplete="off" />
+                  <button class="btn btn-sm" id="analystMicBtn" type="button" title="Voice Dictation (Web Speech API)" aria-label="Voice dictation">🎤</button>
+                  <textarea id="analystInput" rows="1" placeholder="Ask your AI Office Manager or type / for commands (/briefing, /signals, /schedule)..." autocomplete="off"></textarea>
                   <button class="btn btn-primary" id="analystSendBtn" type="submit">Send</button>
                 </form>
               </div>
@@ -1502,12 +1715,29 @@
     </div>
   </div>
 
-  <!-- MOBILE PWA BOTTOM NAVIGATION -->
-  <nav class="mobile-bottom-nav" id="mobileBottomNav">
-    <button class="mobile-nav-btn active" data-mobile-view="view-cockpit" type="button">Cockpit</button>
-    <button class="mobile-nav-btn" id="mobileAnalystBtn" data-mobile-view="view-analyst" type="button">Office AI</button>
-    <button class="mobile-nav-btn" data-mobile-view="view-timeline" type="button">Timeline</button>
-    <button class="mobile-nav-btn" data-mobile-view="view-schedule" type="button">Schedule</button>
+  <!-- MOBILE PWA BOTTOM NAVIGATION (5-Tab aim-connect Thumb Bar, Issue #62) -->
+  <nav class="mobile-bottom-nav" id="mobileBottomNav" aria-label="Mobile Navigation">
+    <button class="mobile-nav-btn" id="mobileAnalystBtn" data-mobile-view="view-analyst" data-mobile-pane="chat" type="button">
+      <svg class="ic" viewBox="0 0 24 24"><path d="M12 3l1.9 5.8L20 10l-6.1 1.2L12 17l-1.9-5.8L4 10l6.1-1.2L12 3z"/></svg>
+      <span id="mobileAnalystLabel">Office AI</span>
+    </button>
+    <button class="mobile-nav-btn" id="mobileFocusBtn" data-mobile-view="view-analyst" data-mobile-pane="focus" type="button">
+      <svg class="ic" viewBox="0 0 24 24"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+      <span>Focus</span>
+      <span class="mobile-nav-badge" id="mobileFocusBadge">0</span>
+    </button>
+    <button class="mobile-nav-btn" data-mobile-view="view-timeline" type="button">
+      <svg class="ic" viewBox="0 0 24 24"><path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/></svg>
+      <span>Timeline</span>
+    </button>
+    <button class="mobile-nav-btn" data-mobile-view="view-schedule" type="button">
+      <svg class="ic" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+      <span>Schedule</span>
+    </button>
+    <button class="mobile-nav-btn" id="mobileMoreBtn" data-mobile-more="1" type="button">
+      <svg class="ic" viewBox="0 0 24 24"><line x1="4" x2="20" y1="6" y2="6"/><line x1="4" x2="20" y1="12" y2="12"/><line x1="4" x2="20" y1="18" y2="18"/></svg>
+      <span>More</span>
+    </button>
   </nav>
 
   <div class="toast" id="toast"></div>
@@ -1854,7 +2084,63 @@
       analystPersona: { name: 'AI Office Manager', subtitle: 'Sovereign Exocortex Assistant', assignees: ['operator'] },
       focusAssigneeFilter: '',
       mobileNavCooldownUntil: 0,
+      analystMobilePane: 'chat',
+      analystAutoScroll: (() => { try { return localStorage.getItem('aim_analyst_autoscroll') === '1'; } catch { return false; } })(),
+      analystUnreadBelow: false,
+      mobileBaselineHeight: 0,
     };
+
+    // --- Mobile Viewport & Soft-Keyboard Engine (ported from aim-connect mobileViewportUtils.js, Issue #62) ---
+    function isTextInputElement(el) {
+      if (!el || typeof el !== 'object') return false;
+      const tag = String(el.tagName || '').toUpperCase();
+      if (tag === 'TEXTAREA' || tag === 'SELECT') return true;
+      if (tag === 'INPUT') {
+        const t = String(el.type || 'text').toLowerCase();
+        return !['button', 'submit', 'reset', 'checkbox', 'radio', 'file', 'image', 'range', 'color'].includes(t);
+      }
+      return Boolean(el.isContentEditable);
+    }
+
+    function computeMobileViewportState({ innerWidth = 0, innerHeight = 0, baselineHeight = 0, visualViewport = null, activeElementIsInput = false } = {}) {
+      const w = Number.isFinite(Number(innerWidth)) ? Math.max(0, Math.round(Number(innerWidth))) : 0;
+      const ih = Number.isFinite(Number(innerHeight)) ? Math.max(0, Math.round(Number(innerHeight))) : 0;
+      const rawVvH = Number(visualViewport && visualViewport.height);
+      const vvHeight = Number.isFinite(rawVvH) && rawVvH > 0 ? Math.round(rawVvH) : ih;
+      const rawTop = Number(visualViewport && visualViewport.offsetTop);
+      const vvTop = Number.isFinite(rawTop) && rawTop > 0 ? Math.round(rawTop) : 0;
+      const isMobile = w > 0 && w <= 768;
+      const baseH = Math.max(ih, Number.isFinite(Number(baselineHeight)) ? Math.round(Number(baselineHeight)) : 0);
+      const heightShrink = baseH > 0 && vvHeight > 0 ? baseH - vvHeight : 0;
+      const keyboardOpen = Boolean(isMobile && activeElementIsInput && (heightShrink >= 100 || vvTop >= 40));
+      return { vvHeight, vvTop, vhPx: vvHeight > 0 ? vvHeight * 0.01 : 0, isMobile, keyboardOpen };
+    }
+
+    function syncMobileViewport() {
+      const ih = window.innerHeight || 0;
+      if (ih > state.mobileBaselineHeight) state.mobileBaselineHeight = ih;
+      const vp = computeMobileViewportState({
+        innerWidth: window.innerWidth || 0,
+        innerHeight: ih,
+        baselineHeight: state.mobileBaselineHeight,
+        visualViewport: window.visualViewport || null,
+        activeElementIsInput: isTextInputElement(document.activeElement),
+      });
+      if (vp.vvHeight > 0) {
+        document.documentElement.style.setProperty('--vv-height', `${vp.vvHeight}px`);
+        document.documentElement.style.setProperty('--vh', `${vp.vhPx}px`);
+      }
+      document.documentElement.style.setProperty('--vv-top', `${vp.vvTop}px`);
+      document.body.classList.toggle('is-mobile', vp.isMobile);
+      document.body.classList.toggle('mobile-keyboard-open', vp.keyboardOpen);
+    }
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('resize', syncMobileViewport);
+      window.visualViewport.addEventListener('scroll', syncMobileViewport);
+    }
+    window.addEventListener('resize', () => { state.mobileBaselineHeight = 0; syncMobileViewport(); });
+    document.addEventListener('focusin', () => setTimeout(syncMobileViewport, 60));
+    syncMobileViewport();
 
     function hashColor(key) {
       let h = 3724;
@@ -1906,32 +2192,92 @@
       });
     });
 
+    // Sidebar Drawer & Backdrop Helper
+    function toggleSidebar(forceOpen) {
+      const sb = document.getElementById('sidebar');
+      const bd = document.getElementById('sidebarBackdrop');
+      if (!sb) return;
+      const willOpen = typeof forceOpen === 'boolean' ? forceOpen : !sb.classList.contains('open');
+      sb.classList.toggle('open', willOpen);
+      if (bd) bd.classList.toggle('open', willOpen);
+    }
+
+    function setAnalystMobilePane(pane) {
+      const valid = ['chat', 'focus', 'threads'].includes(pane) ? pane : 'chat';
+      state.analystMobilePane = valid;
+      const sec = document.getElementById('view-analyst');
+      if (sec) sec.setAttribute('data-mobile-pane', valid);
+      document.querySelectorAll('.analyst-subtab-btn[data-analyst-pane]').forEach(b => {
+        b.classList.toggle('active', b.dataset.analystPane === valid);
+      });
+      // Sync bottom nav active state between Office AI (chat/threads) and Focus
+      if (sec && sec.classList.contains('active')) {
+        document.querySelectorAll('.mobile-nav-btn[data-mobile-view]').forEach(b => {
+          const isAnalystBtn = b.dataset.mobileView === 'view-analyst';
+          if (isAnalystBtn && b.dataset.mobilePane === 'focus') {
+            b.classList.toggle('active', valid === 'focus');
+          } else if (isAnalystBtn) {
+            b.classList.toggle('active', valid !== 'focus');
+          } else {
+            b.classList.remove('active');
+          }
+        });
+      }
+      if (valid === 'focus') loadConciergeFocusQueue();
+      if (valid === 'threads') renderAnalystThreads();
+    }
+
     // View Switching (with iPhone keyboard ghost-click cooldown shield)
-    window.switchView = (viewId) => {
+    window.switchView = (viewId, opts = {}) => {
       document.querySelectorAll('.nav-item[data-view]').forEach(b => b.classList.toggle('active', b.dataset.view === viewId));
-      document.querySelectorAll('.mobile-nav-btn[data-mobile-view]').forEach(b => b.classList.toggle('active', b.dataset.mobileView === viewId));
+      document.querySelectorAll('.mobile-nav-btn[data-mobile-view]').forEach(b => {
+        if (viewId === 'view-analyst') {
+          const pane = opts.mobilePane || state.analystMobilePane || 'chat';
+          if (b.dataset.mobileView === 'view-analyst' && b.dataset.mobilePane === 'focus') {
+            b.classList.toggle('active', pane === 'focus');
+          } else if (b.dataset.mobileView === 'view-analyst') {
+            b.classList.toggle('active', pane !== 'focus');
+          } else {
+            b.classList.remove('active');
+          }
+        } else {
+          b.classList.toggle('active', b.dataset.mobileView === viewId);
+        }
+      });
       document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === viewId));
+      document.body.classList.toggle('view-is-analyst', viewId === 'view-analyst');
       document.getElementById('topbarTitle').textContent = VIEW_TITLES[viewId] || 'A.I.M. Calendar';
-      document.getElementById('sidebar').classList.remove('open');
+      toggleSidebar(false);
       if (viewId === 'view-schedule' && state.gcalAccounts.length) loadSchedule();
       if (viewId === 'view-analyst') {
+        if (opts.mobilePane) setAnalystMobilePane(opts.mobilePane);
         loadAnalystBootstrap();
         loadConciergeFocusQueue();
       }
+      syncMobileViewport();
     };
     document.querySelectorAll('.nav-item[data-view]').forEach(b => b.addEventListener('click', () => switchView(b.dataset.view)));
+    document.querySelectorAll('.analyst-subtab-btn[data-analyst-pane]').forEach(b => {
+      b.addEventListener('click', () => setAnalystMobilePane(b.dataset.analystPane));
+    });
     document.querySelectorAll('.mobile-nav-btn[data-mobile-view]').forEach(b => {
       b.addEventListener('click', (e) => {
         if (Date.now() < state.mobileNavCooldownUntil) { e.preventDefault(); return; }
-        switchView(b.dataset.mobileView);
+        switchView(b.dataset.mobileView, { mobilePane: b.dataset.mobilePane || undefined });
       });
     });
+    document.getElementById('mobileMoreBtn')?.addEventListener('click', (e) => {
+      if (Date.now() < state.mobileNavCooldownUntil) { e.preventDefault(); return; }
+      toggleSidebar();
+    });
+    document.getElementById('sidebarBackdrop')?.addEventListener('click', () => toggleSidebar(false));
     document.addEventListener('focusout', (e) => {
       if (e.target && ['INPUT', 'TEXTAREA'].includes(e.target.tagName)) {
         state.mobileNavCooldownUntil = Date.now() + 450;
       }
+      setTimeout(syncMobileViewport, 120);
     });
-    document.getElementById('mobileMenuBtn').addEventListener('click', () => document.getElementById('sidebar').classList.toggle('open'));
+    document.getElementById('mobileMenuBtn').addEventListener('click', () => toggleSidebar());
     document.getElementById('quickScheduleBtn').addEventListener('click', () => {
       switchView('view-schedule');
       document.getElementById('evTitle').focus();
@@ -3013,6 +3359,7 @@
           const inp = document.getElementById('analystInput');
           if (p.endsWith(' ')) {
             inp.value = p;
+            autoResizeAnalystInput();
             inp.focus();
           } else {
             sendAnalystPrompt(p);
@@ -3021,11 +3368,51 @@
       });
     }
 
-    function renderAnalystMessages() {
+    function isStreamNearBottom(el, thresholdPx = 48) {
+      if (!el) return true;
+      return (el.scrollHeight - el.scrollTop - el.clientHeight) <= thresholdPx;
+    }
+
+    function updateHopBottomBtn() {
+      const el = document.getElementById('analystStream');
+      const btn = document.getElementById('analystHopBottomBtn');
+      if (!el || !btn) return;
+      const nearBottom = isStreamNearBottom(el, 56);
+      if (nearBottom) state.analystUnreadBelow = false;
+      const show = !nearBottom && el.scrollHeight > el.clientHeight + 40;
+      btn.classList.toggle('visible', show);
+      btn.classList.toggle('has-unread', show && state.analystUnreadBelow);
+    }
+
+    function scrollAnalystToBottom(smooth = true) {
       const el = document.getElementById('analystStream');
       if (!el) return;
+      state.analystUnreadBelow = false;
+      if (typeof el.scrollTo === 'function') {
+        el.scrollTo({ top: el.scrollHeight, behavior: smooth ? 'smooth' : 'auto' });
+      } else {
+        el.scrollTop = el.scrollHeight;
+      }
+      updateHopBottomBtn();
+    }
+
+    function autoResizeAnalystInput() {
+      const inp = document.getElementById('analystInput');
+      if (!inp) return;
+      inp.style.height = 'auto';
+      inp.style.height = `${Math.min(124, Math.max(42, inp.scrollHeight))}px`;
+    }
+
+    function renderAnalystMessages(opts = {}) {
+      const el = document.getElementById('analystStream');
+      if (!el) return;
+      const prevScrollTop = el.scrollTop;
+      const wasNearBottom = isStreamNearBottom(el, 64);
+      const prevCount = Number(el.dataset.msgCount || 0);
       if (!state.analystMessages || !state.analystMessages.length) {
+        el.dataset.msgCount = '0';
         el.innerHTML = `<div class="muted" style="padding:16px">Ask your AI Office Manager anything — or tap a Macro Pill above (try <code>/briefing</code> or <code>/signals</code>).</div>`;
+        updateHopBottomBtn();
         return;
       }
       el.innerHTML = state.analystMessages.map((m, idx) => {
@@ -3070,7 +3457,18 @@
           </div>
         `;
       }).join('');
-      el.scrollTop = el.scrollHeight;
+      const newCount = state.analystMessages.length;
+      el.dataset.msgCount = String(newCount);
+
+      // Parked Reading Mode (aim-analyst North Star): stay parked unless forceScroll or Auto-Scroll ON (and already near bottom)
+      if (opts.forceScroll || (prevCount === 0 && newCount > 0) || (state.analystAutoScroll && wasNearBottom)) {
+        el.scrollTop = el.scrollHeight;
+        state.analystUnreadBelow = false;
+      } else {
+        el.scrollTop = prevScrollTop;
+        if (newCount > prevCount) state.analystUnreadBelow = true;
+      }
+      updateHopBottomBtn();
     }
 
     window.speakAnalystText = async (msgIdx) => {
@@ -3129,7 +3527,8 @@
         const data = await api(`/api/analyst/threads/${encodeURIComponent(threadId)}`);
         state.analystMessages = data.messages || [];
         renderAnalystThreads();
-        renderAnalystMessages();
+        renderAnalystMessages({ forceScroll: true });
+        if (window.innerWidth <= 960) setAnalystMobilePane('chat');
       } catch (err) { showToast(err.message, true); }
     };
 
@@ -3140,8 +3539,8 @@
       VIEW_TITLES['view-analyst'] = pname;
       const navLbl = document.getElementById('navAnalystLabel');
       if (navLbl) navLbl.textContent = pname;
-      const mobBtn = document.getElementById('mobileAnalystBtn');
-      if (mobBtn) mobBtn.textContent = pname.length <= 10 ? pname : 'Office AI';
+      const mobLbl = document.getElementById('mobileAnalystLabel');
+      if (mobLbl) mobLbl.textContent = pname.length <= 10 ? pname : 'Office AI';
       const panelTitle = document.getElementById('analystPanelTitle');
       if (panelTitle) panelTitle.textContent = `${pname} — ${persona.subtitle || 'Scoped :8767 MCP'}`;
       const inp = document.getElementById('analystInput');
@@ -3185,6 +3584,15 @@
         const badge = document.getElementById('navAnalystBadge');
         if (badge && typeof data.open_reminders_count === 'number') {
           badge.textContent = data.open_reminders_count > 0 ? String(data.open_reminders_count) : 'AI';
+        }
+        if (typeof data.open_reminders_count === 'number') {
+          const mobB = document.getElementById('mobileFocusBadge');
+          if (mobB) {
+            mobB.textContent = String(data.open_reminders_count);
+            mobB.classList.toggle('show', data.open_reminders_count > 0);
+          }
+          const subB = document.getElementById('mobileSubFocusBadge');
+          if (subB) subB.textContent = String(data.open_reminders_count);
         }
 
         const prov = data.provider || {};
@@ -3254,7 +3662,7 @@
       try { sessionStorage.setItem('aim_analyst_active_turn', turnId); } catch {}
 
       state.analystMessages.push({ role: 'user', content: cleaned, gen_number: 1 });
-      renderAnalystMessages();
+      renderAnalystMessages({ forceScroll: true });
       bar.textContent = 'Dispatching to AI Office Manager...';
 
       try {
@@ -3349,6 +3757,13 @@
         const rems = data.reminders || [];
         const badge = document.getElementById('focusOpenBadge');
         if (badge) badge.textContent = String(rems.length);
+        const subBadge = document.getElementById('mobileSubFocusBadge');
+        if (subBadge) subBadge.textContent = String(rems.length);
+        const mobBadge = document.getElementById('mobileFocusBadge');
+        if (mobBadge) {
+          mobBadge.textContent = String(rems.length);
+          mobBadge.classList.toggle('show', rems.length > 0);
+        }
         const navBadge = document.getElementById('navAnalystBadge');
         if (navBadge) navBadge.textContent = rems.length > 0 ? String(rems.length) : 'AI';
         if (!rems.length) {
@@ -3432,16 +3847,38 @@
       } catch (err) { showToast(err.message, true); }
     });
 
+    const autoScrollCb = document.getElementById('analystAutoScroll');
+    if (autoScrollCb) {
+      autoScrollCb.checked = Boolean(state.analystAutoScroll);
+      autoScrollCb.addEventListener('change', () => {
+        state.analystAutoScroll = Boolean(autoScrollCb.checked);
+        try { localStorage.setItem('aim_analyst_autoscroll', state.analystAutoScroll ? '1' : '0'); } catch {}
+        if (state.analystAutoScroll) scrollAnalystToBottom(true);
+      });
+    }
+    document.getElementById('analystStream')?.addEventListener('scroll', updateHopBottomBtn, { passive: true });
+    document.getElementById('analystHopBottomBtn')?.addEventListener('click', () => scrollAnalystToBottom(true));
+
     document.getElementById('analystForm')?.addEventListener('submit', (e) => {
       e.preventDefault();
       const inp = document.getElementById('analystInput');
       const val = inp.value;
       inp.value = '';
+      autoResizeAnalystInput();
       document.getElementById('analystSlashMenu')?.classList.remove('open');
       sendAnalystPrompt(val);
     });
 
+    document.getElementById('analystInput')?.addEventListener('keydown', (e) => {
+      // Desktop: Enter submits, Shift+Enter inserts newline; Mobile: allow multiline cleanly via Enter
+      if (e.key === 'Enter' && !e.shiftKey && window.innerWidth > 768) {
+        e.preventDefault();
+        document.getElementById('analystForm')?.requestSubmit();
+      }
+    });
+
     document.getElementById('analystInput')?.addEventListener('input', (e) => {
+      autoResizeAnalystInput();
       const val = e.target.value || '';
       const menu = document.getElementById('analystSlashMenu');
       if (!menu) return;
@@ -3549,6 +3986,8 @@
           cockpit: 'view-cockpit',
           analyst: 'view-analyst',
           office: 'view-analyst',
+          aida: 'view-analyst',
+          focus: 'view-analyst',
           timeline: 'view-timeline',
           schedule: 'view-schedule',
           search: 'view-search',
@@ -3556,14 +3995,17 @@
           onboarding: 'view-control',
           guide: 'view-guide',
         };
-        if (paramView && viewMap[paramView.toLowerCase()]) {
-          switchView(viewMap[paramView.toLowerCase()]);
-        }
         const paramQuery = params.get('q');
         if (paramQuery) {
           switchView('view-search');
           document.getElementById('searchInput').value = paramQuery;
           document.getElementById('searchForm').dispatchEvent(new Event('submit'));
+        } else if (paramView && viewMap[paramView.toLowerCase()]) {
+          const lowV = paramView.toLowerCase();
+          switchView(viewMap[lowV], lowV === 'focus' ? { mobilePane: 'focus' } : {});
+        } else if (window.innerWidth <= 768) {
+          // Mobile-first default entry: open A.I.D.A. / AI Office Manager directly
+          switchView('view-analyst', { mobilePane: 'chat' });
         }
       } catch (err) {
         showToast(`Load error: ${err.message}`, true);
