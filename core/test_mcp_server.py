@@ -100,6 +100,8 @@ class TestAimCalendarMCPServer(unittest.TestCase):
             port=0,
             token=self.token,
             drafts_dir=self.drafts_dir,
+            auth_fail_limit=3,
+            auth_fail_window_seconds=60,
             scope=MCPScope(
                 allowed_sources={"cluster:business", "mailbox:ops", "gcal:work_example.com"},
                 forbidden_sources={"mailbox:personal"},
@@ -403,6 +405,55 @@ class TestAimCalendarMCPServer(unittest.TestCase):
         )
         self.assertEqual(st, 200)
         self.assertTrue(forb_cal["result"]["isError"])
+
+    def test_cors_options_preflight_and_failed_auth_rate_limiting(self):
+        # 1. Allowed browser MCP client origin gets 204 + bounded CORS headers
+        st, hdrs, _ = self._http(
+            "OPTIONS",
+            "/mcp",
+            headers={
+                "Origin": "https://agent.meta.ai",
+                "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": "Authorization, Content-Type",
+            },
+        )
+        self.assertEqual(st, 204)
+        hl = {k.lower(): v for k, v in hdrs.items()}
+        self.assertEqual(hl.get("access-control-allow-origin"), "https://agent.meta.ai")
+        self.assertIn("POST", hl.get("access-control-allow-methods", ""))
+        self.assertIn("Authorization", hl.get("access-control-allow-headers", ""))
+        self.assertIn("Mcp-Session-Id", hl.get("access-control-expose-headers", ""))
+
+        # 2. Untrusted origin gets 204 without Access-Control-Allow-Origin
+        st, hdrs_bad, _ = self._http("OPTIONS", "/mcp", headers={"Origin": "https://evil.example"})
+        self.assertEqual(st, 204)
+        hl_bad = {k.lower(): v for k, v in hdrs_bad.items()}
+        self.assertNotIn("access-control-allow-origin", hl_bad)
+
+        # 3. Repeated failed Bearer auth bursts from one IP trigger 429 + Retry-After
+        attacker_hdrs = {"Authorization": "Bearer wrong-token", "X-Forwarded-For": "203.0.113.42"}
+        for _ in range(3):
+            st, _, _ = self._http("POST", "/mcp", body={"jsonrpc": "2.0", "id": 1, "method": "ping"}, headers=attacker_hdrs)
+            self.assertEqual(st, 401)
+        st, rl_hdrs, rl_data = self._http(
+            "POST",
+            "/mcp",
+            body={"jsonrpc": "2.0", "id": 1, "method": "ping"},
+            headers={"Authorization": f"Bearer {self.token}", "X-Forwarded-For": "203.0.113.42"},
+        )
+        self.assertEqual(st, 429)
+        self.assertEqual(rl_data["error"], "too_many_requests")
+        self.assertIn("retry-after", {k.lower(): v for k, v in rl_hdrs.items()})
+
+        # 4. Separate client IP remains unaffected
+        st, _, ok_data = self._http(
+            "POST",
+            "/mcp",
+            body={"jsonrpc": "2.0", "id": 9, "method": "ping"},
+            headers={"Authorization": f"Bearer {self.token}", "X-Forwarded-For": "203.0.113.99"},
+        )
+        self.assertEqual(st, 200)
+        self.assertEqual(ok_data["id"], 9)
 
 
 if __name__ == "__main__":

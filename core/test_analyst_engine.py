@@ -11,7 +11,7 @@ import threading
 import time
 import unittest
 import urllib.request
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 from core.analyst_engine import AnalystEngine, ScopedMCPBridge, extract_spoken_summary
 from core.mcp_server import MCPConfig, MCPScope, ScopedCalendarMCPBackend
@@ -262,7 +262,7 @@ class TestAnalystEngine(unittest.TestCase):
         self.assertEqual(json.loads(boot_raw)["active_thread"]["gen_number"], 2)
 
         # TTS extracts 🔊 summary cleanly
-        self.assertEqual(extract_spoken_summary("Body\n\n🔊 Hello **Brian**!"), "Hello Brian!")
+        self.assertEqual(extract_spoken_summary("Body\n\n🔊 Hello **Operator**!"), "Hello Operator!")
         st, ctype, tts_raw = self._req(
             "/api/analyst/tts",
             method="POST",
@@ -272,16 +272,17 @@ class TestAnalystEngine(unittest.TestCase):
         self.assertTrue("audio/mpeg" in ctype or "application/json" in ctype)
 
     def test_native_focus_queue_persona_and_signed_lockscreen_api(self):
-        # 1. Customize local persona via API (e.g. A.I.D.A.)
+        # 1. Customize local persona via API (e.g. Office Assistant)
         st, _, prow = self._req(
             "/api/analyst/persona",
             method="POST",
-            body={"name": "A.I.D.A.", "subtitle": "Office Assistant", "assignees": ["Alex", "brian"]},
+            body={"name": "Office Assistant", "subtitle": "Operations Manager", "assignees": ["alex", "operator"]},
         )
         self.assertEqual(st, 200)
         pdata = json.loads(prow)
-        self.assertEqual(pdata["name"], "A.I.D.A.")
-        self.assertEqual(pdata["assignees"], ["Alex", "brian"])
+        self.assertEqual(pdata["name"], "Office Assistant")
+        self.assertEqual(pdata["assignees"], ["alex", "operator"])
+        self.assertNotIn("profile_path", pdata)
 
         # 2. Seed Focus Queue directly from scoped business signals
         st, _, sraw = self._req("/api/reminders/seed", method="POST", body={})
@@ -294,19 +295,74 @@ class TestAnalystEngine(unittest.TestCase):
         st, _, craw = self._req(
             "/api/reminders",
             method="POST",
-            body={"title": "Confirm Friday crew", "phone": "+1-555-0199", "priority": "urgent", "assignee": "Alex"},
+            body={"title": "Confirm Friday crew", "phone": "+1-555-0199", "priority": "urgent", "assignee": "alex"},
         )
         self.assertEqual(st, 201)
         rem_id = json.loads(craw)["reminder"]["id"]
 
-        st, _, lraw = self._req("/api/reminders?assignee=Alex")
+        st, _, lraw = self._req("/api/reminders?assignee=alex")
         self.assertEqual(st, 200)
         self.assertTrue(any(r["id"] == rem_id for r in json.loads(lraw)["reminders"]))
 
         tok = self.analyst.reminders.mint_action_token(rem_id, "done")
-        st, _, araw = self._req(f"/api/reminders/action?token={tok}", method="POST", body={})
-        self.assertEqual(st, 200)
-        self.assertEqual(json.loads(araw)["reminder"]["status"], "DONE")
+        # Signed lock-screen action remains exempt from JSON Content-Type guard for ntfy button taps
+        req_ntfy = urllib.request.Request(
+            f"{self.base_url}/api/reminders/action?token={tok}",
+            data=b"",
+            headers={"Content-Type": "text/plain"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req_ntfy, timeout=5) as resp:
+            self.assertEqual(resp.status, 200)
+            self.assertEqual(json.loads(resp.read())["reminder"]["status"], "DONE")
+
+    def test_persona_profile_path_lfi_blocked_and_server_env_only(self):
+        clean_env = {k: v for k, v in os.environ.items() if k != "AIM_ANALYST_PROFILE_PATH"}
+        with patch.dict(os.environ, clean_env, clear=True):
+            # Attempt arbitrary local file read via POST /api/analyst/persona
+            for bad_target in ("/etc/passwd", self.env_path):
+                st, _, prow = self._req(
+                    "/api/analyst/persona",
+                    method="POST",
+                    body={"name": "Office Bot", "profile_path": bad_target},
+                )
+                self.assertEqual(st, 200)
+                pdata = json.loads(prow)
+                self.assertFalse(pdata["profile_loaded"])
+                self.assertNotIn("profile_path", pdata)
+                sys_prompt = self.analyst.build_system_prompt()
+                self.assertNotIn("root:x:0:0", sys_prompt)
+                self.assertNotIn("AIM_GCAL_1_TOKEN_FILE", sys_prompt)
+
+            # Even if persona.json on disk is tampered with a profile_path, get_persona ignores it
+            with open(self.analyst.persona_path, "w", encoding="utf-8") as pf:
+                json.dump({"name": "Tampered", "profile_path": "/etc/passwd"}, pf)
+            self.assertFalse(self.analyst.get_persona()["profile_loaded"])
+
+            # Server-side AIM_ANALYST_PROFILE_PATH blocks sensitive files (.env / /etc/passwd)
+            self.analyst.env["AIM_ANALYST_PROFILE_PATH"] = self.env_path
+            self.assertFalse(self.analyst.get_persona()["profile_loaded"])
+            self.analyst.env["AIM_ANALYST_PROFILE_PATH"] = "/etc/passwd"
+            self.assertFalse(self.analyst.get_persona()["profile_loaded"])
+
+            # Server-side AIM_ANALYST_PROFILE_PATH loads valid .md profile while hiding path from HTTP API
+            safe_profile = os.path.join(self.test_dir, "operator_profile.md")
+            with open(safe_profile, "w", encoding="utf-8") as spf:
+                spf.write("# Operator Profile\nAlways prioritize urgent callbacks.\n")
+            self.analyst.env["AIM_ANALYST_PROFILE_PATH"] = safe_profile
+            self.assertTrue(self.analyst.get_persona()["profile_loaded"])
+            self.assertIn("Always prioritize urgent callbacks.", self.analyst.build_system_prompt())
+
+            st, _, gp_raw = self._req("/api/analyst/persona")
+            self.assertEqual(st, 200)
+            gp = json.loads(gp_raw)
+            self.assertTrue(gp["profile_loaded"])
+            self.assertNotIn("profile_path", gp)
+            self.assertNotIn(safe_profile, gp_raw.decode("utf-8"))
+
+            st, _, boot_raw = self._req("/api/analyst/bootstrap")
+            self.assertEqual(st, 200)
+            self.assertNotIn("profile_path", json.loads(boot_raw)["persona"])
 
 
 if __name__ == "__main__":

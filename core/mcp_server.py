@@ -4,10 +4,11 @@ A.I.M. Calendar — Hardened Scoped Streamable HTTP MCP Server (Issue #52)
 
 Zero-extra-dependency (Python stdlib ThreadingHTTPServer) Model Context Protocol
 (`2025-03-26` Streamable HTTP) server built directly over `WebUIContext`, designed
-for Muse, Claude Code / Claude Desktop, Cursor, Antigravity, and `offline-assistant`:
+for Muse, Claude Code / Claude Desktop, Cursor, Antigravity, and external MCP clients:
 
 Endpoints:
   - GET / HEAD /health  -> Unauthenticated JSON liveness check
+  - OPTIONS    /mcp     -> Bounded CORS preflight for browser-hosted MCP clients
   - POST       /mcp     -> Authenticated Streamable HTTP JSON-RPC 2.0 endpoint
   - DELETE     /mcp     -> Authenticated session teardown
 
@@ -56,6 +57,13 @@ DEFAULT_MCP_PORT = 8767
 MAX_REQUEST_BYTES = 1 * 1024 * 1024  # 1 MiB JSON-RPC body guard
 SESSION_TTL_SECONDS = 24 * 3600
 LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
+DEFAULT_ALLOWED_CORS_ORIGINS = {
+    "https://agent.meta.ai",
+    "https://claude.ai",
+    "https://chatgpt.com",
+}
+DEFAULT_AUTH_FAIL_LIMIT = 10
+DEFAULT_AUTH_FAIL_WINDOW_SECONDS = 60
 
 
 def _parse_csv_set(raw: Optional[str], *, lower: bool = False) -> Set[str]:
@@ -116,6 +124,9 @@ class MCPConfig:
     drafts_dir: str = ""
     scope: MCPScope = field(default_factory=MCPScope)
     allowed_approvers: Set[str] = field(default_factory=set)
+    allowed_origins: Set[str] = field(default_factory=lambda: set(DEFAULT_ALLOWED_CORS_ORIGINS))
+    auth_fail_limit: int = DEFAULT_AUTH_FAIL_LIMIT
+    auth_fail_window_seconds: int = DEFAULT_AUTH_FAIL_WINDOW_SECONDS
 
     def __post_init__(self) -> None:
         if self.no_auth_local and self.host not in LOOPBACK_HOSTS:
@@ -152,6 +163,10 @@ class MCPConfig:
         approvers = _parse_csv_set(env.get("AIM_MCP_ALLOWED_APPROVERS"), lower=True)
         if not approvers and scope.allowed_calendars:
             approvers = set(scope.allowed_calendars)
+        custom_origins = _parse_csv_set(env.get("AIM_MCP_ALLOWED_ORIGINS"), lower=True)
+        allowed_origins = set(DEFAULT_ALLOWED_CORS_ORIGINS) | custom_origins
+        fail_limit = max(1, int(env.get("AIM_MCP_AUTH_FAIL_LIMIT") or DEFAULT_AUTH_FAIL_LIMIT))
+        fail_window = max(5, int(env.get("AIM_MCP_AUTH_FAIL_WINDOW_SECONDS") or DEFAULT_AUTH_FAIL_WINDOW_SECONDS))
         return cls(
             host=resolved_host,
             port=resolved_port,
@@ -160,6 +175,9 @@ class MCPConfig:
             drafts_dir=drafts_dir,
             scope=scope,
             allowed_approvers=approvers,
+            allowed_origins=allowed_origins,
+            auth_fail_limit=fail_limit,
+            auth_fail_window_seconds=fail_window,
         )
 
 
@@ -772,6 +790,45 @@ class MCPSessionStore:
             return "ok"
 
 
+class AuthRateLimiter:
+    """Thread-safe sliding-window per-IP throttle for repeated failed Bearer auth bursts."""
+
+    def __init__(self, max_failures: int = DEFAULT_AUTH_FAIL_LIMIT, window_seconds: int = DEFAULT_AUTH_FAIL_WINDOW_SECONDS):
+        self._lock = threading.Lock()
+        self._max_failures = max(1, int(max_failures))
+        self._window = max(1, int(window_seconds))
+        self._failures: Dict[str, List[float]] = {}
+
+    def _prune_unlocked(self, ip: str, now: float) -> List[float]:
+        cutoff = now - self._window
+        recent = [ts for ts in self._failures.get(ip, []) if ts > cutoff]
+        if recent:
+            self._failures[ip] = recent
+        else:
+            self._failures.pop(ip, None)
+        return recent
+
+    def is_limited(self, ip: str, *, now: Optional[float] = None) -> Tuple[bool, int]:
+        ts = time.monotonic() if now is None else now
+        with self._lock:
+            recent = self._prune_unlocked(ip, ts)
+            if len(recent) >= self._max_failures:
+                retry_after = max(1, int(self._window - (ts - recent[0])) + 1)
+                return True, retry_after
+            return False, 0
+
+    def record_failure(self, ip: str, *, now: Optional[float] = None) -> None:
+        ts = time.monotonic() if now is None else now
+        with self._lock:
+            recent = self._prune_unlocked(ip, ts)
+            recent.append(ts)
+            self._failures[ip] = recent
+
+    def record_success(self, ip: str) -> None:
+        with self._lock:
+            self._failures.pop(ip, None)
+
+
 class AimCalendarMCPServer(ThreadingHTTPServer):
     allow_reuse_address = True
 
@@ -779,6 +836,10 @@ class AimCalendarMCPServer(ThreadingHTTPServer):
         self.backend = backend
         self.config = config
         self.sessions = MCPSessionStore()
+        self.rate_limiter = AuthRateLimiter(
+            max_failures=config.auth_fail_limit,
+            window_seconds=config.auth_fail_window_seconds,
+        )
         super().__init__(server_address, handler_cls)
 
 
@@ -800,6 +861,43 @@ class MCPRequestHandler(BaseHTTPRequestHandler):
         if os.environ.get("AIM_MCP_VERBOSE", "0") == "1":
             sys.stderr.write(f"[MCP] {self.address_string()} - {format % args}\n")
 
+    def _client_ip(self) -> str:
+        peer = str(self.client_address[0]) if self.client_address else "unknown"
+        if peer in LOOPBACK_HOSTS:
+            cf_ip = (self.headers.get("CF-Connecting-IP") or "").strip()
+            if cf_ip:
+                return cf_ip
+            xff = (self.headers.get("X-Forwarded-For") or "").strip()
+            if xff:
+                return xff.split(",", 1)[0].strip() or peer
+        return peer
+
+    def _cors_headers(self) -> Dict[str, str]:
+        origin = (self.headers.get("Origin") or "").strip()
+        if not origin:
+            return {}
+        cfg: MCPConfig = self.server.config
+        allowed = False
+        try:
+            parsed = urllib.parse.urlparse(origin)
+            if parsed.scheme in ("http", "https") and parsed.hostname:
+                host = parsed.hostname.lower()
+                norm = f"{parsed.scheme.lower()}://{parsed.netloc.lower()}"
+                if host in LOOPBACK_HOSTS or norm in cfg.allowed_origins or "*" in cfg.allowed_origins:
+                    allowed = True
+        except Exception:
+            allowed = False
+        if not allowed:
+            return {"Vary": "Origin"}
+        return {
+            "Access-Control-Allow-Origin": origin,
+            "Access-Control-Allow-Methods": "POST, GET, DELETE, OPTIONS",
+            "Access-Control-Allow-Headers": "Authorization, Content-Type, Mcp-Session-Id, Accept",
+            "Access-Control-Expose-Headers": "Mcp-Session-Id",
+            "Access-Control-Max-Age": "600",
+            "Vary": "Origin",
+        }
+
     def _send_json(self, status_code: int, payload: Any, *, extra_headers: Optional[Dict[str, str]] = None) -> None:
         raw = json.dumps(payload).encode("utf-8")
         self.close_connection = True
@@ -807,7 +905,10 @@ class MCPRequestHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(raw)))
         self.send_header("Connection", "close")
-        for k, v in (extra_headers or {}).items():
+        merged = self._cors_headers()
+        if extra_headers:
+            merged.update(extra_headers)
+        for k, v in merged.items():
             self.send_header(k, v)
         self.end_headers()
         self.wfile.write(raw)
@@ -818,24 +919,45 @@ class MCPRequestHandler(BaseHTTPRequestHandler):
         self.send_response(status_code)
         self.send_header("Content-Length", "0")
         self.send_header("Connection", "close")
-        for k, v in (extra_headers or {}).items():
+        merged = self._cors_headers()
+        if extra_headers:
+            merged.update(extra_headers)
+        for k, v in merged.items():
             self.send_header(k, v)
         self.end_headers()
         self.wfile.flush()
 
     def _authenticate(self) -> Optional[str]:
-        """Verifies fail-closed Bearer auth; returns caller token fingerprint or None after sending error."""
+        """Verifies fail-closed Bearer auth with per-IP failed-attempt throttling."""
         cfg: MCPConfig = self.server.config
         if cfg.no_auth_local and cfg.host in LOOPBACK_HOSTS:
             return _token_fingerprint("local-dev-no-auth")
         if not cfg.token:
             self._send_json(503, {"error": "server_unconfigured", "message": "AIM_MCP_TOKEN is not configured."})
             return None
+        client_ip = self._client_ip()
+        limited, retry_after = self.server.rate_limiter.is_limited(client_ip)
+        if limited:
+            self._send_json(
+                429,
+                {"error": "too_many_requests", "message": "Too many failed authentication attempts. Retry later."},
+                extra_headers={"Retry-After": str(retry_after)},
+            )
+            return None
         supplied = _extract_bearer(self.headers)
         if not supplied or not hmac.compare_digest(supplied, cfg.token):
+            self.server.rate_limiter.record_failure(client_ip)
             self._send_json(401, {"error": "unauthorized", "message": "Missing or invalid Bearer token."})
             return None
+        self.server.rate_limiter.record_success(client_ip)
         return _token_fingerprint(supplied)
+
+    def do_OPTIONS(self):
+        path = urllib.parse.urlsplit(self.path).path
+        if path in ("/mcp", "/mcp/", "/health", "/api/health"):
+            self._send_empty(204)
+            return
+        self._send_empty(404)
 
     def _health_payload(self) -> Dict[str, Any]:
         backend: ScopedCalendarMCPBackend = self.server.backend

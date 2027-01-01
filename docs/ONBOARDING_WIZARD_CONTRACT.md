@@ -69,7 +69,7 @@ Implemented in `core/wizards/email_wizard.py` and consumed natively by `core/ing
 
 ### Supported `--apply` Actions (`stdin` JSON)
 - `oauth_browser`: `{"action": "oauth_browser", "user": "optional-login-hint@gmail.com", "archive_raw": true, "verify": true}`
-- `add`: `{"action": "add", "preset": "gmail", "name": "ops_work", "user": "...", "password": "...", "archive_raw": true, "verify": true}`
+- `add`: `{"action": "add", "preset": "gmail", "name": "work_primary", "user": "...", "password": "...", "archive_raw": true, "verify": true}`
 - `update`: `{"action": "update", "slot": 1, "name": "...", "folders": ["INBOX", "[Gmail]/Sent Mail"]}` (preserves existing password/token when omitted)
 - `remove`: `{"action": "remove", "slot": 1}`
 - `set_archive_raw`: `{"action": "set_archive_raw", "archive_raw": true}`

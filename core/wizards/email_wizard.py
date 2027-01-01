@@ -401,7 +401,7 @@ class EmailWizard(WizardModule):
                     "label": "Account Label",
                     "type": "text",
                     "required": False,
-                    "placeholder": "e.g., ops_work-gmail",
+                    "placeholder": "e.g., work-gmail",
                 },
                 {
                     "name": "user",

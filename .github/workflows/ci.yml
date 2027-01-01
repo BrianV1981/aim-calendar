@@ -24,14 +24,18 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
+          cache-dependency-path: requirements.txt
 
-      - name: Install CI test dependencies
+      - name: Install core runtime & CI test dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install pytest lancedb pyarrow pandas requests pyyaml
+          pip install -r requirements.txt pytest
 
-      - name: Shell syntax check (sync_daemon.sh)
-        run: bash -n core/sync_daemon.sh
+      - name: Shell syntax checks
+        run: |
+          for f in $(git ls-files '*.sh'); do
+            bash -n "$f"
+          done
 
       - name: Verify 1-to-1 live Web UI & GitHub Pages demo parity
         env:

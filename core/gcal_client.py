@@ -4,7 +4,7 @@ A.I.M. Calendar — Bi-Directional Google Calendar Engine & Action CLI (Issue #3
 
 Capabilities:
   1. Full Historical Pull + Incremental `syncToken` Delta Sync across one or more
-     Google Calendars (e.g., Alex's primary scheduling calendar and shared business
+     Google Calendars (e.g., an operations scheduling calendar and shared business
      calendars) into lossless raw JSON archives (`conversations/gcal_archive/<cal>/`),
      isolated Daily Notes (`conversations/gcal/<cal>/daily_notes/YYYY-MM-DD.md`),
      optional cluster merge (`conversations/clusters/<cluster>/daily_notes/`), and

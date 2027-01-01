@@ -1,6 +1,6 @@
 # A.I.M. Calendar — Operator & User's Guide
 
-> **Version:** `v1.4.0` · **Architecture:** Local-First Chronological Exocortex (Headless Primary + Optional Emerald Matrix Web UI)
+> **Version:** `v1.5.0` · **Architecture:** Local-First Chronological Exocortex (Headless Primary + Scoped MCP Server + Optional Emerald Matrix Web UI & Mobile PWA)
 
 Welcome to **A.I.M. Calendar** (Actual Intelligent Memory Calendar). This guide covers everything you need to install, connect, and run your personal or business Exocortex—whether you run it **100% headless in the background** via CLI/prompts/systemd or alongside the optional **Emerald Matrix Web UI**.
 
@@ -30,9 +30,12 @@ A.I.M. Calendar is designed from the ground up as an **autonomous background eng
 git clone https://github.com/BrianV1981/aim-calendar.git
 cd aim-calendar
 
-# 2. Create a Python virtual environment and install dependencies
+# 2. Create a Python virtual environment and install lightweight core dependencies
 python3 -m venv .venv
 .venv/bin/python3 -m pip install -r requirements.txt
+
+# 2b. Optional: install local Whisper large-v3 + Pyannote 3.1 audio ML dependencies
+.venv/bin/python3 -m pip install -r requirements-audio.txt
 
 # 3. Pull the required local embedding model (Ollama)
 ollama pull nomic-embed-text
@@ -55,8 +58,8 @@ export AIM_MEMORY_PATH="/path/to/aim-memory"
 
 You can configure every connection either from the terminal (**primary headless path**) via `python3 core/onboard.py` or visually inside the Web UI (**Control & Onboarding** tab). Both use the exact same `core/wizards/` contract.
 
-### 3.1 Android Phone (Direct Delta Sync v1 via `aim-mobile-backup`)
-Streams incremental SMS, unlocked RCS, raw binary MMS attachments, Call Logs, and TalkerACR `.amr` + `.props/*.json` recordings directly over Home LAN or Tailscale—eliminating multi-gigabyte Google Drive zips.
+### 3.1 Android Phone (Direct Delta Sync Wire Contract v1.1 & A.I.M. Recorder Schema v2.1)
+Streams incremental SMS, unlocked RCS, raw binary MMS attachments, Call Logs, and TalkerACR / A.I.M. Recorder recordings (`.amr`, `.m4a`, `.ogg`, `.flac` + `.props/*.json` Schema v2.1 geotags, operator notes, `[MM:SS]` bookmarks, and inline bookmark photos) directly over Home LAN or Tailscale—eliminating multi-gigabyte Google Drive zips. Wire Contract v1.1 also exposes authenticated read-only `GET /api/v1/bundles` enumeration and streaming bundle downloads for handset restore verification.
 
 1. Add receiver settings to `.env`:
    ```bash
@@ -118,9 +121,24 @@ Run the Google Calendar Wizard:
 # Check sync daemon & timer status
 ./core/sync_daemon.sh --status
 
-# (Optional) Install the Emerald Matrix Web UI as a persistent user service
+# (Optional) Install the Emerald Matrix Web UI (:8766) & Scoped MCP Server (:8767/mcp)
 .venv/bin/python3 core/web_ui.py --install-systemd
+.venv/bin/python3 core/mcp_server.py --install-systemd
 ```
+
+### 4.4 Hardened Scoped Streamable HTTP MCP Server (`:8767/mcp`)
+Connect external MCP `2025-03-26` clients (Claude Code, Cursor, Antigravity, browser-hosted connectors) directly to your scoped Exocortex with fail-closed Bearer auth (`AIM_MCP_TOKEN`), vault/calendar allowlists/denylists, bounded `OPTIONS` CORS preflights, and per-IP failed-auth `429` throttling:
+```bash
+# Required in untracked .env:
+AIM_MCP_TOKEN="replace-with-strong-random-secret"
+AIM_MCP_ALLOWED_SOURCES="primary,cluster:business"
+AIM_MCP_ALLOWED_CALENDARS="ops@example.com"
+AIM_MCP_FORBIDDEN_CALENDARS="personal@example.com"
+
+# Verify live health & tool count (9 scoped tools)
+curl -sS http://127.0.0.1:8767/health
+```
+Available MCP tools: `get_exocortex_overview`, `list_vaults`, `get_daily_timeline`, `search_exocortex`, `list_calendar_events`, `create_internal_reminder` (Tier-1 internal-only), `draft_message` (local Markdown only), `get_recent_business_signals`, and Tier-2 approval-gated `update_calendar_event` (`operator_approved=true` + allowlisted `approved_by`, `send_updates="none"`).
 
 ### 4.2 Live Scheduling, Editing & Reminders from the CLI
 You (or an AI agent) can read, create, update, delete, and attach custom popup/email alerts directly on any connected Google Calendar without opening a browser:
@@ -160,9 +178,9 @@ You (or an AI agent) can read, create, update, delete, and attach custom popup/e
 
 ---
 
-## 5. Optional Standalone Emerald Matrix Web UI & `aim-connect` Plugin
+## 5. Optional Emerald Matrix Web UI, Mobile PWA, AI Office Manager & Focus Queue
 
-Whenever you want a visual cockpit over your Exocortex, start the zero-dependency local Web UI (binds strictly to `127.0.0.1:8766`):
+Whenever you want a visual cockpit or mobile PWA over your Exocortex, start the zero-dependency local Web UI (binds strictly to `127.0.0.1:8766` with `Host` header allowlisting and JSON CSRF/Origin guards):
 
 ```bash
 .venv/bin/python3 core/web_ui.py --port 8766
@@ -172,28 +190,30 @@ Whenever you want a visual cockpit over your Exocortex, start the zero-dependenc
 
 ### Dashboard Views & Features
 1. **Command Cockpit:** Live KPI cards (Google Calendar events, audio diarization progress bar, daily timeline/media totals, isolated vaults & email counts), upcoming work jobs, and latest activity stream.
-2. **Timeline & Vaults:** Month calendar navigator, instant vault/cluster switcher (Primary, Composable Clusters, Isolated Mailboxes, Isolated Google Calendars), type chips (`Calls`, `SMS/MMS`, `Email`, `Calendar`), inline filter, and click-to-zoom MMS media lightbox.
-3. **Schedule & Notices:** Live bi-directional Google Calendar composer, multi-choice alert pills (`5m/15m/30m/2h popup`, `30m/1d email`), 1-click `+Email` alert button, inline Edit modal, and Delete.
-4. **Exocortex Search:** Fast LanceDB FTS + isolated vault search with 1-click jump straight to the matching vault and date.
-5. **Control & Onboarding:** Live status across all modules plus an **Interactive Onboarding Wizard** (Browser OAuth, IMAP/App Password, raw `.eml` archive toggle, cluster routing, Google Calendar sync/test, and `aim-plugin.json` contract inspector) backed by the exact same CLI wizard engine.
-6. **User's Guide:** Built-in interactive reader rendering `docs/USER_GUIDE.md` with section navigation and quick copyable commands.
-7. **Power UX:** Press `Ctrl+K` (`Cmd+K`) anywhere for the Command Palette (jump views, switch vaults, switch themes, or trigger search). Switch between all 4 official `aim-connect` themes (`Mint` Emerald Matrix, `OLED` Pitch Black, `Light` Daylight Pro, and `Navy` Classic A.I.M.).
+2. **AI Office Manager & Native Focus Queue (`core/analyst_engine.py`, `core/reminder_engine.py`):** Direct zero-`tmux` SSE tool-calling assistant (`Ollama` / `DeepSeek` / `Gemini`) wired to `:8767/mcp` with SQLite WAL `conversations.db` + FTS5, `300k/500k` Baton-Relay rollovers, persistent `turn_id` mobile reconnect, inline Two-Tier `[Approve]` cards, customizable Macro Pills & `/` slash commands, Neural TTS (`edge-tts` + Web Speech fallback), and a zero-LLM 60s SQLite Focus Queue watchdog (`reminders.db`) with HMAC-SHA256 lock-screen `ntfy` action buttons (`AIM_NTFY_TOPIC_URL`). Customize persona locally via `conversations/analyst/persona.json` and optional server-side `.env` `AIM_ANALYST_PROFILE_PATH`.
+3. **Timeline, Vaults & Inline Call Audio:** Month calendar navigator, instant vault/cluster switcher (Primary, Composable Clusters, Isolated Mailboxes, Isolated Google Calendars), type chips (`Calls`, `SMS/MMS`, `Email`, `Calendar`), inline HTTP `206` call audio streaming (`/api/audio/<file>`, including on-the-fly `.amr`→WAV transcoding), Full Transcript modal (`/api/transcript/<file>`), and click-to-zoom MMS media lightbox.
+4. **Schedule & Notices:** Live bi-directional Google Calendar composer, multi-choice alert pills (`5m/15m/30m/2h popup`, `30m/1d email`), 1-click `+Email` alert button, inline Edit modal, and Delete.
+5. **Exocortex Search:** Fast LanceDB FTS + isolated vault search with 1-click jump straight to the matching vault and date.
+6. **Control & Onboarding:** Live status across all modules plus an **Interactive Onboarding Wizard** (Browser OAuth, IMAP/App Password, raw `.eml` archive toggle, cluster routing, Google Calendar sync/test, and `aim-plugin.json` contract inspector) backed by the exact same CLI wizard engine.
+7. **Mobile PWA & Power UX:** Installable PWA (`manifest.webmanifest`, `sw.js`) with `visualViewport` keyboard ergonomics, 5-tab mobile bottom nav, Parked Reading Mode, `Ctrl+K` (`Cmd+K`) Command Palette, and all 4 official `aim-connect` themes (`Mint`, `OLED`, `Light`, `Navy`).
 
 ---
 
 ## 6. Privacy, Security & Troubleshooting
 
 - **100% Local Sovereignty:** Raw audio, SMS/MMS, emails, `.eml` backups, LanceDB vectors, `.env`, and `conversations/.oauth_tokens/` remain strictly on your machine and are excluded by `.gitignore`.
-- **OOM-Safe Audio Pipeline (WSL2 / 15 GB RAM):** Both `core/batch_ingest.py` and `core/batch_diarize.py` enforce 10-minute ffmpeg WAV chunking (`--chunk-seconds 600`), 4-thread CPU caps (`--cpu-threads 4`), RFC-4867 exact AMR frame-duration checks, and `malloc_trim(0)` so 4–6 hour calls never trigger Linux OOM kills.
+- **OOM-Shielded Audio Pipeline (WSL2 / 15 GB RAM):** Both `core/batch_ingest.py` and `core/batch_diarize.py` enforce 10-minute ffmpeg WAV chunking (`--chunk-seconds 600`), 4-thread CPU caps (`--cpu-threads 4`), RFC-4867 exact AMR frame-duration checks, `malloc_trim(0)`, self-applied `oom_score_adj=900`, `/proc/meminfo` `MemAvailable` gating, `--supervised` `systemd-run --user --scope` memory caps, and resilient downstream pipeline chaining so 4–6 hour calls never trigger Linux OOM kills.
+- **Hardened Local HTTP Surface (`:8765`, `:8766`, `:8767`):** `:8766` enforces `Host` header allowlisting (`127.0.0.1`, `localhost`, `[::1]`, plus configured `AIM_PUBLIC_BASE_URL`), requires `Content-Type: application/json` + same-origin `Origin`/`Sec-Fetch-Site` on state-mutating routes (exempting HMAC-signed `/api/reminders/action`), locks `AIM_ANALYST_PROFILE_PATH` strictly to server-side `.env`, and redacts host paths from HTTP responses. `:8767/mcp` enforces fail-closed Bearer auth, bounded `OPTIONS` CORS, and per-IP failed-auth `429` throttling.
 - **WSL2 + Windows 11 Ollama:** Keep WSL `ollama.service` disabled when running Ollama natively on Windows 11 (`127.0.0.1:11434` mirrors automatically). If embeddings report `Connection refused`, confirm Ollama is running in the Windows system tray.
 - **Verify Installation Health:**
   ```bash
   # Check onboarding status across all modules
   .venv/bin/python3 core/onboard.py --status
 
-  # Check HTTP Delta Sync receiver & Web UI health
+  # Check HTTP Delta Sync receiver, Web UI & Scoped MCP health
   curl -sS http://127.0.0.1:8765/api/v1/health
   curl -sS http://127.0.0.1:8766/api/health
+  curl -sS http://127.0.0.1:8767/health
 
   # Run the complete unit test suite
   .venv/bin/python3 -u -m unittest discover -s core -p "test_*.py"

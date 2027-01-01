@@ -22,7 +22,7 @@ import sys
 import urllib.parse
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 import requests
 
@@ -48,6 +48,7 @@ from core.wizards.env_store import EnvStore
 
 DEFAULT_UI_HOST = "127.0.0.1"
 DEFAULT_UI_PORT = 8766
+LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
 DATE_FILE_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})\.md$")
 ENTRY_HEADER_RE = re.compile(
     r"^(?:-\s+)+(?:\*\*\[(?P<time>[^\]]+)\]\s*(?P<kind>[^*]+?)\*\*)\s*(?:\((?P<actor>[^)]*)\))?\s*(?:[:—-]\s*)?(?P<rest>.*)$"
@@ -770,7 +771,7 @@ class WebUIContext:
         delete_event(tok, cal_id, event_id, http_session=self._http_session())
         return {"deleted": True, "calendar_id": cal_id, "event_id": event_id}
 
-    # --- Optional A.I.D.A. / offline-assistant Focus Queue Bridge (Issue #59) ---
+    # --- Optional External Focus Queue Bridge (Issue #59) ---
 
     def _concierge_connection(self) -> Tuple[str, str]:
         env = self._env_dict()
@@ -790,7 +791,7 @@ class WebUIContext:
     def get_concierge_reminders(self, assignee: Optional[str] = None) -> Dict[str, Any]:
         url, token = self._concierge_connection()
         if not url or not token:
-            return {"connected": False, "configured": False, "reminders": [], "message": "offline-assistant Focus Queue not configured."}
+            return {"connected": False, "configured": False, "reminders": [], "message": "External Focus Queue not configured."}
         sess = self._http_session() or requests
         params = {"assignee": assignee} if assignee else None
         try:
@@ -812,7 +813,7 @@ class WebUIContext:
             return 400, {"ok": False, "error": f"Unsupported reminder action '{action}'."}
         url, token = self._concierge_connection()
         if not url or not token:
-            return 503, {"ok": False, "error": "offline-assistant Focus Queue is not configured."}
+            return 503, {"ok": False, "error": "External Focus Queue is not configured."}
         sess = self._http_session() or requests
         try:
             resp = sess.post(
@@ -1117,17 +1118,123 @@ class WebUIContext:
                 entry["audio_download_url"] = f"/api/audio/{urllib.parse.quote(audio_file, safe='')}?download=1"
 
 
+    def allowed_hosts(self) -> Set[str]:
+        """Returns the Host header allowlist (loopback + configured AIM_PUBLIC_BASE_URL host)."""
+        hosts: Set[str] = set(LOOPBACK_HOSTS)
+        pub = (os.environ.get("AIM_PUBLIC_BASE_URL") or self._env_dict().get("AIM_PUBLIC_BASE_URL") or "").strip()
+        if pub:
+            parsed = urllib.parse.urlparse(pub)
+            if parsed.hostname:
+                hosts.add(parsed.hostname.lower())
+        return hosts
+
+    def public_origin(self) -> Optional[str]:
+        """Returns normalized scheme://netloc for AIM_PUBLIC_BASE_URL when configured."""
+        pub = (os.environ.get("AIM_PUBLIC_BASE_URL") or self._env_dict().get("AIM_PUBLIC_BASE_URL") or "").strip()
+        if not pub:
+            return None
+        parsed = urllib.parse.urlparse(pub)
+        if parsed.scheme in ("http", "https") and parsed.hostname:
+            return f"{parsed.scheme.lower()}://{parsed.netloc.lower()}"
+        return None
+
+
+def _extract_host_only(host_header: str) -> str:
+    raw = (host_header or "").strip()
+    if not raw:
+        return ""
+    try:
+        parsed = urllib.parse.urlsplit(f"//{raw}")
+        return (parsed.hostname or "").lower()
+    except Exception:
+        return ""
+
+
+def _is_allowed_origin(origin: str, ctx: WebUIContext) -> bool:
+    raw = (origin or "").strip()
+    if not raw:
+        return False
+    try:
+        parsed = urllib.parse.urlparse(raw)
+    except Exception:
+        return False
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        return False
+    host = parsed.hostname.lower()
+    if host in LOOPBACK_HOSTS:
+        return True
+    pub_origin = ctx.public_origin()
+    if pub_origin:
+        norm = f"{parsed.scheme.lower()}://{parsed.netloc.lower()}"
+        if norm == pub_origin:
+            return True
+        pub_parsed = urllib.parse.urlparse(pub_origin)
+        if parsed.scheme.lower() == pub_parsed.scheme and host == (pub_parsed.hostname or ""):
+            default_port = 443 if parsed.scheme.lower() == "https" else 80
+            if (parsed.port or default_port) == (pub_parsed.port or default_port):
+                return True
+    return False
+
+
+def _redact_status_paths(status_payload: Dict[str, Any]) -> Dict[str, Any]:
+    """Redacts absolute local filesystem paths from HTTP status payloads."""
+    out = dict(status_payload)
+    if "env_file" in out and out["env_file"]:
+        out["env_file"] = os.path.basename(str(out["env_file"])) or ".env"
+    return out
+
+
 def make_handler_class(ctx: WebUIContext):
     class AIMWebUIHandler(BaseHTTPRequestHandler):
         def log_message(self, format, *args):
             return
 
         def _send_cors_headers(self) -> None:
-            origin = self.headers.get("Origin", "")
-            if origin.startswith("http://127.0.0.1:") or origin.startswith("http://localhost:"):
+            origin = (self.headers.get("Origin") or "").strip()
+            if origin and _is_allowed_origin(origin, ctx):
                 self.send_header("Access-Control-Allow-Origin", origin)
                 self.send_header("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS")
                 self.send_header("Access-Control-Allow-Headers", "Content-Type")
+                self.send_header("Vary", "Origin")
+
+        def _check_host_header(self) -> bool:
+            host = _extract_host_only(self.headers.get("Host") or "")
+            if not host or host not in ctx.allowed_hosts():
+                self._send_json(403, {"error": "forbidden_host", "message": "Host header not allowed."})
+                return False
+            return True
+
+        def _check_mutation_guards(self, path: str) -> bool:
+            """Blocks simple-POST browser CSRF and cross-site state mutations on :8766."""
+            if path == "/api/reminders/action":
+                # HMAC-signed lock-screen action endpoint; validated cryptographically by ReminderStore
+                return True
+            sec_fetch_site = (self.headers.get("Sec-Fetch-Site") or "").strip().lower()
+            if sec_fetch_site and sec_fetch_site not in ("same-origin", "none"):
+                self._send_json(
+                    403,
+                    {"error": "csrf_blocked", "message": "Cross-site state mutation rejected."},
+                )
+                return False
+            origin = (self.headers.get("Origin") or "").strip()
+            if origin and not _is_allowed_origin(origin, ctx):
+                self._send_json(
+                    403,
+                    {"error": "csrf_origin_mismatch", "message": "Origin header is not allowed for state mutation."},
+                )
+                return False
+            ctype_raw = (self.headers.get("Content-Type") or "").strip()
+            media_type = ctype_raw.split(";", 1)[0].strip().lower()
+            if media_type != "application/json":
+                self._send_json(
+                    415,
+                    {
+                        "error": "unsupported_media_type",
+                        "message": "Content-Type: application/json is required for state-mutating requests.",
+                    },
+                )
+                return False
+            return True
 
         def _send_json(self, status: int, payload: Any) -> None:
             raw = json.dumps(payload).encode("utf-8")
@@ -1165,11 +1272,15 @@ def make_handler_class(ctx: WebUIContext):
             return data
 
         def do_OPTIONS(self):
+            if not self._check_host_header():
+                return
             self.send_response(204)
             self._send_cors_headers()
             self.end_headers()
 
         def do_GET(self):
+            if not self._check_host_header():
+                return
             parsed = urllib.parse.urlparse(self.path)
             path = parsed.path
             qs = urllib.parse.parse_qs(parsed.query)
@@ -1213,11 +1324,13 @@ def make_handler_class(ctx: WebUIContext):
                     return
 
                 if path == "/api/health":
-                    self._send_json(200, {"status": "ok", "service": "aim-calendar-ui", "version": "1.4.0"})
+                    self._send_json(200, {"status": "ok", "service": "aim-calendar-ui", "version": ctx.get_overview().get("version", "1.5.0")})
                     return
 
                 if path == "/api/docs/user-guide":
-                    guide = ctx.get_user_guide()
+                    guide = dict(ctx.get_user_guide())
+                    if "path" in guide:
+                        guide["path"] = "docs/USER_GUIDE.md"
                     self._send_json(200 if guide.get("ok") else 404, guide)
                     return
 
@@ -1226,7 +1339,10 @@ def make_handler_class(ctx: WebUIContext):
                     return
 
                 if path == "/api/overview":
-                    self._send_json(200, ctx.get_overview())
+                    ov = dict(ctx.get_overview())
+                    if isinstance(ov.get("onboarding"), dict):
+                        ov["onboarding"] = _redact_status_paths(ov["onboarding"])
+                    self._send_json(200, ov)
                     return
 
                 if path == "/api/sources":
@@ -1277,7 +1393,7 @@ def make_handler_class(ctx: WebUIContext):
                     return
 
                 if path == "/api/onboard/status":
-                    self._send_json(200, collect_status(ctx._env_store()))
+                    self._send_json(200, _redact_status_paths(collect_status(ctx._env_store())))
                     return
 
                 if path == "/api/concierge/reminders":
@@ -1301,7 +1417,7 @@ def make_handler_class(ctx: WebUIContext):
 
                 if path == "/api/analyst/persona":
                     p = ctx.get_analyst().get_persona()
-                    self._send_json(200, {k: v for k, v in p.items() if k != "profile_excerpt"})
+                    self._send_json(200, ctx.get_analyst().public_persona(p))
                     return
 
                 if path == "/api/analyst/bootstrap":
@@ -1445,7 +1561,11 @@ def make_handler_class(ctx: WebUIContext):
                 self._send_json(500, {"error": str(exc)})
 
         def do_POST(self):
+            if not self._check_host_header():
+                return
             parsed = urllib.parse.urlparse(self.path)
+            if not self._check_mutation_guards(parsed.path):
+                return
             try:
                 if parsed.path == "/api/gcal/events":
                     payload = self._read_json_body()
@@ -1517,7 +1637,7 @@ def make_handler_class(ctx: WebUIContext):
                 if parsed.path == "/api/analyst/persona":
                     payload = self._read_json_body()
                     saved = ctx.get_analyst().save_persona(payload)
-                    self._send_json(200, {k: v for k, v in saved.items() if k != "profile_excerpt"})
+                    self._send_json(200, ctx.get_analyst().public_persona(saved))
                     return
 
                 if parsed.path == "/api/analyst/chat":
@@ -1604,7 +1724,11 @@ def make_handler_class(ctx: WebUIContext):
                 self._send_json(500, {"error": str(exc)})
 
         def do_PATCH(self):
+            if not self._check_host_header():
+                return
             parsed = urllib.parse.urlparse(self.path)
+            if not self._check_mutation_guards(parsed.path):
+                return
             try:
                 if parsed.path.startswith("/api/gcal/events/"):
                     ev_id = urllib.parse.unquote(parsed.path[len("/api/gcal/events/"):])
@@ -1619,7 +1743,11 @@ def make_handler_class(ctx: WebUIContext):
                 self._send_json(500, {"error": str(exc)})
 
         def do_DELETE(self):
+            if not self._check_host_header():
+                return
             parsed = urllib.parse.urlparse(self.path)
+            if not self._check_mutation_guards(parsed.path):
+                return
             qs = urllib.parse.parse_qs(parsed.query)
             try:
                 if parsed.path.startswith("/api/gcal/events/"):

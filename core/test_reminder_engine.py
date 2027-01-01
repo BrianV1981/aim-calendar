@@ -29,7 +29,7 @@ class TestReminderEngine(unittest.TestCase):
             phone="+1-555-0142",
             due_at="2026-12-31T14:00:00Z",
             priority="high",
-            assignee="Alex",
+            assignee="alex",
             nag_interval_minutes=15,
         )
         self.assertEqual(rem["status"], "PENDING")
@@ -82,12 +82,12 @@ class TestReminderEngine(unittest.TestCase):
                 "details": "Barrel-tile roof",
             }
         ]
-        r1 = self.store.seed_from_signals(signals, default_assignee="Alex")
+        r1 = self.store.seed_from_signals(signals, default_assignee="alex")
         self.assertEqual(r1["created_count"], 1)
         self.assertEqual(r1["skipped_count"], 0)
 
         # Re-seeding same signal does not duplicate
-        r2 = self.store.seed_from_signals(signals, default_assignee="Alex")
+        r2 = self.store.seed_from_signals(signals, default_assignee="alex")
         self.assertEqual(r2["created_count"], 0)
         self.assertEqual(r2["skipped_count"], 1)
 
@@ -107,7 +107,7 @@ class TestReminderEngine(unittest.TestCase):
                 "title": "Call Jordan",
                 "status": "ESCALATED",
                 "priority": "high",
-                "assignee": "Alex",
+                "assignee": "alex",
                 "phone": "+1-555-0142",
                 "action_urls": {"done": "https://office.example.com/api/reminders/action?token=abc"},
             }

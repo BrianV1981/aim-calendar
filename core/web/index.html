@@ -15,7 +15,7 @@
   <style>
     /* ==========================================================================
        A.I.M. CALENDAR — SAAS EMERALD MATRIX DESIGN SYSTEM
-       Unified with aim-connect V4 (4 semantic color schemes) & AIM-Analyst (aim-analyst)
+       Unified with aim-connect V4 (4 semantic color schemes) & A.I.M. Design System
        refractive .ld-mask-glass frames, 40px architectural grid, 4px scrollbars,
        Spotlight hover lighting, Inter + JetBrains Mono, 1.85px geometric SVGs.
        ========================================================================== */
@@ -185,7 +185,7 @@
       --vh: 1vh;
     }
 
-    /* AIM-Analyst Refractive Glass Frame */
+    /* Refractive Glass Frame */
     .ld-mask-glass {
       background: var(--bg-card);
       backdrop-filter: blur(14px);
@@ -1046,7 +1046,7 @@
         <div class="brand-icon"><img src="/icon.svg" alt="A.I.M." /></div>
         <div>
           <div class="brand-name">A.I.M. CALENDAR</div>
-          <div class="brand-ver"><span class="beacon-dot" style="width:6px;height:6px"></span> EXOCORTEX v1.4</div>
+          <div class="brand-ver"><span class="beacon-dot" style="width:6px;height:6px"></span> EXOCORTEX v1.5</div>
         </div>
       </div>
 
@@ -1903,7 +1903,14 @@
       if (window.__AIM_DEMO_ADAPTER__ && typeof window.__AIM_DEMO_ADAPTER__.handle === 'function') {
         return await window.__AIM_DEMO_ADAPTER__.handle(path, opts);
       }
-      const res = await fetch(path, opts);
+      const method = String(opts.method || 'GET').toUpperCase();
+      const fetchOpts = { ...opts };
+      if (['POST', 'PATCH', 'DELETE'].includes(method)) {
+        const hdrs = new Headers(opts.headers || {});
+        if (!hdrs.has('Content-Type')) hdrs.set('Content-Type', 'application/json');
+        fetchOpts.headers = hdrs;
+      }
+      const res = await fetch(path, fetchOpts);
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
       return data;
@@ -3226,7 +3233,7 @@
       const newCount = state.analystMessages.length;
       el.dataset.msgCount = String(newCount);
 
-      // Parked Reading Mode (aim-analyst North Star): land at latest message on first visible render, stay parked when reading up
+      // Parked Reading Mode: land at latest message on first visible render, stay parked when reading up
       const isVisible = el.clientHeight > 0;
       const shouldInitialScroll = isVisible && !state.analystInitialScrolled && newCount > 0;
       if (opts.forceScroll || shouldInitialScroll || (state.analystAutoScroll && wasNearBottom)) {

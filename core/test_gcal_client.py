@@ -171,7 +171,7 @@ class TestGCalClientAndWizard(unittest.TestCase):
                         "items": [
                             {
                                 "id": "team@work.example.com",
-                                "summary": "Alex Schedule",
+                                "summary": "Ops Schedule",
                                 "primary": True,
                                 "accessRole": "owner",
                                 "timeZone": "America/New_York",
@@ -264,7 +264,7 @@ class TestGCalClientAndWizard(unittest.TestCase):
         sess.get.return_value = _mock_response(
             {
                 "items": [
-                    {"id": "team@work.example.com", "summary": "Alex Schedule", "primary": True, "accessRole": "owner", "timeZone": "America/New_York"}
+                    {"id": "team@work.example.com", "summary": "Ops Schedule", "primary": True, "accessRole": "owner", "timeZone": "America/New_York"}
                 ]
             }
         )
@@ -349,10 +349,10 @@ class TestGCalClientAndWizard(unittest.TestCase):
         os.makedirs(token_dir, exist_ok=True)
         store = EnvStore(env_path)
 
-        # Pre-seed 2 IMAP Google accounts + 1 parked OAuth token (brianv1981)
+        # Pre-seed 2 IMAP Google accounts + 1 parked OAuth token (owner_personal)
         store.upsert_imap_account(host="imap.gmail.com", user="team@work.example.com", auth="oauth2", token_file=self.token_path, name="team_work")
         store.upsert_imap_account(host="imap.gmail.com", user="ops@example.com", auth="oauth2", token_file=self.token_path, name="ops_work")
-        with open(os.path.join(token_dir, "google_brianv1981_gmail.com.json"), "w", encoding="utf-8") as f:
+        with open(os.path.join(token_dir, "google_owner_personal_gmail.com.json"), "w", encoding="utf-8") as f:
             json.dump({"provider": "google", "email": "owner@example.com"}, f)
 
         known = discover_known_google_accounts(store, token_dir=token_dir)
@@ -395,7 +395,7 @@ class TestGCalClientAndWizard(unittest.TestCase):
         self.assertEqual(accts[1]["merge_clusters"], [])
         self.assertEqual(accts[1]["timezone"], "America/New_York")
 
-        picked = load_gcal_config_from_env(env_loaded, account="ops_work")
+        picked = load_gcal_config_from_env(env_loaded, account="ops")
         self.assertEqual(picked["user"], "ops@example.com")
 
     def test_timezone_abbreviation_normalization_and_multichoice_prompts(self):

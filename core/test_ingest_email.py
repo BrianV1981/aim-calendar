@@ -519,7 +519,7 @@ class TestIngestEmail(unittest.TestCase):
             sender="Client Two <client2@example.org>",
             recipient="team@work.example.com",
             date_hdr="Fri, 04 Dec 2026 10:00:00 -0500",
-            message_id="<jess-direct-2@example.org>",
+            message_id="<team-direct-2@example.org>",
             plain_body="Approved the estimate for Tuesday.",
         )
         tb_only = _build_raw_email(
@@ -535,7 +535,7 @@ class TestIngestEmail(unittest.TestCase):
             sender="Dentist Office <frontdesk@smile.example>",
             recipient="owner@example.com",
             date_hdr="Fri, 04 Dec 2026 12:00:00 -0500",
-            message_id="<brian-personal-4@smile.example>",
+            message_id="<owner-personal-4@smile.example>",
             plain_body="Your personal cleaning is Friday at 2pm.",
         )
 
@@ -565,19 +565,19 @@ class TestIngestEmail(unittest.TestCase):
         accounts = [
             {"name": "team_work", "host": "imap.gmail.com", "port": 993, "user": "team@work.example.com", "password": "pw", "folders": ["INBOX"]},
             {"name": "ops_work", "host": "imap.gmail.com", "port": 993, "user": "ops@example.com", "password": "pw", "folders": ["INBOX"]},
-            {"name": "brianv1981", "host": "imap.gmail.com", "port": 993, "user": "owner@example.com", "password": "pw", "folders": ["INBOX"]},
+            {"name": "owner_personal", "host": "imap.gmail.com", "port": 993, "user": "owner@example.com", "password": "pw", "folders": ["INBOX"]},
         ]
 
         env_cfg = {
             "AIM_EMAIL_MERGE_ACCOUNTS": "team_work, ops_work",
             "AIM_EMAIL_CLUSTERS_JSON": json.dumps(
-                {"business": ["team_work", "ops_work"], "personal": ["brianv1981"]}
+                {"business": ["team_work", "ops_work"], "personal": ["owner_personal"]}
             ),
         }
         merge_set = load_merge_accounts_from_env(env_cfg)
         clusters = load_email_clusters_from_env(env_cfg)
         self.assertEqual(merge_set, {"team_work", "ops_work"})
-        self.assertEqual(clusters, {"business": ["team_work", "ops_work"], "personal": ["brianv1981"]})
+        self.assertEqual(clusters, {"business": ["team_work", "ops_work"], "personal": ["owner_personal"]})
 
         summary = ingest_emails(
             accounts=accounts,
@@ -594,7 +594,7 @@ class TestIngestEmail(unittest.TestCase):
         )
 
         self.assertEqual(summary["errors"], 0)
-        # Atomic vaults: team_work (2) + ops_work (2) + brianv1981 (1) = 5
+        # Atomic vaults: team_work (2) + ops_work (2) + owner_personal (1) = 5
         self.assertEqual(summary["ingested"], 5)
         # Primary opt-in merge: team_work (2) + ops_work unique (1, forwarded deduped!) = 3
         self.assertEqual(summary["primary_ingested"], 3)
@@ -602,7 +602,7 @@ class TestIngestEmail(unittest.TestCase):
         self.assertEqual(summary["cluster_ingested"], 4)
 
         # Verify atomic per-mailbox vaults exist and stay isolated
-        with open(os.path.join(mailboxes_dir, "brianv1981", "daily_notes", "2026-12-04.md"), "r", encoding="utf-8") as f:
+        with open(os.path.join(mailboxes_dir, "owner_personal", "daily_notes", "2026-12-04.md"), "r", encoding="utf-8") as f:
             brian_mbox = f.read()
         self.assertIn("Personal Dentist Appointment", brian_mbox)
         self.assertNotIn("Direct Invoice Approval", brian_mbox)

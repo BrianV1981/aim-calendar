@@ -2,7 +2,7 @@
 
 [![Apache-2.0 License](https://img.shields.io/badge/License-Apache_2.0-00FFA3.svg?style=flat-square&labelColor=050505)](LICENSE)
 [![CI](https://github.com/BrianV1981/aim-calendar/actions/workflows/ci.yml/badge.svg)](https://github.com/BrianV1981/aim-calendar/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/Release-v1.4.0-00FFA3.svg?style=flat-square&labelColor=050505)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Release-v1.5.0-00FFA3.svg?style=flat-square&labelColor=050505)](CHANGELOG.md)
 [![User Guide](https://img.shields.io/badge/DOCS-Operator_%26_User's_Guide-00B8FF?style=flat-square&labelColor=050505)](docs/USER_GUIDE.md)
 [![Try Interactive Demo](https://img.shields.io/badge/LIVE_DEMO-1%3A1_Interactive_Web_UI-00FFA3?style=for-the-badge&logo=googlechrome&logoColor=050505&labelColor=050505)](https://brianv1981.github.io/aim-calendar/?view=timeline)
 
@@ -51,15 +51,15 @@
 
 ## 🚀 Core Capabilities
 
-1. **Direct HTTP/Tailscale Delta Sync v1 Receiver (`core/ingest_receiver.py`):** Accepts streaming incremental ZIP bundles directly from Android ([aim-mobile-backup](https://github.com/BrianV1981/aim-mobile-backup)) over Home LAN or Tailscale with SHA-256 verification, zip-slip/symlink guards, burst-safe locking, strict dev/prod device isolation (`AIM_ALLOWED_DEVICES` / `AIM_PROD_DEVICES`), automatic staging cleanup, and zero-touch downstream pipeline signaling.
+1. **Direct HTTP/Tailscale Delta Sync Wire Contract v1.1 (`core/ingest_receiver.py`, `:8765`):** Accepts streaming incremental ZIP bundles directly from Android ([aim-mobile-backup](https://github.com/BrianV1981/aim-mobile-backup)) over Home LAN or Tailscale with SHA-256 verification, zip-slip/symlink guards, burst-safe locking, strict dev/prod device isolation (`AIM_ALLOWED_DEVICES` / `AIM_PROD_DEVICES`), read-only bundle enumeration & streaming restore downloads (`GET /api/v1/bundles`), automatic staging cleanup, and zero-touch downstream pipeline signaling.
 2. **Streaming Android SMS, RCS & Binary/Base64 MMS Ingestion (`core/ingest_sms.py`):** Custom `iterparse` engine handling both Delta Sync raw binary `media/` attachments and legacy 10GB+ Base64 XML backups without OOM crashes, deduplicating attachments by MD5 into `conversations/media/`.
-3. **OOM-Safe Audio Transcription & Speaker Diarization (`core/batch_ingest.py`, `core/batch_diarize.py`):** Automatically ingests `.amr` + `.props/*.json` call recordings from Talker ACR, classifies real calls vs. spam/voicemails locally via Ollama, and processes multi-hour recordings in 10-minute RFC-4867 frame-accurate chunks (`malloc_trim(0)`, 4-thread cap) using Whisper `large-v3` + Pyannote 3.1.
+3. **OOM-Shielded Audio Transcription, Diarization & A.I.M. Recorder Schema v2.1 (`core/batch_ingest.py`, `core/batch_diarize.py`):** Ingests `.amr`, `.m4a`, `.ogg`, and `.flac` recordings plus TalkerACR / A.I.M. Recorder `.props/*.json` Schema v2.1 metadata (geotags, operator notes, `[MM:SS]` bookmarks, and inline bookmark photos), classifies real calls vs. spam/voicemails locally via Ollama, and processes multi-hour recordings in 10-minute RFC-4867 chunks with host-level OOM shields (`oom_score_adj=900`, `MemAvailable`/RSS/cgroup `--supervised` caps, `malloc_trim(0)`, 4-thread cap) and resilient downstream pipeline chaining.
 4. **Isolated Email Vaults, Zero-Loss `.eml` Archiver & Composable Clusters (`core/ingest_email.py`):** Polls RFC-3501 IMAP-over-TLS mailboxes via **1-click Browser OAuth 2.0 (`XOAUTH2`)** or App Passwords / domain credentials (Gmail, Google Workspace, Bluehost/cPanel, Outlook, iCloud, Fastmail, Custom IMAP). Every mailbox stays strictly isolated by default (`conversations/mailboxes/<acct>/`), archives verbatim `.eml` backups (`AIM_EMAIL_ARCHIVE_RAW=1`), supports opt-in primary merge (`AIM_EMAIL_MERGE_ACCOUNTS`), and composes multi-account brains via `AIM_EMAIL_CLUSTERS_JSON` (`conversations/clusters/<cluster>/`, offline `--hydrate-from-archive`, and LanceDB `--namespace`).
-5. **Multi-Account Bi-Directional Google Calendar & Reminders (`core/gcal_client.py`):** Connects multiple Google accounts (`AIM_GCAL_N_*`) via Browser OAuth (`calendar` read/write scope), pulls full historical + future schedules into isolated vaults (`conversations/gcal/<cal>/`) with incremental `syncToken` delta sync (`410` auto-recovery), and enables live `list` / `create` / `update` / `delete` with custom popup + email reminders from CLI, AI agents, or the Web UI.
-6. **Modular Onboarding Wizard & Built-In User's Guide (`core/onboard.py`, `core/wizards/`, `docs/USER_GUIDE.md`):** Primary headless CLI dashboard + standardized JSON Plugin Contract v1 (`--schema`, `--status`, `--test`, `--apply`, `--guide`) shared identically by the optional Web UI and future `aim-connect` host.
-7. **Multimodal Visual Translation (`core/translate_media.py`, `core/llm_provider.py`):** Runs `locomo-v2` OCR/captioning over MMS and email image attachments via local Ollama (`qwen2.5vl:3b`) or Gemini (`AIM_LLM_PROVIDER=auto|ollama|gemini`), injecting `> [Visual Context: ...]` into Daily Notes.
-8. **Optional Standalone Emerald Matrix Web UI & `aim-connect` Plugin (`core/web_ui.py`, `aim-plugin.json`):** Zero-extra-dependency local dashboard (`127.0.0.1:8766`) with Command Cockpit KPIs, Timeline & Isolated Vault Switcher, Live Google Calendar Scheduler & Notices, Exocortex Search, Interactive Onboarding Wizard, Built-In User's Guide, `Ctrl+K` Command Palette, and all 4 official `aim-connect` themes (`Mint`, `OLED`, `Light`, `Navy`).
-9. **Obsidian Calendar Vault & LanceDB Vector RAG (`core/obsidian_vault.py`, `core/ingest_to_lancedb.py`):** Turnkey Obsidian vault with Liam Cain's Calendar plugin plus incremental mtime-tracked sliding-window embeddings and FTS search in `talker_cartridge.lance`.
+5. **Multi-Account Bi-Directional Google Calendar & Reminders (`core/gcal_client.py`):** Connects multiple Google accounts (`AIM_GCAL_N_*`) via Browser OAuth (`calendar` read/write scope), pulls full historical + future schedules into isolated vaults (`conversations/gcal/<cal>/`) with account-scoped `syncToken` delta sync (`410` auto-recovery + 24h TTL cooldown on public `#holiday` calendars), and enables live `list` / `create` / `update` / `delete` with custom popup + email reminders from CLI, AI agents, or the Web UI.
+6. **Hardened Scoped Streamable HTTP MCP Server (`core/mcp_server.py`, `:8767/mcp`):** Zero-dependency MCP `2025-03-26` server exposing **`9` scoped tools** (read-only vault/timeline/search/calendar inspection, `get_recent_business_signals`, internal reminders, local Markdown drafts, and Tier-2 operator-approved `update_calendar_event`) protected by fail-closed `AIM_MCP_TOKEN` Bearer auth, session-credential binding, vault/calendar allowlists/denylists, bounded `OPTIONS` CORS support, and per-IP failed-auth `429` throttling.
+7. **AI Office Manager SSE Analyst & Native Focus Queue Watchdog (`core/analyst_engine.py`, `core/reminder_engine.py`):** Direct zero-`tmux` OpenAI-compatible tool-calling engine (`Ollama` / `DeepSeek` / `Gemini`) wired to `:8767/mcp`, backed by SQLite WAL `conversations.db` + FTS5 + `300k/500k` Baton-Relay rollovers, persistent `turn_id` SSE reconnect, Two-Tier inline `[Approve]` gates, Neural TTS (`edge-tts` + Web Speech fallback), and a zero-LLM 60s SQLite Focus Queue (`reminders.db`) with HMAC-SHA256 lock-screen `ntfy` action links.
+8. **Standalone Emerald Matrix Web UI, Mobile PWA & Inline Call Audio (`core/web_ui.py`, `core/web/`, `aim-plugin.json`):** Hardened local dashboard (`127.0.0.1:8766` with `Host` allowlist + JSON CSRF/Origin guards) and installable Mobile PWA (`manifest.webmanifest`, `sw.js`, `visualViewport` keyboard engine, Parked Reading Mode, 5-tab mobile nav) featuring Command Cockpit KPIs, Timeline & Isolated Vault Switcher with inline HTTP `206` call audio playback (including on-the-fly `.amr`→WAV transcoding) and Full Transcript modal, Live Google Calendar Scheduler, Exocortex Search, Interactive Onboarding Wizard, Built-In User's Guide, `Ctrl+K` Command Palette, and all 4 official `aim-connect` themes (`Mint`, `OLED`, `Light`, `Navy`).
+9. **Modular Onboarding Wizard, Multimodal Visual RAG & Obsidian Vault (`core/onboard.py`, `core/translate_media.py`, `core/obsidian_vault.py`, `core/ingest_to_lancedb.py`):** Shared CLI/Web JSON Plugin Contract v1, `locomo-v2` visual captioning (`Ollama` / `Gemini`), turnkey Obsidian Calendar vault, and incremental LanceDB vector + FTS indexing in `talker_cartridge.lance`.
 
 ---
 
@@ -76,7 +76,11 @@ git clone https://github.com/BrianV1981/aim-calendar.git
 cd aim-calendar
 
 python3 -m venv .venv
+# Lightweight core runtime (Delta Sync, SMS/Email/GCal, LanceDB, Web UI, Office Manager, MCP)
 .venv/bin/python3 -m pip install -r requirements.txt
+
+# Optional: add local Whisper large-v3 + Pyannote 3.1 audio diarization dependencies
+.venv/bin/python3 -m pip install -r requirements-audio.txt
 
 # Pull required local embedding model
 ollama pull nomic-embed-text
@@ -175,13 +179,14 @@ Re-materialize notes/clusters offline from archived `.eml` files anytime:
 ./core/sync_daemon.sh --status
 ```
 
-### Optional Standalone Emerald Matrix Web UI (`127.0.0.1:8766`)
+### Optional Standalone Emerald Matrix Web UI, Mobile PWA & Scoped MCP Server
 ```bash
-# Start on demand (add --open-browser to launch automatically)
+# Start the local Web UI & Mobile PWA on demand (127.0.0.1:8766; add --open-browser to launch)
 .venv/bin/python3 core/web_ui.py --port 8766
 
-# Or install as an optional persistent user systemd service
+# Or install persistent user systemd services for Web UI (:8766) and Scoped MCP (:8767/mcp)
 .venv/bin/python3 core/web_ui.py --install-systemd
+.venv/bin/python3 core/mcp_server.py --install-systemd
 ```
 
 ### Verification & Test Suite

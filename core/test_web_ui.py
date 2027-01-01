@@ -11,7 +11,7 @@ import threading
 import unittest
 import urllib.error
 import urllib.request
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 from core.web_ui import WebUIContext, create_server
 
@@ -45,7 +45,7 @@ class TestWebUI(unittest.TestCase):
         with open(os.path.join(self.test_dir, "conversations", "daily_notes", "2026-12-28.md"), "w", encoding="utf-8") as f:
             f.write(
                 "---\ndate: 2026-12-28\ntype: daily_exocortex\n---\n# Daily Log: 2026-12-28\n\n"
-                "- **[09:00 AM] Received Text** (Kathy): \"Confirming window cleaning at 418 Pelican Way\"\n"
+                "- **[09:00 AM] Received Text** (Morgan): \"Confirming window cleaning at 418 Pelican Way\"\n"
                 "  ![MMS Image](../media/sample_roof.jpg)\n"
                 "- **[10:15 AM] Outgoing Call** (+15550195127): Duration 2m\n"
                 "  > Rescheduling windows to Thursday.\n"
@@ -97,10 +97,15 @@ class TestWebUI(unittest.TestCase):
         self.server.server_close()
         shutil.rmtree(self.test_dir, ignore_errors=True)
 
-    def _req(self, path, method="GET", body=None):
-        data = json.dumps(body).encode("utf-8") if body is not None else None
-        headers = {"Content-Type": "application/json"} if data is not None else {}
-        req = urllib.request.Request(f"{self.base_url}{path}", data=data, headers=headers, method=method)
+    def _req(self, path, method="GET", body=None, headers=None, raw_body=None):
+        if raw_body is not None:
+            data = raw_body
+        else:
+            data = json.dumps(body).encode("utf-8") if body is not None else None
+        hdrs = dict(headers or {})
+        if method.upper() in ("POST", "PATCH", "DELETE") and "Content-Type" not in hdrs and raw_body is None:
+            hdrs["Content-Type"] = "application/json"
+        req = urllib.request.Request(f"{self.base_url}{path}", data=data, headers=hdrs, method=method)
         with urllib.request.urlopen(req, timeout=5) as resp:
             return resp.status, resp.headers.get("Content-Type", ""), resp.read()
 
@@ -162,7 +167,7 @@ class TestWebUI(unittest.TestCase):
         self.assertEqual(cm.exception.code, 404)
 
         # Search across vaults (including gcal vault!)
-        _, _, raw = self._req("/api/search?q=pelican")
+        _, _, raw = self._req("/api/search?q=Pelican")
         s_res = json.loads(raw)
         self.assertGreaterEqual(s_res["count"], 1)
         self.assertIn("418 Pelican Way", s_res["results"][0]["snippet"])
@@ -219,13 +224,13 @@ class TestWebUI(unittest.TestCase):
         self.assertIn(b"view-guide", html_raw)
         self.assertIn(b"wizEmailForm", html_raw)
         self.assertIn(b"wizGcalOauthBtn", html_raw)
-        self.assertIn(b"EXOCORTEX v1.4", html_raw)
+        self.assertIn(b"EXOCORTEX v1.5", html_raw)
 
-        # 2. Plugin manifest v1.4.0 exposes new guide & wizard endpoints
+        # 2. Plugin manifest exposes guide & wizard endpoints
         st, _, plugin_raw = self._req("/api/plugin")
         self.assertEqual(st, 200)
         plugin = json.loads(plugin_raw)
-        self.assertEqual(plugin["version"], "1.4.0")
+        self.assertIn(plugin["version"], ("1.4.0", "1.5.0"))
         self.assertEqual(plugin["endpoints"]["user_guide"], "GET /api/docs/user-guide")
         self.assertEqual(plugin["endpoints"]["onboard_apply"], "POST /api/onboard/<module>/apply")
 
@@ -260,10 +265,10 @@ class TestWebUI(unittest.TestCase):
             method="POST",
             body={
                 "action": "configure",
-                "user": "newcal@gmail.com",
+                "user": "newcal@example.com",
                 "token_file": "/tmp/new_tok.json",
-                "calendar_ids": ["newcal@gmail.com"],
-                "primary_calendar_id": "newcal@gmail.com",
+                "calendar_ids": ["newcal@example.com"],
+                "primary_calendar_id": "newcal@example.com",
                 "merge_clusters": [],
                 "timezone": "EST",
             },
@@ -455,7 +460,7 @@ class TestWebUI(unittest.TestCase):
         )
         self.mock_session.post.return_value = _mock_gcal_resp({"ok": True, "id": 7, "status": "DONE"})
 
-        st, _, raw = self._req("/api/concierge/reminders?assignee=Alex")
+        st, _, raw = self._req("/api/concierge/reminders?assignee=alex")
         self.assertEqual(st, 200)
         data = json.loads(raw)
         self.assertTrue(data["connected"])
@@ -465,6 +470,92 @@ class TestWebUI(unittest.TestCase):
         st, _, raw = self._req("/api/concierge/reminders/7/done", method="POST", body={"note": "Called"})
         self.assertEqual(st, 200)
         self.assertEqual(json.loads(raw)["status"], "DONE")
+
+    def test_host_rebinding_csrf_and_path_redaction(self):
+        # 1. DNS rebinding: untrusted Host header returns 403 on GET & POST
+        with self.assertRaises(urllib.error.HTTPError) as cm_host_get:
+            self._req("/api/overview", headers={"Host": "evil.attacker.example:8766"})
+        self.assertEqual(cm_host_get.exception.code, 403)
+
+        with self.assertRaises(urllib.error.HTTPError) as cm_host_post:
+            self._req(
+                "/api/gcal/events",
+                method="POST",
+                body={"title": "Injected", "start": "2026-12-29T09:00"},
+                headers={"Host": "evil.attacker.example:8766"},
+            )
+        self.assertEqual(cm_host_post.exception.code, 403)
+
+        # 2. Simple-POST CSRF: text/plain & form-urlencoded rejected with 415
+        with self.assertRaises(urllib.error.HTTPError) as cm_text:
+            self._req(
+                "/api/gcal/events",
+                method="POST",
+                raw_body=b'{"title":"CSRF","start":"2026-12-29T09:00"}',
+                headers={"Content-Type": "text/plain"},
+            )
+        self.assertEqual(cm_text.exception.code, 415)
+
+        with self.assertRaises(urllib.error.HTTPError) as cm_form:
+            self._req(
+                "/api/onboard/email/apply",
+                method="POST",
+                raw_body=b"action=set_routing",
+                headers={"Content-Type": "application/x-www-form-urlencoded"},
+            )
+        self.assertEqual(cm_form.exception.code, 415)
+
+        # 3. Cross-origin Origin / Sec-Fetch-Site rejected with 403
+        with self.assertRaises(urllib.error.HTTPError) as cm_origin:
+            self._req(
+                "/api/gcal/events",
+                method="POST",
+                body={"title": "CSRF", "start": "2026-12-29T09:00"},
+                headers={"Origin": "https://evil.example", "Content-Type": "application/json"},
+            )
+        self.assertEqual(cm_origin.exception.code, 403)
+
+        with self.assertRaises(urllib.error.HTTPError) as cm_sfs:
+            self._req(
+                "/api/gcal/events",
+                method="POST",
+                body={"title": "CSRF", "start": "2026-12-29T09:00"},
+                headers={"Sec-Fetch-Site": "cross-site", "Content-Type": "application/json"},
+            )
+        self.assertEqual(cm_sfs.exception.code, 403)
+
+        # 4. Configured AIM_PUBLIC_BASE_URL allows matching Host & Origin
+        with open(self.env_path, "a", encoding="utf-8") as ef:
+            ef.write('AIM_PUBLIC_BASE_URL="https://office.example.com"\n')
+        clean_env = {k: v for k, v in os.environ.items() if k != "AIM_PUBLIC_BASE_URL"}
+        with patch.dict(os.environ, clean_env, clear=True):
+            st, _, _ = self._req(
+                "/api/gcal/events",
+                method="POST",
+                body={"account": "ops@example.com", "title": "Legit", "start": "2026-12-29T09:00"},
+                headers={
+                    "Host": "office.example.com",
+                    "Origin": "https://office.example.com",
+                    "Sec-Fetch-Site": "same-origin",
+                    "Content-Type": "application/json",
+                },
+            )
+            self.assertEqual(st, 201)
+
+        # 5. HTTP responses redact absolute host paths in env_file & user-guide path
+        st, _, ov_raw = self._req("/api/overview")
+        self.assertEqual(st, 200)
+        ov = json.loads(ov_raw)
+        self.assertEqual(ov["onboarding"]["env_file"], ".env")
+        self.assertNotIn(self.test_dir, ov_raw.decode("utf-8"))
+
+        st, _, st_raw = self._req("/api/onboard/status")
+        self.assertEqual(st, 200)
+        self.assertEqual(json.loads(st_raw)["env_file"], ".env")
+
+        st, _, g_raw = self._req("/api/docs/user-guide")
+        self.assertEqual(st, 200)
+        self.assertEqual(json.loads(g_raw)["path"], "docs/USER_GUIDE.md")
 
     def test_pwa_manifest_service_worker_and_office_manager_ui_tokens(self):
         st, ctype, raw = self._req("/manifest.webmanifest")

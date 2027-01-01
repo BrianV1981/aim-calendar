@@ -2,8 +2,8 @@
 """
 A.I.M. Calendar — Direct Zero-tmux AI Office Manager / Analyst Engine (Issue #57)
 
-Brings the battle-tested backend patterns from AIM-Analyst's A.I.M. Analyst
-(`routes_joshua_analyst.py`) to `aim-calendar` with zero extra runtime frameworks:
+Brings proven backend patterns from A.I.M. Analyst to `aim-calendar` with zero
+extra runtime frameworks:
   - Provider-agnostic OpenAI-compatible tool-calling loop (DeepSeek / Gemini / local Ollama)
   - Talks directly to `aim-calendar`'s scoped Streamable HTTP MCP server (`:8767/mcp`)
     or an injected in-process MCP backend for deterministic testing
@@ -838,6 +838,51 @@ class AnalystEngine:
             json.dump(cleaned or DEFAULT_MACROS, mf, indent=2)
         return cleaned or list(DEFAULT_MACROS)
 
+    @staticmethod
+    def _is_safe_profile_path(raw_path: str) -> bool:
+        """Validates server-configured AIM_ANALYST_PROFILE_PATH against secret/sensitive files."""
+        cleaned = (raw_path or "").strip()
+        if not cleaned:
+            return False
+        try:
+            real = os.path.realpath(cleaned)
+        except OSError:
+            return False
+        if not os.path.isfile(real):
+            return False
+        low_real = real.lower()
+        if low_real.startswith(("/etc/", "/proc/", "/sys/", "/dev/")):
+            return False
+        base = os.path.basename(real)
+        base_low = base.lower()
+        if base.startswith("."):
+            return False
+        _, ext = os.path.splitext(base_low)
+        if ext not in (".md", ".txt"):
+            return False
+        parts_low = {p.lower() for p in real.replace("\\", "/").split("/") if p}
+        blocked_segments = {
+            ".ssh",
+            ".gnupg",
+            ".aws",
+            ".oauth_tokens",
+            ".cloudflared",
+            ".config",
+            ".git",
+        }
+        if parts_low & blocked_segments:
+            return False
+        if any(p.startswith(".cloudflared") for p in parts_low):
+            return False
+        if base_low.startswith(("id_rsa", "id_ed25519", "client_secret", "credentials", "token")):
+            return False
+        return True
+
+    @staticmethod
+    def public_persona(persona: Dict[str, Any]) -> Dict[str, Any]:
+        """Strips internal filesystem paths and profile excerpts from HTTP responses."""
+        return {k: v for k, v in persona.items() if k not in ("profile_excerpt", "profile_path")}
+
     def get_persona(self) -> Dict[str, Any]:
         """Returns customizable local assistant persona (defaults to generic 'AI Office Manager')."""
         em = dict(self.env)
@@ -854,16 +899,17 @@ class AnalystEngine:
 
         name = str(saved.get("name") or em.get("AIM_ANALYST_NAME") or "AI Office Manager").strip() or "AI Office Manager"
         subtitle = str(saved.get("subtitle") or em.get("AIM_ANALYST_SUBTITLE") or "Sovereign Exocortex Assistant").strip()
-        profile_path = str(saved.get("profile_path") or em.get("AIM_ANALYST_PROFILE_PATH") or "").strip()
+        # Server-side .env / process environment ONLY (never writable via HTTP or persona.json)
+        profile_path = str(em.get("AIM_ANALYST_PROFILE_PATH") or "").strip()
         raw_assignees = saved.get("assignees")
         if not isinstance(raw_assignees, list) or not raw_assignees:
             csv_a = (em.get("AIM_ANALYST_ASSIGNEES") or "operator").strip()
             raw_assignees = [x.strip().lower() for x in csv_a.split(",") if x.strip()] or ["operator"]
 
         profile_excerpt = ""
-        if profile_path and os.path.isfile(profile_path):
+        if profile_path and self._is_safe_profile_path(profile_path):
             try:
-                with open(profile_path, "r", encoding="utf-8", errors="ignore") as prf:
+                with open(os.path.realpath(profile_path), "r", encoding="utf-8", errors="ignore") as prf:
                     profile_excerpt = prf.read()[:3000].strip()
             except OSError:
                 profile_excerpt = ""
@@ -873,7 +919,6 @@ class AnalystEngine:
             "name": name,
             "subtitle": subtitle,
             "assignees": [str(a).strip().lower() for a in raw_assignees if str(a).strip()],
-            "profile_path": profile_path,
             "profile_loaded": bool(profile_excerpt),
             "profile_excerpt": profile_excerpt,
             "ntfy_configured": bool(ntfy_url),
@@ -883,16 +928,15 @@ class AnalystEngine:
         cur = self.get_persona()
         name = str(payload.get("name") if payload.get("name") is not None else cur["name"]).strip()[:40] or "AI Office Manager"
         subtitle = str(payload.get("subtitle") if payload.get("subtitle") is not None else cur["subtitle"]).strip()[:90]
-        profile_path = str(payload.get("profile_path") if payload.get("profile_path") is not None else cur["profile_path"]).strip()
         assignees = payload.get("assignees")
         if isinstance(assignees, str):
             assignees = [a.strip().lower() for a in assignees.split(",") if a.strip()]
         elif not isinstance(assignees, list):
             assignees = cur["assignees"]
+        # Explicitly ignore any `profile_path` supplied over HTTP (server-side .env only)
         cleaned = {
             "name": name,
             "subtitle": subtitle,
-            "profile_path": profile_path,
             "assignees": [str(a).strip().lower() for a in assignees if str(a).strip()][:6] or ["operator"],
         }
         with open(self.persona_path, "w", encoding="utf-8") as pf:
@@ -957,7 +1001,7 @@ class AnalystEngine:
         messages = self.store.get_thread_messages(active["thread_id"], limit=80)
         approvals = self.store.list_pending_approvals()
         persona = self.get_persona()
-        persona_public = {k: v for k, v in persona.items() if k != "profile_excerpt"}
+        persona_public = self.public_persona(persona)
         mcp_tools: List[str] = []
         mcp_connected = False
         try:

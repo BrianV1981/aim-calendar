@@ -1,5 +1,3 @@
-
-
 # --- Python & Data ---
 .venv/
 __pycache__/
@@ -10,6 +8,7 @@ __pycache__/
 *.amr
 *.xml
 *.log
+diarize_errors.log*
 TalkerACR/
 conversations/
 conversations_diarized/
@@ -24,3 +23,8 @@ client_secret*.json
 credentials.json
 token.json
 *.ics
+
+# --- J.O.S.H.U.A. OS Exoskeleton ---
+aim
+aim.ps1
+aim.cmd

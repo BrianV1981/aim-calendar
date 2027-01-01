@@ -92,7 +92,7 @@ def load_email_clusters_from_env(env: Optional[Dict[str, str]] = None) -> Dict[s
     """
     Loads composable mailbox clusters from AIM_EMAIL_CLUSTERS_JSON (or AIM_CLUSTERS_JSON),
     mapping cluster name -> list of member account slugs/emails.
-    Example: {"business": ["team_work", "ops_work"], "personal": ["brianv1981"]}
+    Example: {"business": ["team_work", "ops_work"], "personal": ["owner_personal"]}
     """
     if env is None:
         repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))

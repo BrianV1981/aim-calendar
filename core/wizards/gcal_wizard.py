@@ -424,7 +424,7 @@ class GCalWizard(WizardModule):
             else:
                 hint = ask("Google email address: ").strip()
         else:
-            hint = ask("Google account email to authorize (e.g. team@work.example.com): ").strip()
+            hint = ask("Google account email to authorize (e.g. ops@work.example.com): ").strip()
 
         say(f"\nLaunching Google Calendar OAuth 2.0 (full read/write) for {hint or 'Google account'}...")
         auth_res = run_google_oauth_browser_flow(

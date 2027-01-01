@@ -1,12 +1,12 @@
-faster-whisper
-pyannote.audio
-requests
-lancedb
-pyarrow
-pandas
-pyyaml
-openai
-google-genai
-google-auth
-pydantic
-
+# A.I.M. Calendar — Core Runtime Dependencies
+# For optional local Whisper/Pyannote audio transcription & speaker diarization,
+# also install: pip install -r requirements-audio.txt
+requests>=2.32,<3
+lancedb>=0.20,<1
+pyarrow>=18,<26
+pandas>=2.2,<4
+PyYAML>=6.0,<7
+pydantic>=2.10,<3
+openai>=1.60,<3
+google-genai>=1.0,<3
+google-auth>=2.38,<3

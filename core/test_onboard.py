@@ -138,7 +138,7 @@ class TestEnvStore(unittest.TestCase):
             f.write('# Existing receiver config\nAIM_DELTA_TOKEN="super-secret-token"\nAIM_RECEIVER_PORT="8765"\n')
 
         slot = self.store.upsert_imap_account(
-            name="ops_work-gmail",
+            name="work-gmail",
             host="imap.gmail.com",
             port=993,
             user="ops@example.com",
