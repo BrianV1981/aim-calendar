@@ -86,6 +86,21 @@ class TestMobileFirstUI(unittest.TestCase):
         self.assertIn("input, select, textarea { font-size: 16px !important; }", self.html)
         self.assertIn("overflow-x: hidden;", self.html)
 
+    def test_mobile_sidebar_fixed_rule_comes_after_desktop_sticky_rule(self):
+        """Regression guard for Issue #66: mobile @media fixed drawer MUST come after base .sidebar sticky."""
+        style_m = re.search(r"<style>([\s\S]*?)</style>", self.html)
+        self.assertIsNotNone(style_m)
+        css = style_m.group(1)
+        sticky_idx = css.find("position: sticky;")
+        # Find the mobile fixed sidebar rule
+        mobile_sidebar_m = re.search(r"@media\s*\(max-width:\s*960px\)[\s\S]*?\.sidebar\s*\{[\s\S]*?position:\s*fixed;", css)
+        self.assertIsNotNone(mobile_sidebar_m, "Mobile fixed .sidebar rule missing")
+        self.assertGreater(
+            mobile_sidebar_m.start(),
+            sticky_idx,
+            "Mobile @media .sidebar { position: fixed } must appear AFTER desktop .sidebar { position: sticky } in CSS cascade!",
+        )
+
     def test_docs_demo_in_sync_with_mobile_overhaul(self):
         with open(DOCS_PATH, "r", encoding="utf-8") as f:
             docs_html = f.read()
