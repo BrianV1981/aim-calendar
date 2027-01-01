@@ -466,6 +466,45 @@
       gap: 8px;
     }
 
+    /* Layer-2 3FA + WebAuthn Sovereign Auth Gate (Milestone 3 #64) */
+    .auth-gate-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 120;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      background: var(--bg-canvas);
+      background-image:
+        var(--aurora-top),
+        linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
+        linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px);
+      background-size: 100% 100%, 40px 40px, 40px 40px;
+      overflow-y: auto;
+    }
+    .auth-gate-overlay.open { display: flex; }
+    .auth-card {
+      width: 100%;
+      max-width: 420px;
+      padding: 22px;
+      border-radius: 16px;
+      background: var(--bg-popover);
+      border: 1px solid var(--border-strong);
+      box-shadow: var(--shadow-float);
+    }
+    .auth-err-box {
+      display: none;
+      margin-top: 10px;
+      padding: 9px 11px;
+      border-radius: 9px;
+      background: rgba(251, 113, 133, 0.12);
+      border: 1px solid rgba(251, 113, 133, 0.4);
+      color: var(--accent-rose);
+      font-size: 12.5px;
+    }
+    .auth-err-box.show { display: block; }
+
     /* Refractive Glass Frame */
     .ld-mask-glass {
       background: var(--bg-card);
@@ -2282,9 +2321,25 @@
         </div>
 
         <div class="setting-row">
-          <div class="setting-title">Engine &amp; Security Status</div>
+          <div class="info-bubble-wrap">
+            <span class="setting-title">Layer-2 3FA &amp; Passkey Security</span>
+            <button class="info-bubble-btn" type="button" data-info-target="infoLayer2Auth" aria-label="About Layer-2 Security">?</button>
+          </div>
+          <div class="info-bubble-pop" id="infoLayer2Auth">Stacks sovereign 3FA (Passphrase + Password + 6-digit TOTP) and optional FaceID/Biometric WebAuthn passkeys inside A.I.M. Calendar behind Cloudflare Zero Trust. Enable via AIM_UI_AUTH_ENABLED=1 in .env.</div>
+          <div class="setting-summary" id="authSecurityStatus" style="font-family:var(--font-mono);margin-top:4px">Checking Layer-2 auth status...</div>
+          <div id="authPasskeyControls" style="display:none;margin-top:10px">
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+              <button class="btn btn-sm btn-primary" id="enrollPasskeyBtn" type="button">Enroll Passkey (FaceID / Biometric)</button>
+              <button class="btn btn-sm" id="authLogoutBtn" type="button">Sign Out</button>
+              <button class="btn btn-sm btn-danger" id="authRevokeAllBtn" type="button">Revoke All Devices</button>
+            </div>
+            <div id="enrolledPasskeysList"></div>
+          </div>
+        </div>
+
+        <div class="setting-row">
+          <div class="setting-title">Engine Status</div>
           <div class="setting-summary" id="settingsProviderStatus" style="font-family:var(--font-mono);margin-top:4px">Checking live provider &amp; MCP status...</div>
-          <div class="setting-summary" style="margin-top:6px">Protected by localhost binding, Host allowlist &amp; JSON CSRF guards. Layer-2 3FA + WebAuthn passkeys ship in Milestone 3 (#64).</div>
         </div>
 
         <div class="setting-row">
@@ -2377,6 +2432,40 @@
     </button>
   </nav>
 
+  <!-- LAYER-2 3FA + WEBAUTHN PASSKEY LOCK OVERLAY (Milestone 3 #64) -->
+  <div class="auth-gate-overlay" id="authGateOverlay" role="dialog" aria-modal="true" aria-labelledby="authGateTitle">
+    <div class="auth-card ld-mask-glass">
+      <div style="display:flex;align-items:center;gap:11px;margin-bottom:14px">
+        <div class="brand-icon"><img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1MTIgNTEyIj4KICA8ZGVmcz4KICAgIDxyYWRpYWxHcmFkaWVudCBpZD0iYXVyb3JhRW0iIGN4PSI1OCUiIGN5PSI1MCUiIHI9IjUyJSI+CiAgICAgIDxzdG9wIG9mZnNldD0iMCUiIHN0b3AtY29sb3I9IiMwMEZGQTMiIHN0b3Atb3BhY2l0eT0iMC4xNiIgLz4KICAgICAgPHN0b3Agb2Zmc2V0PSI1NSUiIHN0b3AtY29sb3I9IiMwMEI4RkYiIHN0b3Atb3BhY2l0eT0iMC4wNiIgLz4KICAgICAgPHN0b3Agb2Zmc2V0PSIxMDAlIiBzdG9wLWNvbG9yPSIjMDUwNTA1IiBzdG9wLW9wYWNpdHk9IjAiIC8+CiAgICA8L3JhZGlhbEdyYWRpZW50PgogICAgPGxpbmVhckdyYWRpZW50IGlkPSJhaW1HcmFkIiB4MT0iOTYiIHkxPSIyNTYiIHgyPSI0MzYiIHkyPSIyNTYiIGdyYWRpZW50VW5pdHM9InVzZXJTcGFjZU9uVXNlIj4KICAgICAgPHN0b3Agb2Zmc2V0PSIwJSIgc3RvcC1jb2xvcj0iIzAwQjhGRiIgLz4KICAgICAgPHN0b3Agb2Zmc2V0PSI0NiUiIHN0b3AtY29sb3I9IiMwMEU1Q0MiIC8+CiAgICAgIDxzdG9wIG9mZnNldD0iMTAwJSIgc3RvcC1jb2xvcj0iIzAwRkZBMyIgLz4KICAgIDwvbGluZWFyR3JhZGllbnQ+CiAgICA8bGluZWFyR3JhZGllbnQgaWQ9ImFpbUNvcmUiIHgxPSI5NiIgeTE9IjI1NiIgeDI9IjQzNiIgeTI9IjI1NiIgZ3JhZGllbnRVbml0cz0idXNlclNwYWNlT25Vc2UiPgogICAgICA8c3RvcCBvZmZzZXQ9IjAlIiBzdG9wLWNvbG9yPSIjRERGN0ZGIiAvPgogICAgICA8c3RvcCBvZmZzZXQ9IjUwJSIgc3RvcC1jb2xvcj0iI0U0RkZGNyIgLz4KICAgICAgPHN0b3Agb2Zmc2V0PSIxMDAlIiBzdG9wLWNvbG9yPSIjRTZGRkYzIiAvPgogICAgPC9saW5lYXJHcmFkaWVudD4KICAgIDxwYXR0ZXJuIGlkPSJtYXRyaXhHcmlkIiB3aWR0aD0iNDIuNjY2NyIgaGVpZ2h0PSI0Mi42NjY3IiBwYXR0ZXJuVW5pdHM9InVzZXJTcGFjZU9uVXNlIj4KICAgICAgPHBhdGggZD0iTSA0Mi42NjY3IDAgTCAwIDAgMCA0Mi42NjY3IiBmaWxsPSJub25lIiBzdHJva2U9IiNGRkZGRkYiIHN0cm9rZS1vcGFjaXR5PSIwLjA0MiIgc3Ryb2tlLXdpZHRoPSIxIiAvPgogICAgPC9wYXR0ZXJuPgogICAgPGZpbHRlciBpZD0ibmVvbkJsb29tIiB4PSItMzAlIiB5PSItMzAlIiB3aWR0aD0iMTYwJSIgaGVpZ2h0PSIxNjAlIj4KICAgICAgPGZlR2F1c3NpYW5CbHVyIHN0ZERldmlhdGlvbj0iMTQiIHJlc3VsdD0iYmx1cldpZGUiIC8+CiAgICAgIDxmZUdhdXNzaWFuQmx1ciBpbj0iU291cmNlR3JhcGhpYyIgc3RkRGV2aWF0aW9uPSI1IiByZXN1bHQ9ImJsdXJUaWdodCIgLz4KICAgICAgPGZlTWVyZ2U+CiAgICAgICAgPGZlTWVyZ2VOb2RlIGluPSJibHVyV2lkZSIgLz4KICAgICAgICA8ZmVNZXJnZU5vZGUgaW49ImJsdXJUaWdodCIgLz4KICAgICAgICA8ZmVNZXJnZU5vZGUgaW49IlNvdXJjZUdyYXBoaWMiIC8+CiAgICAgIDwvZmVNZXJnZT4KICAgIDwvZmlsdGVyPgogIDwvZGVmcz4KCiAgPCEtLSBGdWxsLWJsZWVkICMwNTA1MDUgT2JzaWRpYW4gQ2FudmFzICsgRW1lcmFsZCBNYXRyaXggR3JpZCAtLT4KICA8cmVjdCB3aWR0aD0iNTEyIiBoZWlnaHQ9IjUxMiIgZmlsbD0iIzA1MDUwNSIgLz4KICA8cmVjdCB3aWR0aD0iNTEyIiBoZWlnaHQ9IjUxMiIgZmlsbD0idXJsKCNhdXJvcmFFbSkiIC8+CiAgPHJlY3Qgd2lkdGg9IjUxMiIgaGVpZ2h0PSI1MTIiIGZpbGw9InVybCgjbWF0cml4R3JpZCkiIC8+CgogIDwhLS0gT3V0ZXIgQW1iaWVudCBOZW9uIEJsb29tIC0tPgogIDxnIGZpbHRlcj0idXJsKCNuZW9uQmxvb20pIiBvcGFjaXR5PSIwLjk1IiBmaWxsPSJub25lIiBzdHJva2U9InVybCgjYWltR3JhZCkiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCI+CiAgICA8IS0tIEZsZWV0IE1lc2ggRWRnZXMgLS0+CiAgICA8bGluZSB4MT0iMzEzLjUiIHkxPSIxNTUuNyIgeDI9IjM4Mi41IiB5Mj0iMjMyLjMiIHN0cm9rZS13aWR0aD0iMjEiIC8+CiAgICA8bGluZSB4MT0iMzEzLjUiIHkxPSIzNTYuMyIgeDI9IjM4Mi41IiB5Mj0iMjc5LjciIHN0cm9rZS13aWR0aD0iMjEiIC8+CiAgICA8IS0tIE5ldXJhbCBUcmFjZSBCcmlkZ2VzIGZyb20gVGVybWluYWwgUHJvbXB0IHRvIEZsZWV0IE5vZGVzIC0tPgogICAgPHBhdGggZD0iTSAxNzYgMjA2IEMgMjMyIDIxMiwgMjkyIDIwNCwgMjkyIDE2NCIgc3Ryb2tlLXdpZHRoPSIyMSIgLz4KICAgIDxwYXRoIGQ9Ik0gMTgyIDMwMCBDIDIzNiAyNTYsIDMwNCAyNTYsIDM3MiAyNTYiIHN0cm9rZS13aWR0aD0iMjEiIC8+CiAgICA8cGF0aCBkPSJNIDI0NCAyNjYgQyAyODIgMjc2LCAyOTIgMzA4LCAyOTIgMzQ4IiBzdHJva2Utd2lkdGg9IjIwIiAvPgogICAgPCEtLSBUZXJtaW5hbCBQcm9tcHQgQ2hldnJvbiBgPmAgLS0+CiAgICA8cG9seWxpbmUgcG9pbnRzPSIxMTYgMTQ2IDIyNiAyNTYgMTE2IDM2NiIgc3Ryb2tlPSIjMDBCOEZGIiBzdHJva2Utd2lkdGg9IjI1IiAvPgogICAgPCEtLSAzIFNvdmVyZWlnbiBGbGVldCBSaW5nLU5vZGVzIC0tPgogICAgPGNpcmNsZSBjeD0iMjkyIiBjeT0iMTMyIiByPSIzMiIgZmlsbD0iIzA1MDUwNSIgc3Ryb2tlLXdpZHRoPSIyMSIgLz4KICAgIDxjaXJjbGUgY3g9IjQwNCIgY3k9IjI1NiIgcj0iMzIiIGZpbGw9IiMwNTA1MDUiIHN0cm9rZT0iIzAwRkZBMyIgc3Ryb2tlLXdpZHRoPSIyMSIgLz4KICAgIDxjaXJjbGUgY3g9IjI5MiIgY3k9IjM4MCIgcj0iMzIiIGZpbGw9IiMwNTA1MDUiIHN0cm9rZS13aWR0aD0iMjEiIC8+CiAgPC9nPgoKICA8IS0tIENyaXNwIFNwZWN1bGFyIEhvdC1GaWxhbWVudCBDb3JlIC0tPgogIDxnIGZpbGw9Im5vbmUiIHN0cm9rZT0idXJsKCNhaW1Db3JlKSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIiBvcGFjaXR5PSIwLjkyIj4KICAgIDxsaW5lIHgxPSIzMTMuNSIgeTE9IjE1NS43IiB4Mj0iMzgyLjUiIHkyPSIyMzIuMyIgc3Ryb2tlLXdpZHRoPSI1LjUiIC8+CiAgICA8bGluZSB4MT0iMzEzLjUiIHkxPSIzNTYuMyIgeDI9IjM4Mi41IiB5Mj0iMjc5LjciIHN0cm9rZS13aWR0aD0iNS41IiAvPgogICAgPHBhdGggZD0iTSAxNzYgMjA2IEMgMjMyIDIxMiwgMjkyIDIwNCwgMjkyIDE2NCIgc3Ryb2tlLXdpZHRoPSI1LjUiIC8+CiAgICA8cGF0aCBkPSJNIDE4MiAzMDAgQyAyMzYgMjU2LCAzMDQgMjU2LCAzNzIgMjU2IiBzdHJva2Utd2lkdGg9IjUuNSIgLz4KICAgIDxwYXRoIGQ9Ik0gMjQ0IDI2NiBDIDI4MiAyNzYsIDI5MiAzMDgsIDI5MiAzNDgiIHN0cm9rZS13aWR0aD0iNSIgLz4KICAgIDxwb2x5bGluZSBwb2ludHM9IjExNiAxNDYgMjI2IDI1NiAxMTYgMzY2IiBzdHJva2Utd2lkdGg9IjYuNSIgLz4KICAgIDxjaXJjbGUgY3g9IjI5MiIgY3k9IjEzMiIgcj0iMzIiIHN0cm9rZS13aWR0aD0iNS41IiAvPgogICAgPGNpcmNsZSBjeD0iNDA0IiBjeT0iMjU2IiByPSIzMiIgc3Ryb2tlLXdpZHRoPSI1LjUiIC8+CiAgICA8Y2lyY2xlIGN4PSIyOTIiIGN5PSIzODAiIHI9IjMyIiBzdHJva2Utd2lkdGg9IjUuNSIgLz4KICA8L2c+Cjwvc3ZnPgo=" alt="A.I.M." /></div>
+        <div>
+          <div class="brand-name" id="authGateTitle">A.I.M. CALENDAR · LAYER-2 LOCK</div>
+          <div class="brand-ver">3FA + WEBAUTHN PASSKEY GATE</div>
+        </div>
+      </div>
+
+      <div id="authSetupNotice" class="wiz-banner" style="display:none">
+        <strong>First-Time Setup Required:</strong> Layer-2 auth is enabled, but no user is enrolled yet. Run:<br />
+        <code>python3 core/auth_manager.py setup --username operator</code>
+      </div>
+
+      <form id="auth3faForm">
+        <label class="field-lbl" for="authUsername">Username</label>
+        <input id="authUsername" name="username" autocomplete="username" required placeholder="operator" />
+        <label class="field-lbl" for="authPassphrase">Secret Passphrase (Factor 1)</label>
+        <input id="authPassphrase" type="password" autocomplete="off" required placeholder="Enter secret passphrase" />
+        <label class="field-lbl" for="authPassword">Password (Factor 2)</label>
+        <input id="authPassword" type="password" autocomplete="current-password" required placeholder="Enter password" />
+        <label class="field-lbl" for="authTotp">6-Digit Authenticator Code (Factor 3)</label>
+        <input id="authTotp" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required placeholder="123456" />
+        <div class="auth-err-box" id="authErrorBox"></div>
+        <div style="margin-top:14px;display:flex;flex-direction:column;gap:8px">
+          <button class="btn btn-primary" id="authSubmitBtn" type="submit" style="width:100%">Unlock with 3FA</button>
+          <button class="btn btn-ghost-cyan" id="authPasskeyBtn" type="button" style="width:100%;display:none">Unlock with Passkey (FaceID / Biometric)</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <div class="toast" id="toast"></div>
 
   <script>
@@ -2450,7 +2539,8 @@
           const p = url.pathname;
           const qs = url.searchParams;
 
-          if (p === '/api/health') return { status: 'ok', service: 'aim-calendar-ui-demo', version: DEMO.overview.version };
+          if (p === '/api/health') return { status: 'ok', service: 'aim-calendar-ui-demo', version: DEMO.overview.version, auth_enabled: false };
+          if (p === '/api/auth/status') return { enabled: false, authenticated: true, setup_required: false, user: null, session_days: 14, passkeys_available: false, webauthn_supported: true, enrolled_passkeys: [] };
           if (p === '/api/overview') return DEMO.overview;
           if (p === '/api/plugin') return DEMO.plugin;
           if (p === '/api/docs/user-guide') return DEMO.user_guide;
@@ -2862,9 +2952,221 @@
       }
       const res = await fetch(path, fetchOpts);
       const data = await res.json().catch(() => ({}));
+      if (res.status === 401 && data.error === 'auth_required') {
+        showAuthGate({ setup_required: Boolean(data.setup_required) });
+      }
       if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
       return data;
     }
+
+    // --- Layer-2 3FA + Optional WebAuthn Passkey Client (Milestone 3 #64) ---
+    function b64urlToBuf(b64url) {
+      const s = String(b64url || '').replace(/-/g, '+').replace(/_/g, '/');
+      const pad = '='.repeat((4 - (s.length % 4)) % 4);
+      const bin = atob(s + pad);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return bytes.buffer;
+    }
+    function bufToB64url(buf) {
+      const bytes = new Uint8Array(buf);
+      let bin = '';
+      for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+      return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    }
+
+    function showAuthGate(statusObj = {}) {
+      const ov = document.getElementById('authGateOverlay');
+      if (!ov) return;
+      ov.classList.add('open');
+      const setupEl = document.getElementById('authSetupNotice');
+      const formEl = document.getElementById('auth3faForm');
+      if (setupEl) setupEl.style.display = statusObj.setup_required ? 'block' : 'none';
+      if (formEl) formEl.style.display = statusObj.setup_required ? 'none' : 'block';
+      const pkBtn = document.getElementById('authPasskeyBtn');
+      if (pkBtn) {
+        pkBtn.style.display = (statusObj.passkeys_available && typeof window.PublicKeyCredential !== 'undefined') ? 'inline-flex' : 'none';
+      }
+      setTimeout(() => document.getElementById('authUsername')?.focus(), 50);
+    }
+
+    function hideAuthGate() {
+      document.getElementById('authGateOverlay')?.classList.remove('open');
+      const errBox = document.getElementById('authErrorBox');
+      if (errBox) { errBox.textContent = ''; errBox.classList.remove('show'); }
+    }
+
+    function renderAuthSecurityPanel(st) {
+      const statusEl = document.getElementById('authSecurityStatus');
+      const ctrlEl = document.getElementById('authPasskeyControls');
+      const listEl = document.getElementById('enrolledPasskeysList');
+      if (!statusEl) return;
+      if (!st || !st.enabled) {
+        statusEl.textContent = 'Local OSS mode (Layer-2 3FA opt-in). Run core/auth_manager.py setup and set AIM_UI_AUTH_ENABLED=1 in .env to enable.';
+        if (ctrlEl) ctrlEl.style.display = 'none';
+        return;
+      }
+      if (st.user) {
+        statusEl.textContent = `Layer-2 ACTIVE · Signed in as ${st.user.username} (${st.user.role}, via ${st.user.method || '3fa'}) · Session ${st.session_days || 14}d`;
+        if (ctrlEl) ctrlEl.style.display = 'block';
+        const pks = st.enrolled_passkeys || [];
+        if (listEl) {
+          listEl.innerHTML = pks.length
+            ? pks.map(pk => `
+                <div class="acct-row" style="margin-bottom:6px">
+                  <div class="acct-meta">
+                    <div class="acct-title">${esc(pk.label || 'Device Passkey')}</div>
+                    <div class="acct-sub">ID: ${esc(String(pk.id).slice(0, 14))}…</div>
+                  </div>
+                  <button class="btn btn-sm btn-danger" type="button" onclick="removeEnrolledPasskey('${esc(pk.id)}')">Remove</button>
+                </div>
+              `).join('')
+            : '<div class="muted" style="font-size:12px">No passkeys enrolled yet. Enroll one above for 1-tap FaceID / Biometric unlock.</div>';
+        }
+      } else {
+        statusEl.textContent = 'Layer-2 ACTIVE · Locked (sign in required).';
+        if (ctrlEl) ctrlEl.style.display = 'none';
+      }
+    }
+
+    async function loadAuthStatus() {
+      try {
+        const st = await api('/api/auth/status');
+        state.authStatus = st;
+        renderAuthSecurityPanel(st);
+        return st;
+      } catch {
+        return { enabled: false, authenticated: true };
+      }
+    }
+
+    window.removeEnrolledPasskey = async (credId) => {
+      try {
+        await api(`/api/auth/webauthn/passkeys/${encodeURIComponent(credId)}`, { method: 'DELETE' });
+        showToast('Passkey removed');
+        await loadAuthStatus();
+      } catch (err) { showToast(err.message, true); }
+    };
+
+    document.getElementById('auth3faForm')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const errBox = document.getElementById('authErrorBox');
+      if (errBox) { errBox.textContent = ''; errBox.classList.remove('show'); }
+      try {
+        await api('/api/auth/login', {
+          method: 'POST',
+          body: JSON.stringify({
+            username: document.getElementById('authUsername').value.trim(),
+            passphrase: document.getElementById('authPassphrase').value,
+            password: document.getElementById('authPassword').value,
+            totp: document.getElementById('authTotp').value.trim(),
+          }),
+        });
+        document.getElementById('auth3faForm').reset();
+        hideAuthGate();
+        showToast('Unlocked with Layer-2 3FA');
+        await boot();
+      } catch (err) {
+        if (errBox) { errBox.textContent = err.message; errBox.classList.add('show'); }
+      }
+    });
+
+    document.getElementById('authPasskeyBtn')?.addEventListener('click', async () => {
+      const errBox = document.getElementById('authErrorBox');
+      if (errBox) { errBox.textContent = ''; errBox.classList.remove('show'); }
+      try {
+        const uname = (document.getElementById('authUsername')?.value || '').trim();
+        const optRes = await api('/api/auth/webauthn/login/options', {
+          method: 'POST',
+          body: JSON.stringify({ username: uname }),
+        });
+        const opts = optRes.options;
+        const pubOpts = {
+          challenge: b64urlToBuf(opts.challenge),
+          rpId: opts.rpId,
+          timeout: opts.timeout || 60000,
+          userVerification: opts.userVerification || 'preferred',
+          allowCredentials: (opts.allowCredentials || []).map(c => ({ type: 'public-key', id: b64urlToBuf(c.id) })),
+        };
+        const cred = await navigator.credentials.get({ publicKey: pubOpts });
+        if (!cred) throw new Error('Passkey cancelled.');
+        await api('/api/auth/webauthn/login/verify', {
+          method: 'POST',
+          body: JSON.stringify({
+            id: cred.id,
+            rawId: bufToB64url(cred.rawId),
+            response: {
+              clientDataJSON: bufToB64url(cred.response.clientDataJSON),
+              authenticatorData: bufToB64url(cred.response.authenticatorData),
+              signature: bufToB64url(cred.response.signature),
+            },
+          }),
+        });
+        hideAuthGate();
+        showToast('Unlocked with Passkey');
+        await boot();
+      } catch (err) {
+        if (errBox) { errBox.textContent = err.message || 'Passkey unlock failed.'; errBox.classList.add('show'); }
+      }
+    });
+
+    document.getElementById('enrollPasskeyBtn')?.addEventListener('click', async () => {
+      if (typeof window.PublicKeyCredential === 'undefined' || !navigator.credentials) {
+        showToast('WebAuthn passkeys are not supported in this browser/context (requires HTTPS or localhost).', true);
+        return;
+      }
+      try {
+        const label = prompt('Passkey device label (e.g., My Phone FaceID):', 'My Device Passkey') || 'Device Passkey';
+        const optRes = await api('/api/auth/webauthn/register/options', { method: 'POST', body: JSON.stringify({}) });
+        const opts = optRes.options;
+        const createOpts = {
+          challenge: b64urlToBuf(opts.challenge),
+          rp: opts.rp,
+          user: { ...opts.user, id: b64urlToBuf(opts.user.id) },
+          pubKeyCredParams: opts.pubKeyCredParams,
+          timeout: opts.timeout || 60000,
+          attestation: 'none',
+          excludeCredentials: (opts.excludeCredentials || []).map(c => ({ type: 'public-key', id: b64urlToBuf(c.id) })),
+          authenticatorSelection: opts.authenticatorSelection,
+        };
+        const cred = await navigator.credentials.create({ publicKey: createOpts });
+        if (!cred) throw new Error('Passkey registration cancelled.');
+        await api('/api/auth/webauthn/register/verify', {
+          method: 'POST',
+          body: JSON.stringify({
+            label,
+            id: cred.id,
+            response: {
+              clientDataJSON: bufToB64url(cred.response.clientDataJSON),
+              attestationObject: bufToB64url(cred.response.attestationObject),
+            },
+          }),
+        });
+        showToast('Passkey enrolled!');
+        await loadAuthStatus();
+      } catch (err) { showToast(err.message || 'Passkey enrollment failed', true); }
+    });
+
+    document.getElementById('authLogoutBtn')?.addEventListener('click', async () => {
+      try {
+        await api('/api/auth/logout', { method: 'POST', body: JSON.stringify({ revoke_all: false }) });
+        closeModal('settingsModal');
+        const st = await loadAuthStatus();
+        if (st.enabled) showAuthGate(st);
+        showToast('Signed out');
+      } catch (err) { showToast(err.message, true); }
+    });
+
+    document.getElementById('authRevokeAllBtn')?.addEventListener('click', async () => {
+      if (!confirm('Sign out and invalidate active sessions on all devices?')) return;
+      try {
+        await api('/api/auth/logout', { method: 'POST', body: JSON.stringify({ revoke_all: true }) });
+        closeModal('settingsModal');
+        const st = await loadAuthStatus();
+        if (st.enabled) showAuthGate(st);
+        showToast('Revoked all device sessions');
+      } catch (err) { showToast(err.message, true); }
+    });
 
     // 4-Theme Switcher (synced with aim-connect's `aim-ui-theme` localStorage key)
     function applyTheme(theme) {
@@ -5220,6 +5522,13 @@
           const bcn = document.getElementById('liveBeacon');
           if (bcn) bcn.title = '1-to-1 Browser Preview of local :8766 Web UI powered by synthetic PII-free data';
         }
+
+        const authSt = await loadAuthStatus();
+        if (authSt && authSt.enabled && !authSt.authenticated) {
+          showAuthGate(authSt);
+          return;
+        }
+        hideAuthGate();
 
         await Promise.all([loadOverview(), loadSources(), loadGCalAccounts(), loadUserGuide(), loadAnalystBootstrap()]);
         await Promise.all([loadTimeline(), loadSchedule()]);

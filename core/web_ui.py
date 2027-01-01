@@ -228,6 +228,7 @@ class WebUIContext:
         token_resolver: Optional[Callable[[Optional[str], Optional[Dict[str, str]]], str]] = None,
         wizard_resolver: Optional[Callable[[str], Any]] = None,
         analyst_engine: Any = None,
+        auth_manager: Any = None,
     ):
         self.repo_root = os.path.abspath(repo_root)
         self.env_path = os.path.abspath(env_path) if env_path else os.path.join(self.repo_root, ".env")
@@ -241,6 +242,16 @@ class WebUIContext:
         self.token_resolver = token_resolver or resolve_gcal_access_token
         self.wizard_resolver = wizard_resolver or get_wizard
         self._analyst_engine = analyst_engine
+        self._auth_manager = auth_manager
+
+    def get_auth_manager(self):
+        """Lazily initializes the Layer-2 3FA + WebAuthn AuthManager (Issue #64)."""
+        if self._auth_manager is None:
+            from core.auth_manager import AuthManager
+
+            auth_path = os.path.join(self.repo_root, "conversations", "analyst", "auth.json")
+            self._auth_manager = AuthManager(auth_path=auth_path, env=self._env_dict())
+        return self._auth_manager
 
     def get_analyst(self):
         """Lazily initializes the AI Office Manager / Analyst engine (Issue #57)."""
@@ -1176,12 +1187,59 @@ def _is_allowed_origin(origin: str, ctx: WebUIContext) -> bool:
     return False
 
 
+_REDACT_PATH_KEYS = frozenset(
+    {
+        "env_file",
+        "token_file",
+        "credentials_file",
+        "credentials_path",
+        "oauth_credentials_file",
+        "oauth_credentials_path",
+    }
+)
+
+
+def _redact_status_value(val: Any, key_hint: str = "") -> Any:
+    if isinstance(val, dict):
+        return {k: _redact_status_value(v, k) for k, v in val.items()}
+    if isinstance(val, list):
+        return [_redact_status_value(item, key_hint) for item in val]
+    if isinstance(val, str) and val:
+        if key_hint in _REDACT_PATH_KEYS or (
+            ("/" in val or "\\" in val)
+            and (val.endswith("credentials.json") or ".oauth_tokens" in val)
+        ):
+            return os.path.basename(val.replace("\\", "/")) or val
+    return val
+
+
 def _redact_status_paths(status_payload: Dict[str, Any]) -> Dict[str, Any]:
-    """Redacts absolute local filesystem paths from HTTP status payloads."""
-    out = dict(status_payload)
-    if "env_file" in out and out["env_file"]:
-        out["env_file"] = os.path.basename(str(out["env_file"])) or ".env"
-    return out
+    """Recursively redacts absolute local filesystem paths from HTTP status payloads (CAL-014)."""
+    return _redact_status_value(status_payload)
+
+
+_AUTH_EXEMPT_GET_PATHS = frozenset(
+    {
+        "/",
+        "/index.html",
+        "/icon.svg",
+        "/favicon.svg",
+        "/manifest.webmanifest",
+        "/sw.js",
+        "/api/health",
+        "/api/reminders/action",
+        "/api/auth/status",
+    }
+)
+_AUTH_EXEMPT_POST_PATHS = frozenset(
+    {
+        "/api/reminders/action",
+        "/api/auth/login",
+        "/api/auth/logout",
+        "/api/auth/webauthn/login/options",
+        "/api/auth/webauthn/login/verify",
+    }
+)
 
 
 def make_handler_class(ctx: WebUIContext):
@@ -1189,13 +1247,84 @@ def make_handler_class(ctx: WebUIContext):
         def log_message(self, format, *args):
             return
 
+        def _client_ip(self) -> str:
+            cf_ip = (self.headers.get("CF-Connecting-IP") or "").strip()
+            if cf_ip:
+                return cf_ip
+            xff = (self.headers.get("X-Forwarded-For") or "").split(",")[0].strip()
+            if xff:
+                return xff
+            return str(self.client_address[0] if self.client_address else "127.0.0.1")
+
+        def _is_https_request(self) -> bool:
+            proto = (self.headers.get("X-Forwarded-Proto") or "").strip().lower()
+            if proto == "https":
+                return True
+            cf_vis = (self.headers.get("CF-Visitor") or "").lower()
+            if '"https"' in cf_vis:
+                return True
+            pub = ctx.public_origin() or ""
+            host = _extract_host_only(self.headers.get("Host") or "")
+            if pub.startswith("https://") and host and host not in LOOPBACK_HOSTS:
+                return True
+            return False
+
+        def _rp_id(self) -> str:
+            host = _extract_host_only(self.headers.get("Host") or "")
+            return host or "localhost"
+
+        def _expected_origins(self) -> List[str]:
+            origins: List[str] = []
+            origin_hdr = (self.headers.get("Origin") or "").strip()
+            if origin_hdr and _is_allowed_origin(origin_hdr, ctx):
+                origins.append(origin_hdr)
+            raw_host = (self.headers.get("Host") or "").strip()
+            if raw_host:
+                scheme = "https" if self._is_https_request() else "http"
+                origins.append(f"{scheme}://{raw_host}")
+            pub = ctx.public_origin()
+            if pub:
+                origins.append(pub)
+            return origins
+
+        def _current_session(self) -> Optional[Dict[str, Any]]:
+            auth = ctx.get_auth_manager()
+            return auth.authenticate_cookie_header(self.headers.get("Cookie") or "")
+
+        def _check_layer2_auth(self, method: str, path: str) -> bool:
+            """Fail-closed Layer-2 3FA/Passkey gate when enabled (Issue #64)."""
+            auth = ctx.get_auth_manager()
+            hdrs = {k: v for k, v in self.headers.items()}
+            if not auth.is_enabled(request_headers=hdrs):
+                return True
+            if method == "GET" and path in _AUTH_EXEMPT_GET_PATHS:
+                return True
+            if method == "POST" and path in _AUTH_EXEMPT_POST_PATHS:
+                return True
+            if self._current_session() is not None:
+                return True
+            self._send_json(
+                401,
+                {
+                    "error": "auth_required",
+                    "setup_required": not auth.has_users(),
+                    "message": "Layer-2 authentication required.",
+                },
+            )
+            return False
+
         def _send_cors_headers(self) -> None:
             origin = (self.headers.get("Origin") or "").strip()
             if origin and _is_allowed_origin(origin, ctx):
                 self.send_header("Access-Control-Allow-Origin", origin)
                 self.send_header("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS")
                 self.send_header("Access-Control-Allow-Headers", "Content-Type")
+                self.send_header("Access-Control-Allow-Credentials", "true")
                 self.send_header("Vary", "Origin")
+
+        def _send_security_headers(self) -> None:
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Referrer-Policy", "same-origin")
 
         def _check_host_header(self) -> bool:
             host = _extract_host_only(self.headers.get("Host") or "")
@@ -1236,10 +1365,13 @@ def make_handler_class(ctx: WebUIContext):
                 return False
             return True
 
-        def _send_json(self, status: int, payload: Any) -> None:
+        def _send_json(self, status: int, payload: Any, *, extra_headers: Optional[List[Tuple[str, str]]] = None) -> None:
             raw = json.dumps(payload).encode("utf-8")
             self.send_response(status)
             self._send_cors_headers()
+            self._send_security_headers()
+            for hk, hv in (extra_headers or []):
+                self.send_header(hk, hv)
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Content-Length", str(len(raw)))
             self.end_headers()
@@ -1284,8 +1416,32 @@ def make_handler_class(ctx: WebUIContext):
             parsed = urllib.parse.urlparse(self.path)
             path = parsed.path
             qs = urllib.parse.parse_qs(parsed.query)
+            if not self._check_layer2_auth("GET", path):
+                return
 
             try:
+                if path == "/api/auth/status":
+                    from core.auth_manager import CRYPTO_AVAILABLE
+
+                    auth = ctx.get_auth_manager()
+                    hdrs = {k: v for k, v in self.headers.items()}
+                    enabled = auth.is_enabled(request_headers=hdrs)
+                    session = self._current_session()
+                    self._send_json(
+                        200,
+                        {
+                            "enabled": enabled,
+                            "authenticated": (not enabled) or (session is not None),
+                            "setup_required": enabled and not auth.has_users(),
+                            "user": session,
+                            "session_days": auth.session_days(),
+                            "passkeys_available": CRYPTO_AVAILABLE and auth.has_any_passkeys(),
+                            "webauthn_supported": CRYPTO_AVAILABLE,
+                            "enrolled_passkeys": auth.list_user_passkeys(session["username"]) if session else [],
+                        },
+                    )
+                    return
+
                 if path in ("/", "/index.html"):
                     if not os.path.isfile(ctx.static_html_path):
                         self._send_json(404, {"error": "UI index.html not found"})
@@ -1324,7 +1480,17 @@ def make_handler_class(ctx: WebUIContext):
                     return
 
                 if path == "/api/health":
-                    self._send_json(200, {"status": "ok", "service": "aim-calendar-ui", "version": ctx.get_overview().get("version", "1.5.0")})
+                    auth = ctx.get_auth_manager()
+                    hdrs = {k: v for k, v in self.headers.items()}
+                    self._send_json(
+                        200,
+                        {
+                            "status": "ok",
+                            "service": "aim-calendar-ui",
+                            "version": ctx.get_overview().get("version", "1.5.0"),
+                            "auth_enabled": auth.is_enabled(request_headers=hdrs),
+                        },
+                    )
                     return
 
                 if path == "/api/docs/user-guide":
@@ -1566,7 +1732,98 @@ def make_handler_class(ctx: WebUIContext):
             parsed = urllib.parse.urlparse(self.path)
             if not self._check_mutation_guards(parsed.path):
                 return
+            if not self._check_layer2_auth("POST", parsed.path):
+                return
             try:
+                if parsed.path == "/api/auth/login":
+                    payload = self._read_json_body()
+                    auth = ctx.get_auth_manager()
+                    st_code, body, sess_info = auth.login_3fa(
+                        username=str(payload.get("username") or ""),
+                        passphrase=str(payload.get("passphrase") or ""),
+                        password=str(payload.get("password") or ""),
+                        totp=str(payload.get("totp") or ""),
+                        client_ip=self._client_ip(),
+                    )
+                    extra: List[Tuple[str, str]] = []
+                    if sess_info:
+                        tok, max_age = sess_info
+                        extra.append(("Set-Cookie", auth.build_set_cookie_header(tok, max_age, secure=self._is_https_request())))
+                    if st_code == 429 and body.get("retry_after"):
+                        extra.append(("Retry-After", str(body["retry_after"])))
+                    self._send_json(st_code, body, extra_headers=extra)
+                    return
+
+                if parsed.path == "/api/auth/logout":
+                    payload = self._read_json_body()
+                    auth = ctx.get_auth_manager()
+                    sess = self._current_session()
+                    if sess and payload.get("revoke_all"):
+                        auth.revoke_user_sessions(sess["username"])
+                    self._send_json(
+                        200,
+                        {"ok": True, "logged_out": True},
+                        extra_headers=[("Set-Cookie", auth.build_clear_cookie_header(secure=self._is_https_request()))],
+                    )
+                    return
+
+                if parsed.path == "/api/auth/webauthn/register/options":
+                    auth = ctx.get_auth_manager()
+                    sess = self._current_session()
+                    if not sess:
+                        self._send_json(401, {"ok": False, "error": "auth_required", "message": "Sign in with 3FA first to enroll a passkey."})
+                        return
+                    st_code, body = auth.begin_passkey_registration(
+                        username=sess["username"],
+                        rp_id=self._rp_id(),
+                        origin=(self.headers.get("Origin") or "").strip(),
+                    )
+                    self._send_json(st_code, body)
+                    return
+
+                if parsed.path == "/api/auth/webauthn/register/verify":
+                    auth = ctx.get_auth_manager()
+                    sess = self._current_session()
+                    if not sess:
+                        self._send_json(401, {"ok": False, "error": "auth_required"})
+                        return
+                    payload = self._read_json_body()
+                    st_code, body = auth.complete_passkey_registration(
+                        username=sess["username"],
+                        payload=payload,
+                        expected_origins=self._expected_origins(),
+                    )
+                    self._send_json(st_code, body)
+                    return
+
+                if parsed.path == "/api/auth/webauthn/login/options":
+                    payload = self._read_json_body()
+                    auth = ctx.get_auth_manager()
+                    st_code, body = auth.begin_passkey_login(
+                        username=str(payload.get("username") or ""),
+                        rp_id=self._rp_id(),
+                        origin=(self.headers.get("Origin") or "").strip(),
+                    )
+                    self._send_json(st_code, body)
+                    return
+
+                if parsed.path == "/api/auth/webauthn/login/verify":
+                    payload = self._read_json_body()
+                    auth = ctx.get_auth_manager()
+                    st_code, body, sess_info = auth.complete_passkey_login(
+                        payload=payload,
+                        client_ip=self._client_ip(),
+                        expected_origins=self._expected_origins(),
+                    )
+                    extra = []
+                    if sess_info:
+                        tok, max_age = sess_info
+                        extra.append(("Set-Cookie", auth.build_set_cookie_header(tok, max_age, secure=self._is_https_request())))
+                    if st_code == 429 and body.get("retry_after"):
+                        extra.append(("Retry-After", str(body["retry_after"])))
+                    self._send_json(st_code, body, extra_headers=extra)
+                    return
+
                 if parsed.path == "/api/gcal/events":
                     payload = self._read_json_body()
                     if not payload.get("title") or not payload.get("start"):
@@ -1732,6 +1989,8 @@ def make_handler_class(ctx: WebUIContext):
             parsed = urllib.parse.urlparse(self.path)
             if not self._check_mutation_guards(parsed.path):
                 return
+            if not self._check_layer2_auth("PATCH", parsed.path):
+                return
             try:
                 if parsed.path.startswith("/api/gcal/events/"):
                     ev_id = urllib.parse.unquote(parsed.path[len("/api/gcal/events/"):])
@@ -1751,8 +2010,19 @@ def make_handler_class(ctx: WebUIContext):
             parsed = urllib.parse.urlparse(self.path)
             if not self._check_mutation_guards(parsed.path):
                 return
+            if not self._check_layer2_auth("DELETE", parsed.path):
+                return
             qs = urllib.parse.parse_qs(parsed.query)
             try:
+                if parsed.path.startswith("/api/auth/webauthn/passkeys/"):
+                    sess = self._current_session()
+                    if not sess:
+                        self._send_json(401, {"ok": False, "error": "auth_required"})
+                        return
+                    cred_id = urllib.parse.unquote(parsed.path[len("/api/auth/webauthn/passkeys/"):])
+                    ok = ctx.get_auth_manager().remove_passkey(username=sess["username"], cred_id=cred_id)
+                    self._send_json(200 if ok else 404, {"ok": ok, "id": cred_id})
+                    return
                 if parsed.path.startswith("/api/gcal/events/"):
                     ev_id = urllib.parse.unquote(parsed.path[len("/api/gcal/events/"):])
                     acct = (qs.get("account") or [None])[0]

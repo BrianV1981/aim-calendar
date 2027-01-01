@@ -51,7 +51,7 @@ class TestPublicRepoHygiene(unittest.TestCase):
             # Private brands & internal vertical names
             _join("tb", "soft", "wash"),
             _join("Tampa ", "Bay ", "Soft ", "Wash"),
-            _join("Lead", "Deeds"),
+            _join("Lead", "Deed"),
             _join("aim", "-ld"),
             _join("skor", "bane"),
             _join("aim-", "concierge"),

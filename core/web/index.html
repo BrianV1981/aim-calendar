@@ -467,6 +467,45 @@
       gap: 8px;
     }
 
+    /* Layer-2 3FA + WebAuthn Sovereign Auth Gate (Milestone 3 #64) */
+    .auth-gate-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 120;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      background: var(--bg-canvas);
+      background-image:
+        var(--aurora-top),
+        linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
+        linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px);
+      background-size: 100% 100%, 40px 40px, 40px 40px;
+      overflow-y: auto;
+    }
+    .auth-gate-overlay.open { display: flex; }
+    .auth-card {
+      width: 100%;
+      max-width: 420px;
+      padding: 22px;
+      border-radius: 16px;
+      background: var(--bg-popover);
+      border: 1px solid var(--border-strong);
+      box-shadow: var(--shadow-float);
+    }
+    .auth-err-box {
+      display: none;
+      margin-top: 10px;
+      padding: 9px 11px;
+      border-radius: 9px;
+      background: rgba(251, 113, 133, 0.12);
+      border: 1px solid rgba(251, 113, 133, 0.4);
+      color: var(--accent-rose);
+      font-size: 12.5px;
+    }
+    .auth-err-box.show { display: block; }
+
     /* Refractive Glass Frame */
     .ld-mask-glass {
       background: var(--bg-card);
@@ -2283,9 +2322,25 @@
         </div>
 
         <div class="setting-row">
-          <div class="setting-title">Engine &amp; Security Status</div>
+          <div class="info-bubble-wrap">
+            <span class="setting-title">Layer-2 3FA &amp; Passkey Security</span>
+            <button class="info-bubble-btn" type="button" data-info-target="infoLayer2Auth" aria-label="About Layer-2 Security">?</button>
+          </div>
+          <div class="info-bubble-pop" id="infoLayer2Auth">Stacks sovereign 3FA (Passphrase + Password + 6-digit TOTP) and optional FaceID/Biometric WebAuthn passkeys inside A.I.M. Calendar behind Cloudflare Zero Trust. Enable via AIM_UI_AUTH_ENABLED=1 in .env.</div>
+          <div class="setting-summary" id="authSecurityStatus" style="font-family:var(--font-mono);margin-top:4px">Checking Layer-2 auth status...</div>
+          <div id="authPasskeyControls" style="display:none;margin-top:10px">
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+              <button class="btn btn-sm btn-primary" id="enrollPasskeyBtn" type="button">Enroll Passkey (FaceID / Biometric)</button>
+              <button class="btn btn-sm" id="authLogoutBtn" type="button">Sign Out</button>
+              <button class="btn btn-sm btn-danger" id="authRevokeAllBtn" type="button">Revoke All Devices</button>
+            </div>
+            <div id="enrolledPasskeysList"></div>
+          </div>
+        </div>
+
+        <div class="setting-row">
+          <div class="setting-title">Engine Status</div>
           <div class="setting-summary" id="settingsProviderStatus" style="font-family:var(--font-mono);margin-top:4px">Checking live provider &amp; MCP status...</div>
-          <div class="setting-summary" style="margin-top:6px">Protected by localhost binding, Host allowlist &amp; JSON CSRF guards. Layer-2 3FA + WebAuthn passkeys ship in Milestone 3 (#64).</div>
         </div>
 
         <div class="setting-row">
@@ -2377,6 +2432,40 @@
       <span>Schedule</span>
     </button>
   </nav>
+
+  <!-- LAYER-2 3FA + WEBAUTHN PASSKEY LOCK OVERLAY (Milestone 3 #64) -->
+  <div class="auth-gate-overlay" id="authGateOverlay" role="dialog" aria-modal="true" aria-labelledby="authGateTitle">
+    <div class="auth-card ld-mask-glass">
+      <div style="display:flex;align-items:center;gap:11px;margin-bottom:14px">
+        <div class="brand-icon"><img src="/icon.svg" alt="A.I.M." /></div>
+        <div>
+          <div class="brand-name" id="authGateTitle">A.I.M. CALENDAR · LAYER-2 LOCK</div>
+          <div class="brand-ver">3FA + WEBAUTHN PASSKEY GATE</div>
+        </div>
+      </div>
+
+      <div id="authSetupNotice" class="wiz-banner" style="display:none">
+        <strong>First-Time Setup Required:</strong> Layer-2 auth is enabled, but no user is enrolled yet. Run:<br />
+        <code>python3 core/auth_manager.py setup --username operator</code>
+      </div>
+
+      <form id="auth3faForm">
+        <label class="field-lbl" for="authUsername">Username</label>
+        <input id="authUsername" name="username" autocomplete="username" required placeholder="operator" />
+        <label class="field-lbl" for="authPassphrase">Secret Passphrase (Factor 1)</label>
+        <input id="authPassphrase" type="password" autocomplete="off" required placeholder="Enter secret passphrase" />
+        <label class="field-lbl" for="authPassword">Password (Factor 2)</label>
+        <input id="authPassword" type="password" autocomplete="current-password" required placeholder="Enter password" />
+        <label class="field-lbl" for="authTotp">6-Digit Authenticator Code (Factor 3)</label>
+        <input id="authTotp" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required placeholder="123456" />
+        <div class="auth-err-box" id="authErrorBox"></div>
+        <div style="margin-top:14px;display:flex;flex-direction:column;gap:8px">
+          <button class="btn btn-primary" id="authSubmitBtn" type="submit" style="width:100%">Unlock with 3FA</button>
+          <button class="btn btn-ghost-cyan" id="authPasskeyBtn" type="button" style="width:100%;display:none">Unlock with Passkey (FaceID / Biometric)</button>
+        </div>
+      </form>
+    </div>
+  </div>
 
   <div class="toast" id="toast"></div>
 
@@ -2534,9 +2623,221 @@
       }
       const res = await fetch(path, fetchOpts);
       const data = await res.json().catch(() => ({}));
+      if (res.status === 401 && data.error === 'auth_required') {
+        showAuthGate({ setup_required: Boolean(data.setup_required) });
+      }
       if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
       return data;
     }
+
+    // --- Layer-2 3FA + Optional WebAuthn Passkey Client (Milestone 3 #64) ---
+    function b64urlToBuf(b64url) {
+      const s = String(b64url || '').replace(/-/g, '+').replace(/_/g, '/');
+      const pad = '='.repeat((4 - (s.length % 4)) % 4);
+      const bin = atob(s + pad);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return bytes.buffer;
+    }
+    function bufToB64url(buf) {
+      const bytes = new Uint8Array(buf);
+      let bin = '';
+      for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+      return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    }
+
+    function showAuthGate(statusObj = {}) {
+      const ov = document.getElementById('authGateOverlay');
+      if (!ov) return;
+      ov.classList.add('open');
+      const setupEl = document.getElementById('authSetupNotice');
+      const formEl = document.getElementById('auth3faForm');
+      if (setupEl) setupEl.style.display = statusObj.setup_required ? 'block' : 'none';
+      if (formEl) formEl.style.display = statusObj.setup_required ? 'none' : 'block';
+      const pkBtn = document.getElementById('authPasskeyBtn');
+      if (pkBtn) {
+        pkBtn.style.display = (statusObj.passkeys_available && typeof window.PublicKeyCredential !== 'undefined') ? 'inline-flex' : 'none';
+      }
+      setTimeout(() => document.getElementById('authUsername')?.focus(), 50);
+    }
+
+    function hideAuthGate() {
+      document.getElementById('authGateOverlay')?.classList.remove('open');
+      const errBox = document.getElementById('authErrorBox');
+      if (errBox) { errBox.textContent = ''; errBox.classList.remove('show'); }
+    }
+
+    function renderAuthSecurityPanel(st) {
+      const statusEl = document.getElementById('authSecurityStatus');
+      const ctrlEl = document.getElementById('authPasskeyControls');
+      const listEl = document.getElementById('enrolledPasskeysList');
+      if (!statusEl) return;
+      if (!st || !st.enabled) {
+        statusEl.textContent = 'Local OSS mode (Layer-2 3FA opt-in). Run core/auth_manager.py setup and set AIM_UI_AUTH_ENABLED=1 in .env to enable.';
+        if (ctrlEl) ctrlEl.style.display = 'none';
+        return;
+      }
+      if (st.user) {
+        statusEl.textContent = `Layer-2 ACTIVE · Signed in as ${st.user.username} (${st.user.role}, via ${st.user.method || '3fa'}) · Session ${st.session_days || 14}d`;
+        if (ctrlEl) ctrlEl.style.display = 'block';
+        const pks = st.enrolled_passkeys || [];
+        if (listEl) {
+          listEl.innerHTML = pks.length
+            ? pks.map(pk => `
+                <div class="acct-row" style="margin-bottom:6px">
+                  <div class="acct-meta">
+                    <div class="acct-title">${esc(pk.label || 'Device Passkey')}</div>
+                    <div class="acct-sub">ID: ${esc(String(pk.id).slice(0, 14))}…</div>
+                  </div>
+                  <button class="btn btn-sm btn-danger" type="button" onclick="removeEnrolledPasskey('${esc(pk.id)}')">Remove</button>
+                </div>
+              `).join('')
+            : '<div class="muted" style="font-size:12px">No passkeys enrolled yet. Enroll one above for 1-tap FaceID / Biometric unlock.</div>';
+        }
+      } else {
+        statusEl.textContent = 'Layer-2 ACTIVE · Locked (sign in required).';
+        if (ctrlEl) ctrlEl.style.display = 'none';
+      }
+    }
+
+    async function loadAuthStatus() {
+      try {
+        const st = await api('/api/auth/status');
+        state.authStatus = st;
+        renderAuthSecurityPanel(st);
+        return st;
+      } catch {
+        return { enabled: false, authenticated: true };
+      }
+    }
+
+    window.removeEnrolledPasskey = async (credId) => {
+      try {
+        await api(`/api/auth/webauthn/passkeys/${encodeURIComponent(credId)}`, { method: 'DELETE' });
+        showToast('Passkey removed');
+        await loadAuthStatus();
+      } catch (err) { showToast(err.message, true); }
+    };
+
+    document.getElementById('auth3faForm')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const errBox = document.getElementById('authErrorBox');
+      if (errBox) { errBox.textContent = ''; errBox.classList.remove('show'); }
+      try {
+        await api('/api/auth/login', {
+          method: 'POST',
+          body: JSON.stringify({
+            username: document.getElementById('authUsername').value.trim(),
+            passphrase: document.getElementById('authPassphrase').value,
+            password: document.getElementById('authPassword').value,
+            totp: document.getElementById('authTotp').value.trim(),
+          }),
+        });
+        document.getElementById('auth3faForm').reset();
+        hideAuthGate();
+        showToast('Unlocked with Layer-2 3FA');
+        await boot();
+      } catch (err) {
+        if (errBox) { errBox.textContent = err.message; errBox.classList.add('show'); }
+      }
+    });
+
+    document.getElementById('authPasskeyBtn')?.addEventListener('click', async () => {
+      const errBox = document.getElementById('authErrorBox');
+      if (errBox) { errBox.textContent = ''; errBox.classList.remove('show'); }
+      try {
+        const uname = (document.getElementById('authUsername')?.value || '').trim();
+        const optRes = await api('/api/auth/webauthn/login/options', {
+          method: 'POST',
+          body: JSON.stringify({ username: uname }),
+        });
+        const opts = optRes.options;
+        const pubOpts = {
+          challenge: b64urlToBuf(opts.challenge),
+          rpId: opts.rpId,
+          timeout: opts.timeout || 60000,
+          userVerification: opts.userVerification || 'preferred',
+          allowCredentials: (opts.allowCredentials || []).map(c => ({ type: 'public-key', id: b64urlToBuf(c.id) })),
+        };
+        const cred = await navigator.credentials.get({ publicKey: pubOpts });
+        if (!cred) throw new Error('Passkey cancelled.');
+        await api('/api/auth/webauthn/login/verify', {
+          method: 'POST',
+          body: JSON.stringify({
+            id: cred.id,
+            rawId: bufToB64url(cred.rawId),
+            response: {
+              clientDataJSON: bufToB64url(cred.response.clientDataJSON),
+              authenticatorData: bufToB64url(cred.response.authenticatorData),
+              signature: bufToB64url(cred.response.signature),
+            },
+          }),
+        });
+        hideAuthGate();
+        showToast('Unlocked with Passkey');
+        await boot();
+      } catch (err) {
+        if (errBox) { errBox.textContent = err.message || 'Passkey unlock failed.'; errBox.classList.add('show'); }
+      }
+    });
+
+    document.getElementById('enrollPasskeyBtn')?.addEventListener('click', async () => {
+      if (typeof window.PublicKeyCredential === 'undefined' || !navigator.credentials) {
+        showToast('WebAuthn passkeys are not supported in this browser/context (requires HTTPS or localhost).', true);
+        return;
+      }
+      try {
+        const label = prompt('Passkey device label (e.g., My Phone FaceID):', 'My Device Passkey') || 'Device Passkey';
+        const optRes = await api('/api/auth/webauthn/register/options', { method: 'POST', body: JSON.stringify({}) });
+        const opts = optRes.options;
+        const createOpts = {
+          challenge: b64urlToBuf(opts.challenge),
+          rp: opts.rp,
+          user: { ...opts.user, id: b64urlToBuf(opts.user.id) },
+          pubKeyCredParams: opts.pubKeyCredParams,
+          timeout: opts.timeout || 60000,
+          attestation: 'none',
+          excludeCredentials: (opts.excludeCredentials || []).map(c => ({ type: 'public-key', id: b64urlToBuf(c.id) })),
+          authenticatorSelection: opts.authenticatorSelection,
+        };
+        const cred = await navigator.credentials.create({ publicKey: createOpts });
+        if (!cred) throw new Error('Passkey registration cancelled.');
+        await api('/api/auth/webauthn/register/verify', {
+          method: 'POST',
+          body: JSON.stringify({
+            label,
+            id: cred.id,
+            response: {
+              clientDataJSON: bufToB64url(cred.response.clientDataJSON),
+              attestationObject: bufToB64url(cred.response.attestationObject),
+            },
+          }),
+        });
+        showToast('Passkey enrolled!');
+        await loadAuthStatus();
+      } catch (err) { showToast(err.message || 'Passkey enrollment failed', true); }
+    });
+
+    document.getElementById('authLogoutBtn')?.addEventListener('click', async () => {
+      try {
+        await api('/api/auth/logout', { method: 'POST', body: JSON.stringify({ revoke_all: false }) });
+        closeModal('settingsModal');
+        const st = await loadAuthStatus();
+        if (st.enabled) showAuthGate(st);
+        showToast('Signed out');
+      } catch (err) { showToast(err.message, true); }
+    });
+
+    document.getElementById('authRevokeAllBtn')?.addEventListener('click', async () => {
+      if (!confirm('Sign out and invalidate active sessions on all devices?')) return;
+      try {
+        await api('/api/auth/logout', { method: 'POST', body: JSON.stringify({ revoke_all: true }) });
+        closeModal('settingsModal');
+        const st = await loadAuthStatus();
+        if (st.enabled) showAuthGate(st);
+        showToast('Revoked all device sessions');
+      } catch (err) { showToast(err.message, true); }
+    });
 
     // 4-Theme Switcher (synced with aim-connect's `aim-ui-theme` localStorage key)
     function applyTheme(theme) {
@@ -4892,6 +5193,13 @@
           const bcn = document.getElementById('liveBeacon');
           if (bcn) bcn.title = '1-to-1 Browser Preview of local :8766 Web UI powered by synthetic PII-free data';
         }
+
+        const authSt = await loadAuthStatus();
+        if (authSt && authSt.enabled && !authSt.authenticated) {
+          showAuthGate(authSt);
+          return;
+        }
+        hideAuthGate();
 
         await Promise.all([loadOverview(), loadSources(), loadGCalAccounts(), loadUserGuide(), loadAnalystBootstrap()]);
         await Promise.all([loadTimeline(), loadSchedule()]);

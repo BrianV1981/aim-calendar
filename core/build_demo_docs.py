@@ -623,7 +623,8 @@ def _build_demo_adapter_script(payload: Dict[str, object]) -> str:
           const p = url.pathname;
           const qs = url.searchParams;
 
-          if (p === '/api/health') return {{ status: 'ok', service: 'aim-calendar-ui-demo', version: DEMO.overview.version }};
+          if (p === '/api/health') return {{ status: 'ok', service: 'aim-calendar-ui-demo', version: DEMO.overview.version, auth_enabled: false }};
+          if (p === '/api/auth/status') return {{ enabled: false, authenticated: true, setup_required: false, user: null, session_days: 14, passkeys_available: false, webauthn_supported: true, enrolled_passkeys: [] }};
           if (p === '/api/overview') return DEMO.overview;
           if (p === '/api/plugin') return DEMO.plugin;
           if (p === '/api/docs/user-guide') return DEMO.user_guide;
