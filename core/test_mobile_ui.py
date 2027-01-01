@@ -199,6 +199,19 @@ class TestMobileFirstUI(unittest.TestCase):
             "Mobile @media .sidebar { position: fixed } must appear AFTER desktop .sidebar { position: sticky } in CSS cascade!",
         )
 
+    def test_css_grid_blowout_clipping_guards(self):
+        """Regression guard: CSS Grid split containers MUST use minmax(0, 1fr) + min-width: 0 so long strings never clip right."""
+        for token in (
+            "grid-template-columns: 260px minmax(0, 1fr);",
+            "grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);",
+            "grid-template-columns: 310px minmax(0, 1fr);",
+            "grid-template-columns: 390px minmax(0, 1fr);",
+            "grid-template-columns: 270px minmax(0, 1fr);",
+            "overflow-wrap: anywhere;",
+            'id="timelineVaultSelect"',
+        ):
+            self.assertIn(token, self.html, f"Missing CSS Grid clipping guard: {token}")
+
     def test_docs_demo_in_sync_with_mobile_overhaul(self):
         with open(DOCS_PATH, "r", encoding="utf-8") as f:
             docs_html = f.read()
