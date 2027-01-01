@@ -254,14 +254,27 @@ class WebUIContext:
         return self._auth_manager
 
     def get_analyst(self):
-        """Lazily initializes the AI Office Manager / Analyst engine (Issue #57)."""
+        """Lazily initializes the AI Office Manager / Analyst engine (Issue #57, #61)."""
         if self._analyst_engine is None:
             from core.analyst_engine import AnalystEngine
 
             self._analyst_engine = AnalystEngine(
                 repo_root=self.repo_root,
                 env=self._env_dict(),
+                gcal_ops={
+                    "create": self.gcal_create_event,
+                    "update": self.gcal_update_event,
+                    "delete": self.gcal_delete_event,
+                    "default_account": self.get_default_gcal_account,
+                },
             )
+        elif not getattr(self._analyst_engine, "gcal_ops", None):
+            self._analyst_engine.gcal_ops = {
+                "create": self.gcal_create_event,
+                "update": self.gcal_update_event,
+                "delete": self.gcal_delete_event,
+                "default_account": self.get_default_gcal_account,
+            }
         return self._analyst_engine
 
     def get_user_guide(self) -> Dict[str, Any]:
@@ -1577,7 +1590,12 @@ def make_handler_class(ctx: WebUIContext):
 
                 if path == "/api/reminders/action":
                     tok = (qs.get("token") or [""])[0]
-                    st_code, res = ctx.get_analyst().reminders.execute_signed_action(tok)
+                    analyst = ctx.get_analyst()
+                    st_code, res = analyst.reminders.execute_signed_action(tok)
+                    if st_code == 200 and res.get("reminder"):
+                        act_raw = str(res.get("action") or "")
+                        sync_act = "snooze" if act_raw.startswith("snooze") else act_raw
+                        res["gcal_sync"] = analyst.sync_reminder_lifecycle_to_gcal(res["reminder"], sync_act)
                     self._send_json(st_code, res)
                     return
 
@@ -1835,17 +1853,8 @@ def make_handler_class(ctx: WebUIContext):
                 if parsed.path == "/api/reminders":
                     payload = self._read_json_body()
                     analyst = ctx.get_analyst()
-                    rem = analyst.reminders.create_reminder(
-                        title=str(payload.get("title") or ""),
-                        contact_name=str(payload.get("contact_name") or ""),
-                        phone=str(payload.get("phone") or ""),
-                        due_at=payload.get("due_at"),
-                        priority=str(payload.get("priority") or "high"),
-                        assignee=str(payload.get("assignee") or analyst.get_persona()["assignees"][0]),
-                        nag_interval_minutes=int(payload.get("nag_interval_minutes") or 15),
-                        notes=str(payload.get("notes") or ""),
-                    )
-                    self._send_json(201, {"ok": True, "reminder": rem})
+                    created = analyst.create_focus_reminder_dual(payload)
+                    self._send_json(201, {"ok": True, "reminder": created["reminder"], "gcal_sync": created["gcal_sync"]})
                     return
 
                 if parsed.path == "/api/reminders/tick":
@@ -1870,7 +1879,12 @@ def make_handler_class(ctx: WebUIContext):
                     qs = urllib.parse.parse_qs(parsed.query)
                     payload = self._read_json_body()
                     tok = str(payload.get("token") or (qs.get("token") or [""])[0]).strip()
-                    st_code, res = ctx.get_analyst().reminders.execute_signed_action(tok)
+                    analyst = ctx.get_analyst()
+                    st_code, res = analyst.reminders.execute_signed_action(tok)
+                    if st_code == 200 and res.get("reminder"):
+                        act_raw = str(res.get("action") or "")
+                        sync_act = "snooze" if act_raw.startswith("snooze") else act_raw
+                        res["gcal_sync"] = analyst.sync_reminder_lifecycle_to_gcal(res["reminder"], sync_act)
                     self._send_json(st_code, res)
                     return
 
@@ -1878,7 +1892,8 @@ def make_handler_class(ctx: WebUIContext):
                 if m_native_rem:
                     rem_id, rem_action = int(m_native_rem.group(1)), m_native_rem.group(2)
                     payload = self._read_json_body()
-                    store = ctx.get_analyst().reminders
+                    analyst = ctx.get_analyst()
+                    store = analyst.reminders
                     if rem_action == "done":
                         updated = store.mark_done(rem_id, note=str(payload.get("note") or ""))
                     elif rem_action == "snooze":
@@ -1888,7 +1903,8 @@ def make_handler_class(ctx: WebUIContext):
                     if not updated:
                         self._send_json(404, {"ok": False, "error": f"Reminder {rem_id} not found."})
                         return
-                    self._send_json(200, {"ok": True, "reminder": updated})
+                    gcal_sync = analyst.sync_reminder_lifecycle_to_gcal(updated, rem_action)
+                    self._send_json(200, {"ok": True, "reminder": updated, "gcal_sync": gcal_sync})
                     return
 
                 if parsed.path == "/api/analyst/persona":

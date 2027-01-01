@@ -705,8 +705,8 @@ def _build_demo_adapter_script(payload: Dict[str, object]) -> str:
           if (p === '/api/reminders' && method === 'GET') {{
             const assignee = (qs.get('assignee') || '').toLowerCase();
             DEMO._reminders = DEMO._reminders || [
-              {{ id: 1, title: 'Confirm gate code #4821 with Jordan Miller', status: 'PENDING', priority: 'high', assignee: 'operator', phone: '+1-555-0142' }},
-              {{ id: 2, title: 'Send HOA paver sealing walkthrough invite to Maya Chen', status: 'NOTIFIED', priority: 'urgent', assignee: 'operator', phone: '+1-555-0199' }}
+              {{ id: 1, title: 'Confirm gate code #4821 with Jordan Miller', status: 'PENDING', priority: 'high', assignee: 'operator', phone: '+1-555-0142', channels: ['gcal', 'ntfy'], notify_gcal: true, notify_ntfy: true, gcal_event_id: 'demo_gcal_1' }},
+              {{ id: 2, title: 'Send HOA paver sealing walkthrough invite to Maya Chen', status: 'NOTIFIED', priority: 'urgent', assignee: 'operator', phone: '+1-555-0199', channels: ['ntfy'], notify_gcal: false, notify_ntfy: true }}
             ];
             const filtered = DEMO._reminders.filter(r => r.status !== 'DONE' && (!assignee || r.assignee === assignee));
             return {{ reminders: filtered, count: filtered.length }};
@@ -715,9 +715,15 @@ def _build_demo_adapter_script(payload: Dict[str, object]) -> str:
           if (p === '/api/reminders' && method === 'POST') {{
             const body = parseBody(opts);
             DEMO._reminders = DEMO._reminders || [];
-            const item = {{ id: DEMO._reminders.length + 10, title: body.title || 'New Reminder', status: 'PENDING', priority: body.priority || 'high', assignee: body.assignee || 'operator', phone: body.phone || '' }};
+            const notifyGcal = Boolean(body.notify_gcal || (Array.isArray(body.channels) && body.channels.includes('gcal')));
+            const notifyNtfy = body.notify_ntfy !== undefined ? Boolean(body.notify_ntfy) : (!Array.isArray(body.channels) || body.channels.includes('ntfy'));
+            const channels = [];
+            if (notifyGcal) channels.push('gcal');
+            if (notifyNtfy) channels.push('ntfy');
+            const gcalId = notifyGcal ? `demo_gcal_${{DEMO._reminders.length + 10}}` : '';
+            const item = {{ id: DEMO._reminders.length + 10, title: body.title || 'New Reminder', status: 'PENDING', priority: body.priority || 'high', assignee: body.assignee || 'operator', phone: body.phone || '', channels, notify_gcal: notifyGcal, notify_ntfy: notifyNtfy, gcal_event_id: gcalId }};
             DEMO._reminders.unshift(item);
-            return {{ ok: true, reminder: item }};
+            return {{ ok: true, reminder: item, gcal_sync: {{ requested: notifyGcal, ok: notifyGcal, event_id: gcalId }} }};
           }}
 
           if (p === '/api/reminders/seed' && method === 'POST') {{

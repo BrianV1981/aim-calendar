@@ -30,9 +30,47 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 import requests
 
 VALID_PRIORITIES = frozenset({"normal", "high", "urgent"})
+VALID_CHANNELS = frozenset({"gcal", "ntfy", "local_vault"})
+DEFAULT_GCAL_REMINDERS = "30m:popup,30m:email,5m:popup"
 VALID_SIGNED_ACTIONS = frozenset({"done", "snooze_15m", "snooze_60m", "dismiss"})
 CLOSED_STATUSES = frozenset({"DONE", "DISMISSED_WITH_NOTE"})
 DEFAULT_WATCHDOG_INTERVAL_S = 60
+
+
+def normalize_reminder_channels(
+    *,
+    channels: Any = None,
+    notify_gcal: Optional[bool] = None,
+    notify_ntfy: Optional[bool] = None,
+) -> Tuple[List[str], bool, bool]:
+    """Normalizes dual/multi-channel selection (`channels` array or explicit booleans)."""
+    parsed: List[str] = []
+    if channels is not None:
+        raw_items = channels.split(",") if isinstance(channels, str) else (channels if isinstance(channels, (list, tuple, set)) else [])
+        for item in raw_items:
+            tok = str(item or "").strip().lower()
+            if tok in VALID_CHANNELS and tok not in parsed:
+                parsed.append(tok)
+        gcal_on = ("gcal" in parsed) if notify_gcal is None else bool(notify_gcal)
+        ntfy_on = ("ntfy" in parsed) if notify_ntfy is None else bool(notify_ntfy)
+    else:
+        gcal_on = bool(notify_gcal) if notify_gcal is not None else False
+        ntfy_on = True if notify_ntfy is None else bool(notify_ntfy)
+        if gcal_on:
+            parsed.append("gcal")
+        if ntfy_on:
+            parsed.append("ntfy")
+
+    if gcal_on and "gcal" not in parsed:
+        parsed.append("gcal")
+    if not gcal_on and "gcal" in parsed:
+        parsed = [c for c in parsed if c != "gcal"]
+    if ntfy_on and "ntfy" not in parsed:
+        parsed.append("ntfy")
+    if not ntfy_on and "ntfy" in parsed:
+        parsed = [c for c in parsed if c != "ntfy"]
+
+    return parsed, gcal_on, ntfy_on
 
 
 def _now_utc() -> datetime:
@@ -127,6 +165,14 @@ class ReminderStore:
                     escalation_count INTEGER NOT NULL DEFAULT 0,
                     last_notified_at TEXT,
                     closed_note TEXT NOT NULL DEFAULT '',
+                    channels_json TEXT NOT NULL DEFAULT '["ntfy"]',
+                    notify_gcal INTEGER NOT NULL DEFAULT 0,
+                    notify_ntfy INTEGER NOT NULL DEFAULT 1,
+                    gcal_account TEXT NOT NULL DEFAULT '',
+                    gcal_calendar_id TEXT NOT NULL DEFAULT '',
+                    gcal_event_id TEXT NOT NULL DEFAULT '',
+                    gcal_html_link TEXT NOT NULL DEFAULT '',
+                    gcal_reminders TEXT NOT NULL DEFAULT '30m:popup,30m:email,5m:popup',
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL
                 );
@@ -134,10 +180,46 @@ class ReminderStore:
                 CREATE INDEX IF NOT EXISTS idx_reminders_source_key ON reminders(source_key);
                 """
             )
+            # Additive schema migration for existing Issue #60 reminders.db files (Issue #61)
+            existing_cols = {row["name"] for row in conn.execute("PRAGMA table_info(reminders)").fetchall()}
+            migrations = [
+                ("channels_json", "TEXT NOT NULL DEFAULT '[\"ntfy\"]'"),
+                ("notify_gcal", "INTEGER NOT NULL DEFAULT 0"),
+                ("notify_ntfy", "INTEGER NOT NULL DEFAULT 1"),
+                ("gcal_account", "TEXT NOT NULL DEFAULT ''"),
+                ("gcal_calendar_id", "TEXT NOT NULL DEFAULT ''"),
+                ("gcal_event_id", "TEXT NOT NULL DEFAULT ''"),
+                ("gcal_html_link", "TEXT NOT NULL DEFAULT ''"),
+                ("gcal_reminders", "TEXT NOT NULL DEFAULT '30m:popup,30m:email,5m:popup'"),
+            ]
+            for col_name, col_def in migrations:
+                if col_name not in existing_cols:
+                    conn.execute(f"ALTER TABLE reminders ADD COLUMN {col_name} {col_def}")
+            conn.commit()
             try:
                 os.chmod(self.db_path, 0o600)
             except OSError:
                 pass
+
+    @staticmethod
+    def _row_to_dict(row: Any) -> Dict[str, Any]:
+        d = dict(row)
+        d["notify_gcal"] = bool(d.get("notify_gcal", 0))
+        d["notify_ntfy"] = bool(d.get("notify_ntfy", 1))
+        raw_ch = d.get("channels_json") or ""
+        try:
+            parsed_ch = json.loads(raw_ch) if raw_ch else []
+            if not isinstance(parsed_ch, list):
+                parsed_ch = []
+        except Exception:
+            parsed_ch = []
+        if not parsed_ch:
+            if d["notify_gcal"]:
+                parsed_ch.append("gcal")
+            if d["notify_ntfy"]:
+                parsed_ch.append("ntfy")
+        d["channels"] = parsed_ch
+        return d
 
     def create_reminder(
         self,
@@ -151,6 +233,12 @@ class ReminderStore:
         nag_interval_minutes: int = 15,
         notes: str = "",
         source_key: str = "",
+        channels: Any = None,
+        notify_gcal: Optional[bool] = None,
+        notify_ntfy: Optional[bool] = None,
+        gcal_account: str = "",
+        gcal_calendar_id: str = "",
+        gcal_reminders: str = DEFAULT_GCAL_REMINDERS,
     ) -> Dict[str, Any]:
         clean_title = (title or "").strip()
         if not clean_title:
@@ -161,6 +249,12 @@ class ReminderStore:
         interval = max(5, min(int(nag_interval_minutes or 15), 240))
         due_iso = _parse_due_at(due_at)
         now_iso = _iso_utc(_now_utc())
+        ch_list, gcal_on, ntfy_on = normalize_reminder_channels(
+            channels=channels,
+            notify_gcal=notify_gcal,
+            notify_ntfy=notify_ntfy,
+        )
+        gcal_rems = (gcal_reminders or DEFAULT_GCAL_REMINDERS).strip() or DEFAULT_GCAL_REMINDERS
 
         with self._lock, self._connect() as conn:
             if source_key:
@@ -169,13 +263,15 @@ class ReminderStore:
                     (source_key,),
                 ).fetchone()
                 if existing:
-                    return dict(existing)
+                    return self._row_to_dict(existing)
             cur = conn.execute(
                 """
                 INSERT INTO reminders(
                     title, contact_name, phone, due_at, next_nag_at, priority, assignee,
-                    nag_interval_minutes, notes, source_key, status, escalation_count, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', 0, ?, ?)
+                    nag_interval_minutes, notes, source_key, status, escalation_count,
+                    channels_json, notify_gcal, notify_ntfy, gcal_account, gcal_calendar_id, gcal_reminders,
+                    created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', 0, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     clean_title,
@@ -188,18 +284,55 @@ class ReminderStore:
                     interval,
                     (notes or "").strip(),
                     (source_key or "").strip(),
+                    json.dumps(ch_list),
+                    1 if gcal_on else 0,
+                    1 if ntfy_on else 0,
+                    (gcal_account or "").strip(),
+                    (gcal_calendar_id or "").strip(),
+                    gcal_rems,
                     now_iso,
                     now_iso,
                 ),
             )
             conn.commit()
             row = conn.execute("SELECT * FROM reminders WHERE id = ?", (cur.lastrowid,)).fetchone()
-            return dict(row)
+            return self._row_to_dict(row)
+
+    def link_gcal_event(
+        self,
+        reminder_id: int,
+        *,
+        gcal_account: str = "",
+        gcal_calendar_id: str = "",
+        gcal_event_id: str = "",
+        gcal_html_link: str = "",
+    ) -> Optional[Dict[str, Any]]:
+        now_iso = _iso_utc(_now_utc())
+        with self._lock, self._connect() as conn:
+            cur = conn.execute(
+                """
+                UPDATE reminders
+                SET gcal_account = ?, gcal_calendar_id = ?, gcal_event_id = ?, gcal_html_link = ?, updated_at = ?
+                WHERE id = ?
+                """,
+                (
+                    (gcal_account or "").strip(),
+                    (gcal_calendar_id or "").strip(),
+                    (gcal_event_id or "").strip(),
+                    (gcal_html_link or "").strip(),
+                    now_iso,
+                    int(reminder_id),
+                ),
+            )
+            conn.commit()
+            if cur.rowcount == 0:
+                return None
+            return self._row_to_dict(conn.execute("SELECT * FROM reminders WHERE id = ?", (int(reminder_id),)).fetchone())
 
     def get_reminder(self, reminder_id: int) -> Optional[Dict[str, Any]]:
         with self._lock, self._connect() as conn:
             row = conn.execute("SELECT * FROM reminders WHERE id = ?", (int(reminder_id),)).fetchone()
-            return dict(row) if row else None
+            return self._row_to_dict(row) if row else None
 
     def list_reminders(
         self,
@@ -220,7 +353,7 @@ class ReminderStore:
         sql = f"SELECT * FROM reminders {where} ORDER BY CASE priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 ELSE 2 END, next_nag_at ASC LIMIT ?"
         params.append(max(1, min(int(limit), 500)))
         with self._lock, self._connect() as conn:
-            return [dict(r) for r in conn.execute(sql, params).fetchall()]
+            return [self._row_to_dict(r) for r in conn.execute(sql, params).fetchall()]
 
     def mark_done(self, reminder_id: int, *, note: str = "") -> Optional[Dict[str, Any]]:
         now_iso = _iso_utc(_now_utc())
@@ -232,7 +365,7 @@ class ReminderStore:
             conn.commit()
             if cur.rowcount == 0:
                 return None
-            return dict(conn.execute("SELECT * FROM reminders WHERE id = ?", (int(reminder_id),)).fetchone())
+            return self._row_to_dict(conn.execute("SELECT * FROM reminders WHERE id = ?", (int(reminder_id),)).fetchone())
 
     def dismiss(self, reminder_id: int, *, note: str = "") -> Optional[Dict[str, Any]]:
         now_iso = _iso_utc(_now_utc())
@@ -244,7 +377,7 @@ class ReminderStore:
             conn.commit()
             if cur.rowcount == 0:
                 return None
-            return dict(conn.execute("SELECT * FROM reminders WHERE id = ?", (int(reminder_id),)).fetchone())
+            return self._row_to_dict(conn.execute("SELECT * FROM reminders WHERE id = ?", (int(reminder_id),)).fetchone())
 
     def snooze(self, reminder_id: int, *, minutes: int = 15, now: Optional[datetime] = None) -> Optional[Dict[str, Any]]:
         mins = max(1, min(int(minutes or 15), 1440))
@@ -263,7 +396,7 @@ class ReminderStore:
             conn.commit()
             if cur.rowcount == 0:
                 return None
-            return dict(conn.execute("SELECT * FROM reminders WHERE id = ?", (int(reminder_id),)).fetchone())
+            return self._row_to_dict(conn.execute("SELECT * FROM reminders WHERE id = ?", (int(reminder_id),)).fetchone())
 
     def mint_action_token(self, reminder_id: int, action: str, *, ttl_seconds: int = 86400) -> str:
         if action not in VALID_SIGNED_ACTIONS:
@@ -330,7 +463,7 @@ class ReminderStore:
             ).fetchall()
 
             for row in rows:
-                r = dict(row)
+                r = self._row_to_dict(row)
                 new_esc = int(r["escalation_count"] or 0) + 1
                 new_status = "ESCALATED" if new_esc >= 2 else "NOTIFIED"
                 interval_m = max(5, int(r["nag_interval_minutes"] or 15))
@@ -373,6 +506,11 @@ class ReminderStore:
                     "escalation_count": new_esc,
                     "fired_at": now_iso,
                     "notes": r["notes"],
+                    "channels": r["channels"],
+                    "notify_gcal": r["notify_gcal"],
+                    "notify_ntfy": r["notify_ntfy"],
+                    "gcal_event_id": r.get("gcal_event_id") or "",
+                    "ntfy_dispatched": False,
                     "action_tokens": action_tokens,
                     "action_urls": action_urls,
                 }
@@ -380,12 +518,13 @@ class ReminderStore:
             conn.commit()
 
         for alert in fired:
-            self._append_alert_log(alert)
-            if delivery_fn is not None:
+            if delivery_fn is not None and alert.get("notify_ntfy", True):
                 try:
                     delivery_fn(alert)
+                    alert["ntfy_dispatched"] = True
                 except Exception:
                     pass
+            self._append_alert_log(alert)
         return fired
 
     def _append_alert_log(self, alert: Dict[str, Any]) -> None:

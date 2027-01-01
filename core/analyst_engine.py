@@ -32,12 +32,12 @@ import time
 import urllib.parse
 import uuid
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
 
 import requests
 
-from core.reminder_engine import ReminderStore, build_ntfy_delivery_sink
+from core.reminder_engine import DEFAULT_GCAL_REMINDERS, ReminderStore, build_ntfy_delivery_sink
 
 _REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 
@@ -762,12 +762,14 @@ class AnalystEngine:
         env: Optional[Dict[str, str]] = None,
         mcp_bridge: Optional[ScopedMCPBridge] = None,
         llm_caller: Optional[Callable[[AnalystLLMConfig, List[Dict[str, Any]], List[Dict[str, Any]]], Dict[str, Any]]] = None,
+        gcal_ops: Optional[Dict[str, Callable[..., Any]]] = None,
         soft_tokens: int = DEFAULT_SOFT_TOKENS,
         hard_tokens: int = DEFAULT_HARD_TOKENS,
         sse_keepalive_s: float = DEFAULT_SSE_KEEPALIVE_S,
     ):
         self.repo_root = os.path.abspath(repo_root)
         self.env = dict(env or {})
+        self.gcal_ops = dict(gcal_ops or {})
         self.llm_config = AnalystLLMConfig.from_env(self.env)
         self.soft_tokens = soft_tokens
         self.hard_tokens = hard_tokens
@@ -1002,7 +1004,7 @@ class AnalystEngine:
         return [
             {
                 "name": "create_focus_reminder",
-                "description": "Create a persistent Tier-1 Focus Queue reminder with escalation watchdog and optional mobile push alert.",
+                "description": "Create a persistent Tier-1 Focus Queue reminder supporting dual-channel delivery (Google Calendar, ntfy mobile push, or both).",
                 "inputSchema": {
                     "type": "object",
                     "required": ["title"],
@@ -1015,11 +1017,161 @@ class AnalystEngine:
                         "assignee": {"type": "string", "description": "Who should handle this reminder."},
                         "nag_interval_minutes": {"type": "integer", "minimum": 5, "maximum": 240},
                         "notes": {"type": "string", "description": "Extra context or quote details."},
+                        "channels": {
+                            "type": "array",
+                            "items": {"type": "string", "enum": ["gcal", "ntfy"]},
+                            "description": "Delivery channels (e.g., ['gcal'], ['ntfy'], or ['gcal', 'ntfy']).",
+                        },
+                        "notify_gcal": {"type": "boolean", "description": "Also create an internal-only Google Calendar reminder event."},
+                        "notify_ntfy": {"type": "boolean", "description": "Send mobile push escalation alerts via ntfy."},
+                        "gcal_account": {"type": "string", "description": "Optional target Google Calendar account email."},
+                        "gcal_reminders": {"type": "string", "description": "Optional GCal alert spec (e.g., '30m:popup,30m:email,5m:popup')."},
                     },
                     "additionalProperties": False,
                 },
             }
         ]
+
+    def _is_gcal_account_allowed(self, account: str) -> bool:
+        acct_low = (account or "").strip().lower()
+        if not acct_low:
+            return True
+        em = dict(self.env)
+        em.update({k: v for k, v in os.environ.items() if k.startswith("AIM_MCP_")})
+        allowed_raw = (em.get("AIM_MCP_ALLOWED_CALENDARS") or "").strip()
+        forbidden_raw = (em.get("AIM_MCP_FORBIDDEN_CALENDARS") or "").strip()
+        forbidden = {x.strip().lower() for x in forbidden_raw.split(",") if x.strip()}
+        if acct_low in forbidden:
+            return False
+        if allowed_raw:
+            allowed = {x.strip().lower() for x in allowed_raw.split(",") if x.strip()}
+            return acct_low in allowed
+        return True
+
+    def create_focus_reminder_dual(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+        """Creates a Focus Queue reminder and optionally mirrors it to Google Calendar (internal-only)."""
+        default_assignee = (self.get_persona().get("assignees") or ["operator"])[0]
+        raw_gcal_acct = str(payload.get("gcal_account") or "").strip()
+        if not raw_gcal_acct and callable(self.gcal_ops.get("default_account")):
+            try:
+                raw_gcal_acct = str(self.gcal_ops["default_account"]() or "").strip()
+            except Exception:
+                raw_gcal_acct = ""
+
+        rem = self.reminders.create_reminder(
+            title=str(payload.get("title") or ""),
+            contact_name=str(payload.get("contact_name") or ""),
+            phone=str(payload.get("phone") or ""),
+            due_at=payload.get("due_at"),
+            priority=str(payload.get("priority") or "high"),
+            assignee=str(payload.get("assignee") or default_assignee),
+            nag_interval_minutes=int(payload.get("nag_interval_minutes") or 15),
+            notes=str(payload.get("notes") or ""),
+            channels=payload.get("channels"),
+            notify_gcal=payload.get("notify_gcal"),
+            notify_ntfy=payload.get("notify_ntfy"),
+            gcal_account=raw_gcal_acct,
+            gcal_calendar_id=str(payload.get("gcal_calendar_id") or ""),
+            gcal_reminders=str(payload.get("gcal_reminders") or DEFAULT_GCAL_REMINDERS),
+        )
+
+        gcal_sync: Dict[str, Any] = {"requested": bool(rem.get("notify_gcal")), "ok": False}
+        if rem.get("notify_gcal"):
+            acct = rem.get("gcal_account") or raw_gcal_acct
+            if acct and not self._is_gcal_account_allowed(acct):
+                gcal_sync["error"] = f"Calendar account '{acct}' is blocked by allowlist/forbidden policy."
+            else:
+                desc_parts = [f"A.I.M. Focus Queue #{rem['id']} · Assignee: {rem['assignee']} · Priority: {rem['priority']}"]
+                if rem.get("contact_name") or rem.get("phone"):
+                    desc_parts.append(f"Contact: {rem.get('contact_name', '')} {rem.get('phone', '')}".strip())
+                if rem.get("notes"):
+                    desc_parts.append(rem["notes"])
+                ev_payload = {
+                    "account": acct or None,
+                    "calendar_id": rem.get("gcal_calendar_id") or None,
+                    "title": f"[Focus] {rem['title']}",
+                    "start": rem["due_at"],
+                    "duration_minutes": 30,
+                    "description": "\n".join(desc_parts),
+                    "attendees": None,
+                    "send_updates": "none",
+                    "reminders": rem.get("gcal_reminders") or DEFAULT_GCAL_REMINDERS,
+                }
+                try:
+                    created_ev: Optional[Dict[str, Any]] = None
+                    if callable(self.gcal_ops.get("create")):
+                        created_ev = self.gcal_ops["create"](ev_payload)
+                    else:
+                        mcp_res = self.mcp.call_tool(
+                            "create_internal_reminder",
+                            {
+                                "title": ev_payload["title"],
+                                "start": ev_payload["start"],
+                                "duration_minutes": 30,
+                                "description": ev_payload["description"],
+                                "reminders": ev_payload["reminders"],
+                                **({"account": acct} if acct else {}),
+                            },
+                        )
+                        if mcp_res.get("ok"):
+                            created_ev = (mcp_res.get("data") or {}).get("event") or mcp_res.get("data")
+                        else:
+                            gcal_sync["error"] = mcp_res.get("error", "GCal MCP create failed")
+                    if isinstance(created_ev, dict):
+                        ev_obj = created_ev.get("event") if isinstance(created_ev.get("event"), dict) else created_ev
+                        ev_id = str(ev_obj.get("id") or "").strip()
+                        html_link = str(ev_obj.get("htmlLink") or "").strip()
+                        cal_id = str(created_ev.get("calendar_id") or rem.get("gcal_calendar_id") or "primary")
+                        if ev_id:
+                            updated = self.reminders.link_gcal_event(
+                                rem["id"],
+                                gcal_account=acct,
+                                gcal_calendar_id=cal_id,
+                                gcal_event_id=ev_id,
+                                gcal_html_link=html_link,
+                            )
+                            if updated:
+                                rem = updated
+                            gcal_sync.update({"ok": True, "event_id": ev_id, "html_link": html_link})
+                        elif "error" not in gcal_sync:
+                            gcal_sync["error"] = "Google Calendar did not return an event ID."
+                except Exception as exc:
+                    gcal_sync["error"] = str(exc)
+
+        return {"reminder": rem, "gcal_sync": gcal_sync}
+
+    def sync_reminder_lifecycle_to_gcal(self, rem: Optional[Dict[str, Any]], action: str) -> Dict[str, Any]:
+        """Synchronizes Focus Queue `snooze`/`done`/`dismiss` actions back to a linked Google Calendar event."""
+        if not isinstance(rem, dict):
+            return {"synced": False}
+        ev_id = str(rem.get("gcal_event_id") or "").strip()
+        if not ev_id:
+            return {"synced": False}
+        acct = str(rem.get("gcal_account") or "").strip() or None
+        cal_id = str(rem.get("gcal_calendar_id") or "").strip() or None
+        try:
+            if action in ("done", "dismiss") and callable(self.gcal_ops.get("delete")):
+                self.gcal_ops["delete"](ev_id, account=acct, calendar_id=cal_id)
+                return {"synced": True, "operation": "deleted", "event_id": ev_id}
+            if action == "snooze" and callable(self.gcal_ops.get("update")):
+                new_start = str(rem.get("next_nag_at") or "").strip()
+                if new_start:
+                    dt_start = datetime.fromisoformat(new_start.replace("Z", "+00:00"))
+                    dt_end = dt_start + timedelta(minutes=30)
+                    self.gcal_ops["update"](
+                        ev_id,
+                        {
+                            "account": acct,
+                            "calendar_id": cal_id,
+                            "start": dt_start.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                            "end": dt_end.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                            "send_updates": "none",
+                        },
+                    )
+                    return {"synced": True, "operation": "rescheduled", "event_id": ev_id}
+        except Exception as exc:
+            return {"synced": False, "error": str(exc)}
+        return {"synced": False}
 
     def build_ntfy_sink(self):
         em = dict(self.env)
@@ -1315,18 +1467,12 @@ class AnalystEngine:
                     elif tname == "create_focus_reminder":
                         self._emit(turn_id, "status", {"message": "Adding persistent Focus Queue reminder..."})
                         try:
-                            rem = self.reminders.create_reminder(
-                                title=str(parsed_args.get("title") or "Follow-up"),
-                                contact_name=str(parsed_args.get("contact_name") or ""),
-                                phone=str(parsed_args.get("phone") or ""),
-                                due_at=parsed_args.get("due_at"),
-                                priority=str(parsed_args.get("priority") or "high"),
-                                assignee=str(parsed_args.get("assignee") or (self.get_persona()["assignees"][0])),
-                                nag_interval_minutes=int(parsed_args.get("nag_interval_minutes") or 15),
-                                notes=str(parsed_args.get("notes") or ""),
-                            )
-                            ev_meta = {"tool": tname, "ok": True, "summary": f"Focus Queue reminder #{rem['id']} created"}
-                            tool_result_payload = {"ok": True, "reminder": rem}
+                            created_bundle = self.create_focus_reminder_dual(parsed_args)
+                            rem = created_bundle["reminder"]
+                            g_sync = created_bundle["gcal_sync"]
+                            ch_lbl = "+".join(rem.get("channels") or ["ntfy"])
+                            ev_meta = {"tool": tname, "ok": True, "summary": f"Focus Queue reminder #{rem['id']} created ({ch_lbl})"}
+                            tool_result_payload = {"ok": True, "reminder": rem, "gcal_sync": g_sync}
                         except Exception as exc:
                             ev_meta = {"tool": tname, "ok": False, "summary": f"{tname}: {exc}"}
                             tool_result_payload = {"ok": False, "error": str(exc)}

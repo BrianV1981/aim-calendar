@@ -395,6 +395,76 @@ class TestAnalystEngine(unittest.TestCase):
             self.assertEqual(st, 200)
             self.assertNotIn("profile_path", json.loads(boot_raw)["persona"])
 
+    def test_dual_channel_reminder_gcal_create_snooze_and_done_sync(self):
+        self.mock_session.post.return_value = _mock_gcal_resp(
+            {"id": "gcal_rem_99", "htmlLink": "https://calendar.google.com/event?eid=99", "status": "confirmed"}
+        )
+        self.mock_session.delete.return_value = _mock_gcal_resp({}, status_code=204)
+
+        clean_env = {k: v for k, v in os.environ.items() if not k.startswith("AIM_MCP_")}
+        clean_env["AIM_MCP_ALLOWED_CALENDARS"] = "work@example.com"
+        clean_env["AIM_MCP_FORBIDDEN_CALENDARS"] = "personal@example.com"
+        with patch.dict(os.environ, clean_env, clear=True):
+            # 0. Forbidden calendar account is blocked by allowlist while still keeping Focus Queue item
+            st_blk, _, raw_blk = self._req(
+                "/api/reminders",
+                method="POST",
+                body={
+                    "title": "Blocked cal check",
+                    "due_at": "2026-12-31T15:00:00Z",
+                    "channels": ["gcal", "ntfy"],
+                    "gcal_account": "personal@example.com",
+                },
+            )
+            self.assertEqual(st_blk, 201)
+            blk_data = json.loads(raw_blk)
+            self.assertFalse(blk_data["gcal_sync"]["ok"])
+            self.assertIn("blocked", blk_data["gcal_sync"]["error"].lower())
+
+            # 1. Create dual-channel (gcal + ntfy) reminder via POST /api/reminders
+            st, _, raw = self._req(
+                "/api/reminders",
+                method="POST",
+                body={
+                    "title": "Confirm estimate with Jordan",
+                    "phone": "+1-555-0142",
+                    "due_at": "2026-12-31T15:00:00Z",
+                    "priority": "high",
+                    "channels": ["gcal", "ntfy"],
+                    "gcal_account": "work@example.com",
+                    "gcal_reminders": "30m:popup,5m:popup",
+                },
+            )
+            self.assertEqual(st, 201)
+            data = json.loads(raw)
+            rem = data["reminder"]
+            self.assertTrue(data["gcal_sync"]["ok"], f"gcal_sync failed: {data['gcal_sync']}")
+            self.assertEqual(rem["gcal_event_id"], "gcal_rem_99")
+            self.assertEqual(rem["gcal_html_link"], "https://calendar.google.com/event?eid=99")
+            self.assertEqual(set(rem["channels"]), {"gcal", "ntfy"})
+            # Verify internal-only GCal event (sendUpdates=none, no external attendees)
+            post_kwargs = self.mock_session.post.call_args.kwargs
+            self.assertEqual(post_kwargs["params"]["sendUpdates"], "none")
+            self.assertNotIn("attendees", post_kwargs["json"])
+
+            # 2. Snooze updates linked GCal event start/end time
+            st, _, sraw = self._req(f"/api/reminders/{rem['id']}/snooze", method="POST", body={"minutes": 30})
+            self.assertEqual(st, 200)
+            sdata = json.loads(sraw)
+            self.assertTrue(sdata["gcal_sync"]["synced"])
+            self.assertEqual(sdata["gcal_sync"]["operation"], "rescheduled")
+            self.mock_session.patch.assert_called_once()
+
+            # 3. Signed lock-screen Done deletes linked internal GCal event
+            tok = self.analyst.reminders.mint_action_token(rem["id"], "done")
+            st, _, draw = self._req(f"/api/reminders/action?token={tok}", method="GET")
+            self.assertEqual(st, 200)
+            ddata = json.loads(draw)
+            self.assertEqual(ddata["reminder"]["status"], "DONE")
+            self.assertTrue(ddata["gcal_sync"]["synced"])
+            self.assertEqual(ddata["gcal_sync"]["operation"], "deleted")
+            self.mock_session.delete.assert_called_once()
+
 
 if __name__ == "__main__":
     unittest.main()

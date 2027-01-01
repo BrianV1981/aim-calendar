@@ -2070,6 +2070,23 @@
             <input id="remInterval" type="number" min="5" max="240" value="15" />
           </div>
         </div>
+        <label class="field-lbl">Delivery Channels (Dual-Channel)</label>
+        <div class="rem-grid" id="remChannelChoices">
+          <label class="rem-pill"><input type="checkbox" id="remChanNtfy" checked /> ntfy Push</label>
+          <label class="rem-pill"><input type="checkbox" id="remChanGcal" /> Google Calendar</label>
+        </div>
+        <div id="remGcalOpts" style="display:none;margin-top:6px">
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+            <div>
+              <label class="field-lbl" for="remGcalAccount">GCal Account</label>
+              <select id="remGcalAccount"><option value="">Default Account</option></select>
+            </div>
+            <div>
+              <label class="field-lbl" for="remGcalReminders">GCal Alerts</label>
+              <input id="remGcalReminders" value="30m:popup,30m:email,5m:popup" />
+            </div>
+          </div>
+        </div>
         <label class="field-lbl" for="remNotes">Notes</label>
         <textarea id="remNotes" rows="2" placeholder="Address, quote amount, gate code..."></textarea>
         <div style="margin-top:14px;display:flex;gap:8px;justify-content:flex-end">
@@ -4979,14 +4996,29 @@
           el.innerHTML = `<div class="muted" style="font-size:12px">Focus Queue clear — 0 open reminders. Tap <strong>Sync Leads</strong> or <strong>+ Remind</strong>.</div>`;
           return;
         }
-        el.innerHTML = rems.slice(0, 10).map(r => `
+        el.innerHTML = rems.slice(0, 10).map(r => {
+          const chs = Array.isArray(r.channels) && r.channels.length
+            ? r.channels
+            : [r.notify_gcal ? 'gcal' : '', r.notify_ntfy !== false ? 'ntfy' : ''].filter(Boolean);
+          const chPills = chs.map(ch => {
+            if (ch === 'gcal' && r.gcal_html_link) {
+              return `<a class="tag tag-gcal" href="${esc(r.gcal_html_link)}" target="_blank" rel="noopener" style="text-decoration:none">GCal ↗</a>`;
+            }
+            if (ch === 'gcal') return `<span class="tag tag-gcal">${r.gcal_event_id ? 'GCal ✓' : 'GCal'}</span>`;
+            if (ch === 'ntfy') return `<span class="tag tag-email">ntfy</span>`;
+            return `<span class="tag tag-note">${esc(ch)}</span>`;
+          }).join('');
+          return `
           <div class="focus-card">
             <div style="display:flex;justify-content:space-between;gap:6px;align-items:flex-start;margin-bottom:4px">
               <div style="font-size:12.5px;font-weight:600">${esc(r.title)}</div>
               <span class="tag ${r.status === 'ESCALATED' || r.priority === 'urgent' ? 'tag-mms' : 'tag-gcal'}">${esc(r.status || 'PENDING')}</span>
             </div>
-            <div class="muted" style="font-family:var(--font-mono);font-size:10.5px;margin-bottom:6px">
-              ${esc(r.assignee || 'operator')}${r.phone ? ` · <a href="tel:${esc(r.phone)}" style="color:var(--accent)">${esc(r.phone)}</a>` : ''}
+            <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center;margin-bottom:6px">
+              <span class="muted" style="font-family:var(--font-mono);font-size:10.5px">
+                ${esc(r.assignee || 'operator')}${r.phone ? ` · <a href="tel:${esc(r.phone)}" style="color:var(--accent)">${esc(r.phone)}</a>` : ''}
+              </span>
+              ${chPills}
             </div>
             <div style="display:flex;gap:5px;flex-wrap:wrap">
               <button class="btn btn-sm btn-primary" type="button" onclick="conciergeReminderAct(${r.id},'done')">Done</button>
@@ -4994,7 +5026,8 @@
               <button class="btn btn-sm" type="button" onclick="conciergeReminderAct(${r.id},'snooze',60)">1h</button>
             </div>
           </div>
-        `).join('');
+        `;
+        }).join('');
       } catch (err) {
         el.innerHTML = `<div class="muted" style="font-size:12px">${esc(err.message)}</div>`;
       }
@@ -5012,19 +5045,39 @@
       } catch (err) { showToast(err.message, true); }
     };
 
+    function syncRemGcalOptsUI() {
+      const gcalCb = document.getElementById('remChanGcal');
+      const box = document.getElementById('remGcalOpts');
+      if (box && gcalCb) box.style.display = gcalCb.checked ? 'block' : 'none';
+      const sel = document.getElementById('remGcalAccount');
+      if (sel && state.gcalAccounts && state.gcalAccounts.length) {
+        const cur = sel.value;
+        sel.innerHTML = `<option value="">Default Account</option>` +
+          state.gcalAccounts.map(a => `<option value="${esc(a.user)}">${esc(a.user)}</option>`).join('');
+        if (cur && state.gcalAccounts.some(a => a.user === cur)) sel.value = cur;
+      }
+    }
+    document.getElementById('remChanGcal')?.addEventListener('change', syncRemGcalOptsUI);
+
     document.getElementById('newReminderBtn')?.addEventListener('click', () => {
       const now = new Date(Date.now() + 15 * 60000);
       const pad = n => String(n).padStart(2, '0');
       const dueEl = document.getElementById('remDue');
       if (dueEl) dueEl.value = `${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())}T${pad(now.getHours())}:${pad(now.getMinutes())}`;
+      syncRemGcalOptsUI();
       document.getElementById('reminderModal')?.classList.add('open');
       document.getElementById('remTitle')?.focus();
     });
 
     document.getElementById('createReminderForm')?.addEventListener('submit', async (e) => {
       e.preventDefault();
+      const notifyNtfy = Boolean(document.getElementById('remChanNtfy')?.checked);
+      const notifyGcal = Boolean(document.getElementById('remChanGcal')?.checked);
+      const channels = [];
+      if (notifyGcal) channels.push('gcal');
+      if (notifyNtfy) channels.push('ntfy');
       try {
-        await api('/api/reminders', {
+        const res = await api('/api/reminders', {
           method: 'POST',
           headers: {'Content-Type': 'application/json'},
           body: JSON.stringify({
@@ -5036,11 +5089,25 @@
             assignee: document.getElementById('remAssignee').value,
             nag_interval_minutes: Number(document.getElementById('remInterval').value || 15),
             notes: document.getElementById('remNotes').value.trim(),
+            channels,
+            notify_gcal: notifyGcal,
+            notify_ntfy: notifyNtfy,
+            gcal_account: document.getElementById('remGcalAccount')?.value || undefined,
+            gcal_reminders: document.getElementById('remGcalReminders')?.value.trim() || undefined,
           }),
         });
         closeModal('reminderModal');
         document.getElementById('createReminderForm').reset();
-        showToast('Persistent Focus Queue reminder created!');
+        const gcalCb = document.getElementById('remChanGcal');
+        if (gcalCb) gcalCb.checked = false;
+        const ntfyCb = document.getElementById('remChanNtfy');
+        if (ntfyCb) ntfyCb.checked = true;
+        syncRemGcalOptsUI();
+        if (notifyGcal && res.gcal_sync && !res.gcal_sync.ok) {
+          showToast(`Saved locally; GCal sync skipped: ${res.gcal_sync.error || 'not configured'}`, true);
+        } else {
+          showToast(notifyGcal ? 'Dual-channel Focus + Google Calendar reminder created!' : 'Persistent Focus Queue reminder created!');
+        }
         loadConciergeFocusQueue();
       } catch (err) { showToast(err.message, true); }
     });
