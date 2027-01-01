@@ -1,6 +1,6 @@
 # A.I.M. Calendar — Engineering Handoff
 
-> **Updated:** 2027-01-01T08:15:00-05:00
+> **Updated:** 2027-01-01T15:05:00-05:00
 > **Updated by:** Agent (Session ID: 18a892db-dbae-46a2-8947-efb4ab98a198)
 > **Priority Mission:** Execute Overhaul Milestones 2–4 (`#63` Macro Studio & Settings Modal, `#64` Layer-2 3FA + WebAuthn behind Zero Trust, `#61` Dual-Channel GCal + `ntfy` Reminders) and Live-Test Browser-Hosted MCP Connectors
 > **Operator:** Brian Vasquez (`@BrianV1981`)
@@ -15,7 +15,7 @@
 | Delta Sync v1.1, Option B Email & Bi-Directional GCal (`#25`–`#39`, `#49`–`#51`) | Shipped `core/ingest_receiver.py` (`:8765`, Wire Contract v1.1 `POST /api/v1/delta` + `GET /api/v1/bundles`), `core/ingest_email.py` (Option B per-mailbox isolation, `.eml` archiver, composable clusters, `XOAUTH2`), `core/onboard.py` + `core/wizards/` (JSON Plugin Contract v1, PKCE browser OAuth), and `core/gcal_client.py` (multi-account `syncToken` delta sync + 24h `#holiday` TTL cooldown → `GCal: +0` + live CRUD/reminders). | ✅ RESOLVED |
 | Standalone SaaS Web UI, 1:1 Demo, Apache-2.0 & CI (`#40`–`#42`, `#45`, `#47`–`#48`, `#53`–`#54`) | Shipped stdlib `core/web_ui.py` (`:8766`), `aim-plugin.json`, `docs/USER_GUIDE.md` (CLI + Web), 4 `aim-connect` themes, single-source `core/build_demo_docs.py` + GitHub Pages 1:1 demo, Apache-2.0 + `NOTICE`, and `.github/workflows/ci.yml`. | ✅ RESOLVED |
 | Inline Audio, 9-Tool Scoped MCP, AI Office Manager, Focus Queue & Mobile PWA (`#52`, `#55`, `#57`–`#60`, `#62`, `#65`–`#67`) | Shipped `GET /api/audio/<file>` (`206` byte-range + `.amr`→WAV transcode) & `/api/transcript/<file>`, zero-dep MCP `2025-03-26` server `core/mcp_server.py` (`:8767/mcp`, 9 scoped tools, fail-closed Bearer auth), direct zero-`tmux` SSE `core/analyst_engine.py` (`conversations.db` + FTS5 + `300k/500k` Baton-Relay + Two-Tier approvals), `core/reminder_engine.py` (zero-LLM SQLite WAL Focus Queue + HMAC-SHA256 lock-screen `ntfy` actions + 60s Watchdog), and Mobile-First PWA (`manifest.webmanifest`, `sw.js`, `visualViewport`, native scroll, Parked Reading Mode). | ✅ RESOLVED |
-| Pass 4 Security Hardening, Dep Split, Docs Reconciliation & Public-Repo Hygiene (`#68`, `v1.5.0`) | Hardened `:8766` (`Host` allowlist, JSON `Content-Type` + `Origin`/`Sec-Fetch-Site` CSRF guards, server-side `.env`-only `AIM_ANALYST_PROFILE_PATH` LFI fix, redacted HTTP host paths), added `:8767/mcp` bounded CORS `do_OPTIONS` + per-IP failed-Bearer `429` throttling, stopped orphaned `:8768` scratch server, split `requirements.txt` (core) vs `requirements-audio.txt` (ML) tested directly in CI, untracked exoskeleton `aim` shim, added permanent `core/test_public_hygiene.py`, scrubbed tracked files/issues/git history, pruned stale `archive-fix/*` branches, and reconciled `README.md`, `docs/USER_GUIDE.md`, `CHANGELOG.md`, `aim-plugin.json`, and `v1.5.0` release. | ✅ RESOLVED |
+| Pass 4 Security Hardening, Dep Split, Docs Reconciliation & Pass 5 Grade `A` Certification (`#68`, `c6b5756`, `v1.5.0`) | Hardened `:8766` (`Host` allowlist, JSON `Content-Type` + `Origin`/`Sec-Fetch-Site` CSRF guards, server-side `.env`-only `AIM_ANALYST_PROFILE_PATH` LFI fix, redacted HTTP host paths), added `:8767/mcp` bounded CORS `do_OPTIONS` + per-IP failed-Bearer `429` throttling, stopped orphaned `:8768` scratch server, split `requirements.txt` (core) vs `requirements-audio.txt` (ML) tested directly in CI, untracked exoskeleton `aim` shim, added permanent `core/test_public_hygiene.py`, scrubbed tracked files/68 issues/full git history (`0` hits), pruned all 43 `archive-fix/*` branches, reconciled `README.md`/`docs/USER_GUIDE.md`/`CHANGELOG.md`/`aim-plugin.json`/`v1.5.0` release, and received Pass 5 `C+ → A` certification (`156/156` tests, CI `53142802518` & Pages `53142801263` GREEN). | ✅ RESOLVED |
 
 ---
 
@@ -37,7 +37,7 @@ A.I.M. Calendar (Actual Intelligent Memory Calendar) is an open-source (Apache-2
 ---
 
 ## 2. YOUR MISSION: SHIP OVERHAUL MILESTONES 2–4 (`#63`, `#64`, `#61`) & VALIDATE BROWSER MCP CONNECTORS
-`aim-calendar` `main` (**Apache-2.0**, Release **`v1.5.0`**, GitHub Actions CI & Pages **GREEN**, **`3`** open roadmap issues: `#63`, `#64`, `#61`) is hardened and live across all local systemd services (`:8765` Delta Receiver, `:8766` Hardened Web UI/PWA, `:8767` Hardened 9-Tool MCP, dedicated production Cloudflare tunnel, and 15-min `aim-sync.timer`). Private deployment hostnames, persona config (`conversations/analyst/persona.json`), and operator profile paths (`AIM_ANALYST_PROFILE_PATH`) live strictly in untracked local `.env` and `conversations/analyst/`.
+`aim-calendar` `main` (`c6b5756`, **Apache-2.0**, Release **`v1.5.0`**, **Pass 5 Certified Grade `A`**, **`156/156` tests**, GitHub Actions CI `53142802518` & Pages `53142801263` **GREEN**, **`3`** open roadmap issues: `#63`, `#64`, `#61`) is hardened and live across all local systemd services (`:8765` Delta Receiver, `:8766` Hardened Web UI/PWA, `:8767` Hardened 9-Tool MCP, dedicated production Cloudflare tunnel, and 15-min `aim-sync.timer`). Private deployment hostnames, persona config (`conversations/analyst/persona.json`), and operator profile paths (`AIM_ANALYST_PROFILE_PATH`) live strictly in untracked local `.env` and `conversations/analyst/`.
 
 ### Execution Queue (in order)
 #### 1️⃣ Milestone 2 (`#63`): AI Office Manager Macro Studio & Settings Modal
@@ -50,8 +50,8 @@ A.I.M. Calendar (Actual Intelligent Memory Calendar) is an open-source (Apache-2
 
 #### 2️⃣ Milestone 3 (`#64`): Layer-2 3FA + Optional WebAuthn Passkeys Stacked Behind Zero Trust
 **Problem:** Defense-in-depth authentication: edge Zero Trust Access **plus** `aim-connect`-compatible 3FA (`Passphrase + Password + TOTP` + optional WebAuthn passkeys) inside `aim-calendar` (`:8766`) so even loopback/direct access requires sovereign 3FA when enabled.
-**Fix:** Implement `core/auth_manager.py` (3FA, 90s TOTP replay cache, per-IP lockout, multi-user support, optional WebAuthn passkeys), wire opt-in via `.env` in `core/web_ui.py` (preserving zero-friction local OSS defaults and HMAC-signed `/api/reminders/action` bypass), and cover with full unit + Playwright auth tests.
-**Key files:** `core/web_ui.py`, `core/web/index.html`, `core/auth_manager.py`
+**Fix:** Implement `core/auth_manager.py` (3FA, 90s TOTP replay cache, per-IP lockout, multi-user support, optional WebAuthn passkeys), wire opt-in via `.env` in `core/web_ui.py` (preserving zero-friction local OSS defaults and HMAC-signed `/api/reminders/action` bypass), and cover with full unit + Playwright auth tests. Also fold in the Pass 5 non-blocking LOW note (`CAL-014` partial): tighten the singular token check in `core/test_public_hygiene.py:55` and basename `token_file`/`credentials.json` paths in `GET /api/onboard/status`.
+**Key files:** `core/web_ui.py`, `core/web/index.html`, `core/auth_manager.py`, `core/test_public_hygiene.py`
 
 #### 3️⃣ Milestone 4 (`#61`): Dual-Channel Focus Queue Reminders (Google Calendar + `ntfy`) & Live `ntfy` Wire-Up
 **Problem:** `core/reminder_engine.py` currently delivers only to `ntfy`, while Operator wants per-reminder selection of **Google Calendar**, **`ntfy`**, or **Both** (storing linked `gcal_event_id` so `Done`/`Snooze` stays synchronized across channels).
@@ -115,6 +115,28 @@ A.I.M. Calendar (Actual Intelligent Memory Calendar) is an open-source (Apache-2
 
 ---
 
-## 7. IMMEDIATE NEXT STEPS
-1. Confirm runtime health (`systemctl --user is-active aim-calendar-ui.service aim-calendar-mcp.service aim-receiver.service aim-sync.timer`) and clean `git status -sb` on `main`.
-2. Confirm with Operator how the mobile PWA feels on phone and obtain go-ahead to begin **Milestone 2 (`#63`: Macro Studio & Settings Modal)**, followed by **Milestone 3 (`#64`: Layer-2 3FA + WebAuthn)** and **Milestone 4 (`#61`: Dual-Channel GCal + `ntfy` Reminders)**.
+## 7. THE FULL PICTURE / WHAT COMES AFTER
+1. **Complete Overhaul Milestones 2–4 on the Hardened Web UI / Mobile PWA (`:8766`):**
+   * Milestone 1 (**DONE** — `#62`, `#66`, `#67`): Mobile-First App Shell, `visualViewport` keyboard engine, native scroll, edge-to-edge Office Manager chat.
+   * Milestone 2 (**`#63`**): Macro Studio & Settings Modal (plain-English summaries, `?` InfoBubbles, Lightweight Mode, TTS voice picker, completion chime).
+   * Milestone 3 (**`#64`**): Layer-2 3FA + optional WebAuthn passkeys stacked behind Zero Trust (+ fold in Pass 5 non-blocking LOW `token_file` basename & singular hygiene token check).
+   * Milestone 4 (**`#61`**): Dual-Channel Reminder Delivery (Google Calendar + `ntfy` per reminder, live `AIM_NTFY_TOPIC_URL` lock-screen alerts).
+2. **Optional Thin Native Mobile Shell (Stage 2):** PWA (`aim-calendar-shell-v5`) works cross-platform today; if field alerts need louder native alarms, wrap the same UI in a thin native WebView + `AlarmManager`/`ntfy` shell with zero duplicate backend/UI.
+3. **Browser-Hosted MCP Connectors (`:8767/mcp`) & Messaging Capture:** Live-test browser-hosted MCP clients against the newly CORS-enabled (`OPTIONS` `204`) `:8767/mcp` endpoint and optionally add isolated social/messaging ingestion (`conversations/messenger/`) + `locomo-v2` captioning.
+4. **Ecosystem Plug-In & Optional Vault Enhancements:** Mount `aim-calendar` into `aim-connect` via `aim-plugin.json` (`v1.5.0`), graduate offline assistant runtime utilities into public `aim-vessel v0.2.0`, and optionally activate preserved `dev-phone` bundles into a dedicated personal cluster.
+
+---
+
+## 8. OPERATOR PREFERENCES
+*   **SaaS-Tier Unified Design Language & Mobile-First QA:** Match `aim-connect` (4 official themes, 3FA, mobile viewport ergonomics, Settings modal) and A.I.M. Analyst (`.ld-mask-glass`, Macro Studio, plain-English `?` InfoBubbles, Parked Reading Mode); always QA mobile UI changes with real Playwright `390×844` scroll/overflow verification before promotion.
+*   **Strict Business & Public-Repo Isolation:** Keep production business infrastructure isolated on its own Cloudflare account/tunnel separate from personal projects, and keep this public Apache-2.0 repository 100% synthetic/generic (zero private brand names, real emails/names, tunnel hostnames, or host paths).
+*   **Defense-in-Depth Auth:** Stack edge Zero Trust Access with sovereign Layer-2 3FA (`#64`) inside `aim-calendar`.
+*   **Option B Atomic Isolation + Composable Clusters:** Keep raw vaults (`mailboxes/`, `gcal/`, `dev-phone`) strictly isolated by default so clusters can be composed without cross-contaminating timelines.
+*   **Anti-Monolith Modular Ecosystem & Zero Phone Deletions:** Keep `aim-calendar` standalone-first + pluggable into `aim-connect`, keep all call transcripts 100% local (`large-v3 + pyannote`), preserve `dev-phone`, and never delete handset data.
+*   **Explicit Promotion Consent:** Always confirm before promoting new application code branches or sending new outbound A-Mail dispatches (`memory-wiki/` and `HANDOFF.md` push directly to `origin/main` per `AGENTS.md` §9).
+
+---
+
+## 9. IMMEDIATE NEXT STEPS
+1. Verify runtime health (`systemctl --user is-active aim-calendar-ui.service aim-calendar-mcp.service aim-receiver.service aim-sync.timer`), clean `git status -sb` on `main`, and `amail check aim-calendar`.
+2. Confirm with Operator how the mobile PWA (`aim-calendar-shell-v5`) feels on phone and obtain go-ahead to start **Milestone 2 (`#63`: Macro Studio & Settings Modal)** in an isolated local worktree (merging cleanly into `main` without pushing `archive-fix/*` branches to public `origin`), followed in sequence by **Milestone 3 (`#64`: Layer-2 3FA + WebAuthn)** and **Milestone 4 (`#61`: Dual-Channel GCal + `ntfy` Reminders)**.
