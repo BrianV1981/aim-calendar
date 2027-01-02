@@ -313,6 +313,31 @@ sync_gcal() {
     echo "$fetched"
 }
 
+sync_local_vaults() {
+    if [ "$DRY_RUN" = "1" ] || [ "$USE_LOCAL_MOCK" = "1" ]; then
+        echo 0
+        return 0
+    fi
+
+    if [ -z "${AIM_LOCAL_VAULT_PATHS:-}" ] && [ -z "${AIM_LOCAL_CALENDAR_VAULTS:-}" ] && [ -z "${AIM_LOCAL_VAULT_1_PATH:-}" ]; then
+        echo 0
+        return 0
+    fi
+
+    if [ ! -f "${REPO_ROOT}/core/local_calendar_provider.py" ]; then
+        echo 0
+        return 0
+    fi
+
+    log "[LOCAL-VAULT] Starting local aim-md / Obsidian vault sync (core/local_calendar_provider.py sync)..."
+    local lv_json
+    lv_json="$(cd "$REPO_ROOT" && "$PYTHON_BIN" "core/local_calendar_provider.py" sync --index-lancedb --json 2>> "$LOG_FILE" | tail -n 1 || echo '{"events_synced": 0}')"
+    local synced
+    synced="$("$PYTHON_BIN" -c 'import json,sys; print(int(json.loads(sys.argv[1]).get("events_synced",0)))' "$lv_json" 2>/dev/null || echo 0)"
+    log "[LOCAL-VAULT] Local vault sync finished. Events synced: $synced"
+    echo "$synced"
+}
+
 consume_delta_pending() {
     local marker_file="${LOCAL_DELTA_INBOX_DIR}/.pending_pipeline.json"
     local lock_file="${LOCAL_DELTA_INBOX_DIR}/.pending_pipeline.lock"
@@ -528,10 +553,16 @@ run_cycle() {
     gcal_diff="$(sync_gcal | tail -n 1)"
     new_gcal=$(( new_gcal + gcal_diff ))
 
+    # Sync Local aim-md / Obsidian Calendar Vaults (if configured in .env, Issue #70)
+    local new_local_vault=0
+    local local_vault_diff
+    local_vault_diff="$(sync_local_vaults | tail -n 1)"
+    new_local_vault=$(( new_local_vault + local_vault_diff ))
+
     # Trigger downstream pipelines if new data was detected
     trigger_downstream_pipelines "$new_sms" "$new_audio" "$(( new_emails + new_gcal ))" "${delta_sms:-0}" "${delta_audio:-0}"
 
-    log "[CYCLE COMPLETE] Sync summary: SMS files: +$new_sms | Audio files: +$new_audio | Delta: +${delta_sms:-0} recs / +${delta_audio:-0} audio | Emails: +$new_emails | GCal: +$new_gcal"
+    log "[CYCLE COMPLETE] Sync summary: SMS files: +$new_sms | Audio files: +$new_audio | Delta: +${delta_sms:-0} recs / +${delta_audio:-0} audio | Emails: +$new_emails | GCal: +$new_gcal | LocalVault: +$new_local_vault"
 }
 
 # ------------------------------------------------------------------------------

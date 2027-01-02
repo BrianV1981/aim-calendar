@@ -653,27 +653,50 @@ def _build_demo_adapter_script(payload: Dict[str, object]) -> str:
             return searchDemo(qs.get('q') || '', qs.get('source') || '', Number(qs.get('limit') || 30));
           }}
 
-          if (p === '/api/gcal/accounts') return {{ accounts: DEMO.gcal_accounts, default_account: DEMO.gcal_accounts[0].user }};
+          if (p === '/api/gcal/accounts' || p === '/api/calendar/accounts') {{
+            const lv = [{{ slot: 1, name: 'aim-md-demo', label: 'aim-md Local Vault (Demo)', user: 'local:aim-md-demo', account: 'local:aim-md-demo', source_id: 'vault:aim-md-demo', provider: 'local_vault', timezone: 'America/New_York', exists: true, ics_url: '/api/calendar/ics?vault=aim-md-demo' }}];
+            return {{
+              calendar_mode: 'hybrid',
+              accounts: p === '/api/calendar/accounts' ? DEMO.gcal_accounts.concat(lv) : DEMO.gcal_accounts,
+              gcal_accounts: DEMO.gcal_accounts,
+              local_vaults: lv,
+              default_account: DEMO.gcal_accounts[0].user
+            }};
+          }}
 
-          if (p === '/api/gcal/events' && method === 'GET') {{
+          if ((p === '/api/gcal/events' || p === '/api/calendar/events') && method === 'GET') {{
             const acct = qs.get('account') || DEMO.gcal_accounts[0].user;
+            if (acct.startsWith('local:')) {{
+              return {{
+                configured: true,
+                provider: 'local_vault',
+                account: acct,
+                calendar_id: 'aim-md-demo',
+                timezone: 'America/New_York',
+                ics_url: '/api/calendar/ics?vault=aim-md-demo',
+                events: [{{ id: 'local:aim-md-demo:demo1', summary: 'Offline aim-md Markdown Review', start: {{ dateTime: '2026-10-16T10:00:00-04:00' }}, end: {{ dateTime: '2026-10-16T10:30:00-04:00' }}, provider: 'local_vault', rel_path: 'calendar/events/2026-10-16_review.md', source_kind: 'frontmatter_note', reminders: {{ useDefault: true }} }}]
+              }};
+            }}
             const meta = DEMO.gcal_accounts.find(a => a.user === acct) || DEMO.gcal_accounts[0];
             return {{
-              account: meta.user,
+              configured: true,
+              provider: acct === 'all' ? 'hybrid' : 'gcal',
+              account: acct === 'all' ? 'all' : meta.user,
               calendar_id: meta.primary_calendar_id,
               timezone: meta.timezone,
               events: DEMO.gcal_events[meta.user] || []
             }};
           }}
 
-          if (p === '/api/gcal/events' && method === 'POST') {{
+          if ((p === '/api/gcal/events' || p === '/api/calendar/events') && method === 'POST') {{
             const body = parseBody(opts);
             const acct = body.account || DEMO.gcal_accounts[0].user;
             const ev = {{
-              id: `demo_ev_${{++evSeq}}`,
+              id: (String(acct).startsWith('local:') ? 'local:aim-md-demo:' : 'demo_ev_') + (++evSeq),
               summary: body.title || 'New Demo Event',
               location: body.location || '',
               description: body.description || '',
+              provider: String(acct).startsWith('local:') ? 'local_vault' : 'gcal',
               start: {{ dateTime: (body.start || '2026-12-29T10:00') + ':00-05:00' }},
               reminders: parseReminders(body.reminders)
             }};
@@ -682,8 +705,9 @@ def _build_demo_adapter_script(payload: Dict[str, object]) -> str:
             return {{ ok: true, event: ev, mode: 'demo_in_memory' }};
           }}
 
-          if (p.startsWith('/api/gcal/events/') && method === 'PATCH') {{
-            const evId = decodeURIComponent(p.slice('/api/gcal/events/'.length));
+          if ((p.startsWith('/api/gcal/events/') || p.startsWith('/api/calendar/events/')) && method === 'PATCH') {{
+            const prefix = p.startsWith('/api/gcal/events/') ? '/api/gcal/events/' : '/api/calendar/events/';
+            const evId = decodeURIComponent(p.slice(prefix.length));
             const body = parseBody(opts);
             const acct = body.account || DEMO.gcal_accounts[0].user;
             const ev = (DEMO.gcal_events[acct] || []).find(x => x.id === evId);
@@ -695,8 +719,9 @@ def _build_demo_adapter_script(payload: Dict[str, object]) -> str:
             return {{ ok: true, event: ev, mode: 'demo_in_memory' }};
           }}
 
-          if (p.startsWith('/api/gcal/events/') && method === 'DELETE') {{
-            const evId = decodeURIComponent(p.slice('/api/gcal/events/'.length));
+          if ((p.startsWith('/api/gcal/events/') || p.startsWith('/api/calendar/events/')) && method === 'DELETE') {{
+            const prefix = p.startsWith('/api/gcal/events/') ? '/api/gcal/events/' : '/api/calendar/events/';
+            const evId = decodeURIComponent(p.slice(prefix.length));
             const acct = qs.get('account') || DEMO.gcal_accounts[0].user;
             DEMO.gcal_events[acct] = (DEMO.gcal_events[acct] || []).filter(x => x.id !== evId);
             return {{ ok: true, deleted: evId, mode: 'demo_in_memory' }};

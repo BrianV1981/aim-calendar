@@ -41,6 +41,17 @@ from core.gcal_client import (
 )
 from core.ingest_email import _parse_csv_list, load_dotenv_into_dict
 from core.ingest_to_lancedb import parse_daily_note
+from core.local_calendar_provider import (
+    build_ics_feed,
+    create_local_event,
+    delete_local_event,
+    is_local_calendar_account,
+    list_local_events,
+    load_local_vaults_from_env,
+    public_vault_summary,
+    resolve_local_vault,
+    update_local_event,
+)
 from core.onboard import collect_status, load_user_guide
 from core.wizards import get_wizard, list_wizards
 from core.wizards.base import build_tool_schema
@@ -394,6 +405,19 @@ class WebUIContext:
                         os.path.join(conv, "media"),
                     )
 
+        local_cal_root = os.path.join(conv, "local_calendars")
+        if os.path.isdir(local_cal_root):
+            for name in sorted(os.listdir(local_cal_root)):
+                ldir = os.path.join(local_cal_root, name)
+                if os.path.isdir(os.path.join(ldir, "daily_notes")):
+                    _add_source(
+                        f"vault:{name}",
+                        "local_vault",
+                        f"Local Vault: {name.replace('_', ' ')}",
+                        os.path.join(ldir, "daily_notes"),
+                        os.path.join(conv, "media"),
+                    )
+
         return sources
 
     def _resolve_source(self, source_id: str) -> Optional[Dict[str, Any]]:
@@ -687,6 +711,71 @@ class WebUIContext:
         )
         return str(best.get("user") or "") or None
 
+    def list_local_vaults(self) -> List[Dict[str, Any]]:
+        """Returns host-path-redacted local aim-md / Obsidian calendar vaults configured in .env."""
+        env = self._env_dict()
+        vaults = load_local_vaults_from_env(env, repo_root=self.repo_root)
+        manifest_path = os.path.join(self.repo_root, "conversations", "local_calendars", ".local_vault_manifest.json")
+        manifest_vaults: Dict[str, Any] = {}
+        if os.path.isfile(manifest_path):
+            try:
+                with open(manifest_path, "r", encoding="utf-8") as mf:
+                    manifest_vaults = json.load(mf).get("vaults") or {}
+            except Exception:
+                manifest_vaults = {}
+        out: List[Dict[str, Any]] = []
+        for v in vaults:
+            m_info = manifest_vaults.get(v["name"]) if isinstance(manifest_vaults, dict) else None
+            ev_count = int(m_info.get("active_events") or 0) if isinstance(m_info, dict) else None
+            out.append(public_vault_summary(v, event_count=ev_count))
+        return out
+
+    def get_calendar_mode(
+        self,
+        gcal_accounts: Optional[List[Dict[str, Any]]] = None,
+        local_vaults: Optional[List[Dict[str, Any]]] = None,
+    ) -> str:
+        gc = gcal_accounts if gcal_accounts is not None else self.list_gcal_accounts()
+        lv = local_vaults if local_vaults is not None else self.list_local_vaults()
+        if gc and lv:
+            return "hybrid"
+        if lv:
+            return "zero_google_local"
+        if gc:
+            return "cloud_only"
+        return "unconfigured"
+
+    def list_calendar_accounts(self) -> Dict[str, Any]:
+        """Returns unified calendar accounts (Google Calendar + Local Vaults) and mode."""
+        gcal_accts = [dict(a, provider="gcal") for a in self.list_gcal_accounts()]
+        local_vaults = self.list_local_vaults()
+        mode = self.get_calendar_mode(gcal_accts, local_vaults)
+        default_acct = self.get_default_gcal_account(gcal_accts) or (
+            local_vaults[0]["account"] if local_vaults else None
+        )
+        return {
+            "calendar_mode": mode,
+            "accounts": gcal_accts + local_vaults,
+            "gcal_accounts": gcal_accts,
+            "local_vaults": local_vaults,
+            "default_account": default_acct,
+        }
+
+    def get_local_vault_ics(self, vault_name: Optional[str] = None) -> Tuple[str, str]:
+        """Builds an up-to-date RFC-5545 `.ics` feed for a configured local vault."""
+        env = self._env_dict()
+        v = resolve_local_vault(vault_name, env=env, repo_root=self.repo_root)
+        if v is None:
+            raise FileNotFoundError("No matching local aim-md / Obsidian vault configured.")
+        evs = list_local_events(
+            v,
+            from_date="2000-01-01",
+            to_date="2099-12-31",
+            include_completed=False,
+            max_results=2000,
+        )
+        return v["name"], build_ics_feed(v, evs)
+
     def gcal_list_events(
         self,
         *,
@@ -698,8 +787,94 @@ class WebUIContext:
         query: Optional[str] = None,
     ) -> Dict[str, Any]:
         env = self._env_dict()
+        acct_str = (account or "").strip()
+
+        # Hybrid merged schedule (`account=all`)
+        if acct_str.lower() == "all":
+            merged: List[Dict[str, Any]] = []
+            tz_used = "America/New_York"
+            for a in self.list_gcal_accounts():
+                try:
+                    res = self.gcal_list_events(
+                        account=a["user"],
+                        days=days,
+                        from_date=from_date,
+                        to_date=to_date,
+                        query=query,
+                    )
+                    if res.get("timezone"):
+                        tz_used = str(res["timezone"])
+                    for ev in res.get("events") or []:
+                        ev_copy = dict(ev)
+                        ev_copy.setdefault("provider", "gcal")
+                        ev_copy.setdefault("account", a["user"])
+                        merged.append(ev_copy)
+                except Exception:
+                    continue
+            for v in load_local_vaults_from_env(env, repo_root=self.repo_root):
+                tz_used = v["timezone"]
+                merged.extend(
+                    list_local_events(
+                        v,
+                        days=days,
+                        from_date=from_date,
+                        to_date=to_date,
+                        query=query,
+                    )
+                )
+            merged.sort(key=lambda e: str((e.get("start") or {}).get("dateTime") or (e.get("start") or {}).get("date") or "9999"))
+            return {
+                "configured": bool(merged or self.list_gcal_accounts() or self.list_local_vaults()),
+                "provider": "hybrid",
+                "account": "all",
+                "calendar_id": "hybrid",
+                "timezone": tz_used,
+                "events": merged,
+            }
+
+        # Explicit Local Vault (`local:<slug>`)
+        if is_local_calendar_account(acct_str):
+            v = resolve_local_vault(acct_str, env=env, repo_root=self.repo_root)
+            if v is None:
+                return {"configured": False, "provider": "local_vault", "account": acct_str, "events": []}
+            evs = list_local_events(
+                v,
+                days=days,
+                from_date=from_date,
+                to_date=to_date,
+                query=query,
+            )
+            return {
+                "configured": True,
+                "provider": "local_vault",
+                "account": v["account"],
+                "calendar_id": v["name"],
+                "timezone": v["timezone"],
+                "ics_url": f"/api/calendar/ics?vault={v['name']}",
+                "events": evs,
+            }
+
         cfg = load_gcal_config_from_env(env, account=account)
         if not cfg.get("token_file") and not env.get("AIM_GOOGLE_ACCESS_TOKEN"):
+            # Zero-Google fallback: automatically use first configured Local Vault!
+            v_fallback = resolve_local_vault(None, env=env, repo_root=self.repo_root)
+            if v_fallback is not None:
+                evs = list_local_events(
+                    v_fallback,
+                    days=days,
+                    from_date=from_date,
+                    to_date=to_date,
+                    query=query,
+                )
+                return {
+                    "configured": True,
+                    "provider": "local_vault",
+                    "account": v_fallback["account"],
+                    "calendar_id": v_fallback["name"],
+                    "timezone": v_fallback["timezone"],
+                    "ics_url": f"/api/calendar/ics?vault={v_fallback['name']}",
+                    "events": evs,
+                }
             return {"configured": False, "account": None, "events": []}
         tok = self.token_resolver(cfg.get("token_file") or None, env)
         cal_id = calendar_id or cfg.get("primary_calendar_id") or "primary"
@@ -723,6 +898,7 @@ class WebUIContext:
         )
         return {
             "configured": True,
+            "provider": "gcal",
             "account": cfg.get("user") or account or "default",
             "calendar_id": cal_id,
             "timezone": cfg.get("timezone", "America/New_York"),
@@ -731,7 +907,31 @@ class WebUIContext:
 
     def gcal_create_event(self, payload: Dict[str, Any]) -> Dict[str, Any]:
         env = self._env_dict()
-        cfg = load_gcal_config_from_env(env, account=payload.get("account"))
+        acct_str = str(payload.get("account") or "").strip()
+        if is_local_calendar_account(acct_str):
+            use_local = True
+            cfg: Dict[str, Any] = {}
+        else:
+            cfg = load_gcal_config_from_env(env, account=acct_str or None)
+            use_local = not acct_str and not cfg.get("token_file") and not env.get("AIM_GOOGLE_ACCESS_TOKEN")
+        if use_local:
+            v = resolve_local_vault(acct_str or None, env=env, repo_root=self.repo_root)
+            if v is None:
+                raise ValueError("No local aim-md / Obsidian vault configured.")
+            return create_local_event(
+                v,
+                title=str(payload["title"]),
+                start=str(payload["start"]),
+                end=payload.get("end") or None,
+                duration_minutes=int(payload.get("duration_minutes") or payload.get("duration") or 60),
+                all_day=bool(payload.get("all_day")),
+                location=str(payload.get("location") or ""),
+                description=str(payload.get("description") or ""),
+                reminders=str(payload.get("reminders") or "") or None,
+                timezone_str=str(payload.get("timezone") or v["timezone"]),
+                dry_run=bool(payload.get("dry_run")),
+            )
+
         tok = self.token_resolver(cfg.get("token_file") or None, env)
         cal_id = str(payload.get("calendar_id") or cfg.get("primary_calendar_id") or "primary")
         attendees = payload.get("attendees")
@@ -757,6 +957,28 @@ class WebUIContext:
 
     def gcal_update_event(self, event_id: str, payload: Dict[str, Any]) -> Dict[str, Any]:
         env = self._env_dict()
+        acct_str = str(payload.get("account") or "").strip()
+        if is_local_calendar_account(acct_str) or is_local_calendar_account(event_id):
+            vault_ref = acct_str or (event_id.split(":", 2)[1] if event_id.count(":") >= 2 else None)
+            v = resolve_local_vault(vault_ref, env=env, repo_root=self.repo_root)
+            if v is None:
+                raise ValueError("Target local aim-md / Obsidian vault not found.")
+            return update_local_event(
+                v,
+                event_id,
+                title=payload.get("title"),
+                start=payload.get("start"),
+                end=payload.get("end"),
+                duration_minutes=payload.get("duration_minutes"),
+                all_day=payload.get("all_day"),
+                location=payload.get("location"),
+                description=payload.get("description"),
+                reminders=payload.get("reminders"),
+                status=payload.get("status"),
+                timezone_str=payload.get("timezone"),
+                dry_run=bool(payload.get("dry_run")),
+            )
+
         cfg = load_gcal_config_from_env(env, account=payload.get("account"))
         tok = self.token_resolver(cfg.get("token_file") or None, env)
         cal_id = str(payload.get("calendar_id") or cfg.get("primary_calendar_id") or "primary")
@@ -789,6 +1011,14 @@ class WebUIContext:
         calendar_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         env = self._env_dict()
+        acct_str = (account or "").strip()
+        if is_local_calendar_account(acct_str) or is_local_calendar_account(event_id):
+            vault_ref = acct_str or (event_id.split(":", 2)[1] if event_id.count(":") >= 2 else None)
+            v = resolve_local_vault(vault_ref, env=env, repo_root=self.repo_root)
+            if v is None:
+                raise ValueError("Target local aim-md / Obsidian vault not found.")
+            return delete_local_event(v, event_id)
+
         cfg = load_gcal_config_from_env(env, account=account)
         tok = self.token_resolver(cfg.get("token_file") or None, env)
         cal_id = calendar_id or cfg.get("primary_calendar_id") or "primary"
@@ -1548,10 +1778,41 @@ def make_handler_class(ctx: WebUIContext):
 
                 if path == "/api/gcal/accounts":
                     accts = ctx.list_gcal_accounts()
-                    self._send_json(200, {"accounts": accts, "default_account": ctx.get_default_gcal_account(accts)})
+                    lvs = ctx.list_local_vaults()
+                    mode = ctx.get_calendar_mode(accts, lvs)
+                    default_acct = ctx.get_default_gcal_account(accts) or (lvs[0]["account"] if lvs else None)
+                    self._send_json(
+                        200,
+                        {
+                            "accounts": accts,
+                            "local_vaults": lvs,
+                            "calendar_mode": mode,
+                            "default_account": default_acct,
+                        },
+                    )
                     return
 
-                if path == "/api/gcal/events":
+                if path == "/api/calendar/accounts":
+                    self._send_json(200, ctx.list_calendar_accounts())
+                    return
+
+                if path == "/api/calendar/ics":
+                    v_name = (qs.get("vault") or [None])[0]
+                    try:
+                        slug, ics_text = ctx.get_local_vault_ics(v_name)
+                        raw = ics_text.encode("utf-8")
+                        self.send_response(200)
+                        self.send_header("Content-Type", "text/calendar; charset=utf-8")
+                        self.send_header("Content-Disposition", f'inline; filename="{slug}.ics"')
+                        self.send_header("Content-Length", str(len(raw)))
+                        self.send_header("Cache-Control", "no-store")
+                        self.end_headers()
+                        self.wfile.write(raw)
+                    except FileNotFoundError as exc:
+                        self._send_json(404, {"error": str(exc)})
+                    return
+
+                if path in ("/api/gcal/events", "/api/calendar/events"):
                     acct = (qs.get("account") or [None])[0]
                     cal_id = (qs.get("calendar_id") or [None])[0]
                     days = int((qs.get("days") or ["14"])[0])
@@ -1842,7 +2103,7 @@ def make_handler_class(ctx: WebUIContext):
                     self._send_json(st_code, body, extra_headers=extra)
                     return
 
-                if parsed.path == "/api/gcal/events":
+                if parsed.path in ("/api/gcal/events", "/api/calendar/events"):
                     payload = self._read_json_body()
                     if not payload.get("title") or not payload.get("start"):
                         self._send_json(400, {"error": "Both 'title' and 'start' are required."})
@@ -1854,7 +2115,15 @@ def make_handler_class(ctx: WebUIContext):
                     payload = self._read_json_body()
                     analyst = ctx.get_analyst()
                     created = analyst.create_focus_reminder_dual(payload)
-                    self._send_json(201, {"ok": True, "reminder": created["reminder"], "gcal_sync": created["gcal_sync"]})
+                    self._send_json(
+                        201,
+                        {
+                            "ok": True,
+                            "reminder": created["reminder"],
+                            "gcal_sync": created["gcal_sync"],
+                            "local_vault_sync": created.get("local_vault_sync"),
+                        },
+                    )
                     return
 
                 if parsed.path == "/api/reminders/tick":
@@ -2008,8 +2277,9 @@ def make_handler_class(ctx: WebUIContext):
             if not self._check_layer2_auth("PATCH", parsed.path):
                 return
             try:
-                if parsed.path.startswith("/api/gcal/events/"):
-                    ev_id = urllib.parse.unquote(parsed.path[len("/api/gcal/events/"):])
+                if parsed.path.startswith("/api/gcal/events/") or parsed.path.startswith("/api/calendar/events/"):
+                    prefix = "/api/gcal/events/" if parsed.path.startswith("/api/gcal/events/") else "/api/calendar/events/"
+                    ev_id = urllib.parse.unquote(parsed.path[len(prefix):])
                     payload = self._read_json_body()
                     ev = ctx.gcal_update_event(ev_id, payload)
                     self._send_json(200, ev)
@@ -2039,8 +2309,9 @@ def make_handler_class(ctx: WebUIContext):
                     ok = ctx.get_auth_manager().remove_passkey(username=sess["username"], cred_id=cred_id)
                     self._send_json(200 if ok else 404, {"ok": ok, "id": cred_id})
                     return
-                if parsed.path.startswith("/api/gcal/events/"):
-                    ev_id = urllib.parse.unquote(parsed.path[len("/api/gcal/events/"):])
+                if parsed.path.startswith("/api/gcal/events/") or parsed.path.startswith("/api/calendar/events/"):
+                    prefix = "/api/gcal/events/" if parsed.path.startswith("/api/gcal/events/") else "/api/calendar/events/"
+                    ev_id = urllib.parse.unquote(parsed.path[len(prefix):])
                     acct = (qs.get("account") or [None])[0]
                     cal_id = (qs.get("calendar_id") or [None])[0]
                     res = ctx.gcal_delete_event(ev_id, account=acct, calendar_id=cal_id)

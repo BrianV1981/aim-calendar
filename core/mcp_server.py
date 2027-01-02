@@ -205,16 +205,30 @@ class ScopedCalendarMCPBackend:
             if self.scope.is_calendar_allowed(a.get("user") or "")
         ]
 
+    def _allowed_local_vaults(self) -> List[Dict[str, Any]]:
+        return [
+            v for v in self.ui_ctx.list_local_vaults()
+            if self.scope.is_calendar_allowed(v.get("account") or "")
+            and self.scope.is_source_allowed(v.get("source_id") or "")
+        ]
+
     def _resolve_default_calendar(self, requested: Optional[str]) -> str:
-        allowed = self._allowed_gcal_accounts()
+        allowed_gcal = self._allowed_gcal_accounts()
+        allowed_local = self._allowed_local_vaults()
         if requested:
             req = requested.strip()
+            if req.lower() == "all":
+                if not allowed_gcal and not allowed_local:
+                    raise PermissionError("No calendar accounts or local vaults are available inside MCP scope.")
+                return "all"
             self.scope.assert_calendar_allowed(req)
             return req
-        if not allowed:
-            raise PermissionError("No Google Calendar accounts are available inside MCP scope.")
-        best = self.ui_ctx.get_default_gcal_account(allowed)
-        return best or str(allowed[0]["user"])
+        if allowed_gcal:
+            best = self.ui_ctx.get_default_gcal_account(allowed_gcal)
+            return best or str(allowed_gcal[0]["user"])
+        if allowed_local:
+            return str(allowed_local[0]["account"])
+        raise PermissionError("No calendar accounts or local vaults are available inside MCP scope.")
 
     # --- Tool Handlers (Strictly Tier-1 Safe) ---
 
@@ -222,13 +236,27 @@ class ScopedCalendarMCPBackend:
         ov = self.ui_ctx.get_overview()
         allowed_sources = self._allowed_source_objects()
         allowed_cals = self._allowed_gcal_accounts()
+        allowed_local = self._allowed_local_vaults()
         counts = dict(ov.get("counts") or {})
+        default_cal = self.ui_ctx.get_default_gcal_account(allowed_cals) or (
+            allowed_local[0]["account"] if allowed_local else None
+        )
+        if allowed_cals and allowed_local:
+            cal_mode = "hybrid"
+        elif allowed_local:
+            cal_mode = "zero_google_local"
+        elif allowed_cals:
+            cal_mode = "cloud_only"
+        else:
+            cal_mode = "unconfigured"
         return {
-            "version": ov.get("version", "1.4.0"),
+            "version": ov.get("version", "1.5.0"),
+            "calendar_mode": cal_mode,
             "scoped_vaults_count": len(allowed_sources),
             "scoped_vault_ids": [s["id"] for s in allowed_sources],
-            "scoped_calendar_accounts": [a["user"] for a in allowed_cals],
-            "default_calendar_account": self.ui_ctx.get_default_gcal_account(allowed_cals),
+            "scoped_calendar_accounts": [a["user"] for a in allowed_cals] + [v["account"] for v in allowed_local],
+            "scoped_local_vaults": [v["name"] for v in allowed_local],
+            "default_calendar_account": default_cal,
             "lancedb_ready": bool(counts.get("lancedb_ready")),
             "daily_notes_primary": counts.get("daily_notes", 0) if self.scope.is_source_allowed("primary") else None,
             "diarized_transcripts": counts.get("diarized_transcripts", 0) if self.scope.is_source_allowed("primary") else None,

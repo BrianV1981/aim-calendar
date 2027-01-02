@@ -1669,7 +1669,7 @@
                 </span>
               </div>
               <form id="createEventForm">
-                <label class="field-lbl" for="evAccount">Google Calendar Account</label>
+                <label class="field-lbl" for="evAccount">Calendar / Local Vault</label>
                 <select id="evAccount"></select>
 
                 <label class="field-lbl" for="evTitle">Event / Reminder Title</label>
@@ -1703,7 +1703,7 @@
                 </div>
 
                 <div style="margin-top:14px">
-                  <button type="submit" class="btn btn-primary" style="width:100%">Post Live to Google Calendar</button>
+                  <button type="submit" id="createEventSubmitBtn" class="btn btn-primary" style="width:100%">Post Live to Calendar</button>
                 </div>
               </form>
             </div>
@@ -2070,13 +2070,14 @@
             <input id="remInterval" type="number" min="5" max="240" value="15" />
           </div>
         </div>
-        <label class="field-lbl">Delivery Channels (Dual-Channel)</label>
+        <label class="field-lbl">Delivery Channels (Multi-Channel)</label>
         <div class="rem-grid" id="remChannelChoices">
           <label class="rem-pill"><input type="checkbox" id="remChanNtfy" checked /> ntfy Push</label>
           <label class="rem-pill"><input type="checkbox" id="remChanGcal" /> Google Calendar</label>
+          <label class="rem-pill"><input type="checkbox" id="remChanLocal" /> Local Vault (aim-md)</label>
         </div>
         <div id="remGcalOpts" style="display:none;margin-top:6px">
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+          <div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px">
             <div>
               <label class="field-lbl" for="remGcalAccount">GCal Account</label>
               <select id="remGcalAccount"><option value="">Default Account</option></select>
@@ -2086,6 +2087,10 @@
               <input id="remGcalReminders" value="30m:popup,30m:email,5m:popup" />
             </div>
           </div>
+        </div>
+        <div id="remLocalOpts" style="display:none;margin-top:6px">
+          <label class="field-lbl" for="remLocalVault">Local Vault (aim-md / Obsidian)</label>
+          <select id="remLocalVault"><option value="">Default Local Vault</option></select>
         </div>
         <label class="field-lbl" for="remNotes">Notes</label>
         <textarea id="remNotes" rows="2" placeholder="Address, quote amount, gate code..."></textarea>
@@ -4038,21 +4043,48 @@
       });
     });
 
-    // Live Google Calendar Schedule & Reminders
+    // Live Unified Calendar Schedule & Reminders (Google Calendar + Local aim-md / Obsidian Vaults)
     async function loadGCalAccounts() {
-      const data = await api('/api/gcal/accounts');
-      state.gcalAccounts = data.accounts || [];
+      const data = await api('/api/calendar/accounts');
+      state.gcalAccounts = data.gcal_accounts || [];
+      state.localVaults = data.local_vaults || [];
+      state.calendarMode = data.calendar_mode || 'unconfigured';
+      const allAccounts = data.accounts || [];
       const sel = document.getElementById('evAccount');
-      if (!state.gcalAccounts.length) {
-        sel.innerHTML = `<option value="">No Google Calendar connected</option>`;
+      if (!allAccounts.length) {
+        sel.innerHTML = `<option value="">No Calendar or Local Vault connected</option>`;
         return;
       }
-      sel.innerHTML = state.gcalAccounts.map(a => `<option value="${esc(a.user)}">${esc(a.user)} (Slot ${a.slot})</option>`).join('');
-      const preferred = (data.default_account && state.gcalAccounts.find(a => a.user === data.default_account)) || state.gcalAccounts[0];
-      sel.value = preferred.user;
+      const opts = [];
+      if (state.gcalAccounts.length && state.localVaults.length) {
+        opts.push(`<option value="all">Hybrid — All Calendars (Google + Local Vaults)</option>`);
+      }
+      for (const a of state.gcalAccounts) {
+        opts.push(`<option value="${esc(a.user)}">Google: ${esc(a.user)} (Slot ${a.slot})</option>`);
+      }
+      for (const v of state.localVaults) {
+        opts.push(`<option value="${esc(v.account)}">Local Vault (aim-md): ${esc(v.label || v.name)}</option>`);
+      }
+      sel.innerHTML = opts.join('');
+      const preferred = (data.default_account && allAccounts.find(a => (a.user || a.account) === data.default_account)) || allAccounts[0];
+      sel.value = preferred.user || preferred.account;
+      updateCreateEventBtnLabel();
       const now = new Date();
       const pad = n => String(n).padStart(2, '0');
       document.getElementById('evStart').value = `${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())}T09:00`;
+    }
+
+    function updateCreateEventBtnLabel() {
+      const btn = document.getElementById('createEventSubmitBtn');
+      const acct = document.getElementById('evAccount')?.value || '';
+      if (!btn) return;
+      if (acct.startsWith('local:')) {
+        btn.textContent = 'Save to Local Vault (aim-md / Obsidian)';
+      } else if (acct === 'all') {
+        btn.textContent = 'Post to Primary Calendar';
+      } else {
+        btn.textContent = 'Post Live to Google Calendar';
+      }
     }
 
     function renderEventCards(evs, targetId, maxCount = 50) {
@@ -4064,6 +4096,7 @@
       }
       feed.innerHTML = list.map(ev => {
         const start = (ev.start && (ev.start.dateTime || ev.start.date)) || '';
+        const isLocal = ev.provider === 'local_vault' || String(ev.id || '').startsWith('local:');
         const rems = (ev.reminders && ev.reminders.overrides)
           ? ev.reminders.overrides.map(r => `${r.minutes}m ${r.method}`).join(', ')
           : (ev.reminders && ev.reminders.useDefault ? 'default' : 'none');
@@ -4072,15 +4105,17 @@
             <div class="entry-top">
               <div class="entry-meta">
                 <span class="tag tag-gcal">${esc(start.slice(0, 16).replace('T', ' '))}</span>
+                ${isLocal ? `<span class="tag tag-note">Local Vault</span>` : ''}
                 <span class="entry-actor">${esc(ev.summary || '(No Title)')}</span>
               </div>
               <div style="display:flex;gap:5px">
                 <button class="btn btn-sm btn-ghost-cyan" onclick="openEditEvent('${esc(ev.id)}')">Edit</button>
-                <button class="btn btn-sm" onclick="addEmailNotice('${esc(ev.id)}')">+Email</button>
-                <button class="btn btn-sm btn-danger" onclick="removeEvent('${esc(ev.id)}', '${esc(ev.summary || '')}')">Del</button>
+                <button class="btn btn-sm" onclick="addEmailNotice('${esc(ev.id)}')">+Alert</button>
+                <button class="btn btn-sm btn-danger" onclick="removeEvent('${esc(ev.id)}', '${esc(ev.summary || '')}')">${isLocal && ev.source_kind === 'markdown_task' ? 'Done' : 'Del'}</button>
               </div>
             </div>
             ${ev.location ? `<div class="muted" style="margin-top:2px">Location: ${esc(ev.location)}</div>` : ''}
+            ${ev.rel_path ? `<div class="muted" style="font-family:var(--font-mono);font-size:11px;margin-top:2px">Markdown: ${esc(ev.rel_path)}</div>` : ''}
             <div class="muted" style="font-family:var(--font-mono);font-size:11px;margin-top:2px">Alerts: ${esc(rems)}</div>
             ${ev.description ? `<div class="entry-details">${esc(ev.description)}</div>` : ''}
           </div>
@@ -4091,11 +4126,21 @@
     async function loadSchedule() {
       const acct = document.getElementById('evAccount').value;
       const days = document.getElementById('schedDays').value || '14';
+      updateCreateEventBtnLabel();
       if (!acct) return;
       try {
-        const data = await api(`/api/gcal/events?account=${encodeURIComponent(acct)}&days=${encodeURIComponent(days)}`);
+        const data = await api(`/api/calendar/events?account=${encodeURIComponent(acct)}&days=${encodeURIComponent(days)}`);
         state.liveEvents = data.events || [];
-        document.getElementById('schedSubtitle').textContent = `${data.account} · ${data.calendar_id} (${data.timezone})`;
+        const subEl = document.getElementById('schedSubtitle');
+        if (subEl) {
+          const icsHtml = data.ics_url
+            ? ` · <a href="${esc(data.ics_url)}" target="_blank" rel="noopener" style="color:var(--accent)">Download .ics</a>`
+            : '';
+          const modeLbl = data.provider === 'local_vault'
+            ? 'Local Vault (aim-md / Obsidian)'
+            : (data.provider === 'hybrid' ? 'Hybrid (Google + Local Vaults)' : 'Google Calendar API v3');
+          subEl.innerHTML = `${esc(modeLbl)} · ${esc(data.account || 'Primary')} (${esc(data.timezone || 'UTC')})${icsHtml}`;
+        }
         const cTitle = document.getElementById('cockpitScheduleTitle');
         if (cTitle) cTitle.textContent = `Upcoming Schedule (${data.account || 'Primary'})`;
         renderEventCards(state.liveEvents, 'scheduleFeed', 50);
@@ -4171,8 +4216,10 @@
     document.getElementById('createEventForm').addEventListener('submit', async (e) => {
       e.preventDefault();
       const rems = Array.from(document.querySelectorAll('#reminderChoices input:checked')).map(i => i.value);
+      const rawAcct = document.getElementById('evAccount').value;
+      const targetAcct = rawAcct === 'all' ? (state.gcalAccounts?.[0]?.user || state.localVaults?.[0]?.account || '') : rawAcct;
       const payload = {
-        account: document.getElementById('evAccount').value,
+        account: targetAcct,
         title: document.getElementById('evTitle').value.trim(),
         start: document.getElementById('evStart').value,
         duration_minutes: Number(document.getElementById('evDuration').value || 60),
@@ -4181,12 +4228,12 @@
         reminders: rems.length ? rems.join(',') : 'default',
       };
       try {
-        await api('/api/gcal/events', {
+        await api('/api/calendar/events', {
           method: 'POST',
           headers: {'Content-Type': 'application/json'},
           body: JSON.stringify(payload),
         });
-        showToast(`Scheduled "${payload.title}" live!`);
+        showToast(targetAcct.startsWith('local:') ? `Saved "${payload.title}" to Local Vault!` : `Scheduled "${payload.title}" live!`);
         document.getElementById('evTitle').value = '';
         document.getElementById('evLocation').value = '';
         document.getElementById('evDescription').value = '';
@@ -4999,12 +5046,13 @@
         el.innerHTML = rems.slice(0, 10).map(r => {
           const chs = Array.isArray(r.channels) && r.channels.length
             ? r.channels
-            : [r.notify_gcal ? 'gcal' : '', r.notify_ntfy !== false ? 'ntfy' : ''].filter(Boolean);
+            : [r.notify_gcal ? 'gcal' : '', r.notify_local_vault ? 'local_vault' : '', r.notify_ntfy !== false ? 'ntfy' : ''].filter(Boolean);
           const chPills = chs.map(ch => {
             if (ch === 'gcal' && r.gcal_html_link) {
               return `<a class="tag tag-gcal" href="${esc(r.gcal_html_link)}" target="_blank" rel="noopener" style="text-decoration:none">GCal ↗</a>`;
             }
             if (ch === 'gcal') return `<span class="tag tag-gcal">${r.gcal_event_id ? 'GCal ✓' : 'GCal'}</span>`;
+            if (ch === 'local_vault') return `<span class="tag tag-note">${r.local_event_id ? 'Local ✓' : 'Local'}</span>`;
             if (ch === 'ntfy') return `<span class="tag tag-email">ntfy</span>`;
             return `<span class="tag tag-note">${esc(ch)}</span>`;
           }).join('');
@@ -5056,8 +5104,19 @@
           state.gcalAccounts.map(a => `<option value="${esc(a.user)}">${esc(a.user)}</option>`).join('');
         if (cur && state.gcalAccounts.some(a => a.user === cur)) sel.value = cur;
       }
+      const localCb = document.getElementById('remChanLocal');
+      const localBox = document.getElementById('remLocalOpts');
+      if (localBox && localCb) localBox.style.display = localCb.checked ? 'block' : 'none';
+      const lvSel = document.getElementById('remLocalVault');
+      if (lvSel && state.localVaults && state.localVaults.length) {
+        const curLv = lvSel.value;
+        lvSel.innerHTML = `<option value="">Default Local Vault</option>` +
+          state.localVaults.map(v => `<option value="${esc(v.name)}">${esc(v.label || v.name)}</option>`).join('');
+        if (curLv && state.localVaults.some(v => v.name === curLv)) lvSel.value = curLv;
+      }
     }
     document.getElementById('remChanGcal')?.addEventListener('change', syncRemGcalOptsUI);
+    document.getElementById('remChanLocal')?.addEventListener('change', syncRemGcalOptsUI);
 
     document.getElementById('newReminderBtn')?.addEventListener('click', () => {
       const now = new Date(Date.now() + 15 * 60000);
@@ -5073,8 +5132,10 @@
       e.preventDefault();
       const notifyNtfy = Boolean(document.getElementById('remChanNtfy')?.checked);
       const notifyGcal = Boolean(document.getElementById('remChanGcal')?.checked);
+      const notifyLocal = Boolean(document.getElementById('remChanLocal')?.checked);
       const channels = [];
       if (notifyGcal) channels.push('gcal');
+      if (notifyLocal) channels.push('local_vault');
       if (notifyNtfy) channels.push('ntfy');
       try {
         const res = await api('/api/reminders', {
@@ -5091,22 +5152,28 @@
             notes: document.getElementById('remNotes').value.trim(),
             channels,
             notify_gcal: notifyGcal,
+            notify_local_vault: notifyLocal,
             notify_ntfy: notifyNtfy,
             gcal_account: document.getElementById('remGcalAccount')?.value || undefined,
             gcal_reminders: document.getElementById('remGcalReminders')?.value.trim() || undefined,
+            local_vault_name: document.getElementById('remLocalVault')?.value || undefined,
           }),
         });
         closeModal('reminderModal');
         document.getElementById('createReminderForm').reset();
         const gcalCb = document.getElementById('remChanGcal');
         if (gcalCb) gcalCb.checked = false;
+        const localCb = document.getElementById('remChanLocal');
+        if (localCb) localCb.checked = false;
         const ntfyCb = document.getElementById('remChanNtfy');
         if (ntfyCb) ntfyCb.checked = true;
         syncRemGcalOptsUI();
         if (notifyGcal && res.gcal_sync && !res.gcal_sync.ok) {
           showToast(`Saved locally; GCal sync skipped: ${res.gcal_sync.error || 'not configured'}`, true);
+        } else if (notifyLocal && res.local_vault_sync && !res.local_vault_sync.ok) {
+          showToast(`Saved to Focus Queue; Local Vault sync skipped: ${res.local_vault_sync.error || 'not configured'}`, true);
         } else {
-          showToast(notifyGcal ? 'Dual-channel Focus + Google Calendar reminder created!' : 'Persistent Focus Queue reminder created!');
+          showToast(notifyGcal || notifyLocal ? 'Multi-channel Focus Queue reminder created!' : 'Persistent Focus Queue reminder created!');
         }
         loadConciergeFocusQueue();
       } catch (err) { showToast(err.message, true); }

@@ -11,6 +11,7 @@ from typing import Dict, List, Optional
 from core.wizards.base import WizardModule
 from core.wizards.email_wizard import EmailWizard
 from core.wizards.gcal_wizard import GCalWizard
+from core.wizards.local_vault_wizard import LocalVaultWizard
 
 _REGISTRY: Dict[str, WizardModule] = {}
 
@@ -33,3 +34,5 @@ def get_wizard(module_id: str) -> Optional[WizardModule]:
 register_wizard(EmailWizard())
 # Built-in Module #2: Bi-Directional Google Calendar (History Sync + Scheduling)
 register_wizard(GCalWizard())
+# Built-in Module #3: Optional Local-First aim-md / Obsidian Calendar Provider (#70)
+register_wizard(LocalVaultWizard())

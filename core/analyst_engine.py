@@ -1019,10 +1019,12 @@ class AnalystEngine:
                         "notes": {"type": "string", "description": "Extra context or quote details."},
                         "channels": {
                             "type": "array",
-                            "items": {"type": "string", "enum": ["gcal", "ntfy"]},
-                            "description": "Delivery channels (e.g., ['gcal'], ['ntfy'], or ['gcal', 'ntfy']).",
+                            "items": {"type": "string", "enum": ["gcal", "ntfy", "local_vault"]},
+                            "description": "Delivery channels (e.g., ['local_vault'], ['gcal'], ['ntfy'], or combinations).",
                         },
                         "notify_gcal": {"type": "boolean", "description": "Also create an internal-only Google Calendar reminder event."},
+                        "notify_local_vault": {"type": "boolean", "description": "Also write a Markdown calendar reminder note into the configured aim-md / Obsidian local vault."},
+                        "local_vault_name": {"type": "string", "description": "Optional target local vault slug when notify_local_vault is true."},
                         "notify_ntfy": {"type": "boolean", "description": "Send mobile push escalation alerts via ntfy."},
                         "gcal_account": {"type": "string", "description": "Optional target Google Calendar account email."},
                         "gcal_reminders": {"type": "string", "description": "Optional GCal alert spec (e.g., '30m:popup,30m:email,5m:popup')."},
@@ -1070,9 +1072,11 @@ class AnalystEngine:
             channels=payload.get("channels"),
             notify_gcal=payload.get("notify_gcal"),
             notify_ntfy=payload.get("notify_ntfy"),
+            notify_local_vault=payload.get("notify_local_vault"),
             gcal_account=raw_gcal_acct,
             gcal_calendar_id=str(payload.get("gcal_calendar_id") or ""),
             gcal_reminders=str(payload.get("gcal_reminders") or DEFAULT_GCAL_REMINDERS),
+            local_vault_name=str(payload.get("local_vault_name") or ""),
         )
 
         gcal_sync: Dict[str, Any] = {"requested": bool(rem.get("notify_gcal")), "ok": False}
@@ -1138,21 +1142,108 @@ class AnalystEngine:
                 except Exception as exc:
                     gcal_sync["error"] = str(exc)
 
-        return {"reminder": rem, "gcal_sync": gcal_sync}
+        local_vault_sync: Dict[str, Any] = {"requested": bool(rem.get("notify_local_vault")), "ok": False}
+        if rem.get("notify_local_vault"):
+            try:
+                from core.local_calendar_provider import create_local_event, resolve_local_vault
 
-    def sync_reminder_lifecycle_to_gcal(self, rem: Optional[Dict[str, Any]], action: str) -> Dict[str, Any]:
-        """Synchronizes Focus Queue `snooze`/`done`/`dismiss` actions back to a linked Google Calendar event."""
+                em = dict(self.env)
+                em.update({k: v for k, v in os.environ.items() if k.startswith("AIM_LOCAL_")})
+                vault = resolve_local_vault(
+                    rem.get("local_vault_name") or None,
+                    env=em,
+                    repo_root=self.repo_root,
+                )
+                if vault is None:
+                    local_vault_sync["error"] = "No local aim-md / Obsidian vault configured (set AIM_LOCAL_VAULT_PATHS)."
+                else:
+                    desc_parts = [f"A.I.M. Focus Queue #{rem['id']} · Assignee: {rem['assignee']} · Priority: {rem['priority']}"]
+                    if rem.get("contact_name") or rem.get("phone"):
+                        desc_parts.append(f"Contact: {rem.get('contact_name', '')} {rem.get('phone', '')}".strip())
+                    if rem.get("notes"):
+                        desc_parts.append(rem["notes"])
+                    created_lv = create_local_event(
+                        vault,
+                        title=f"[Focus] {rem['title']}",
+                        start=rem["due_at"],
+                        duration_minutes=30,
+                        description="\n".join(desc_parts),
+                        reminders=rem.get("gcal_reminders") or DEFAULT_GCAL_REMINDERS,
+                    )
+                    lv_id = str(created_lv.get("id") or "").strip()
+                    lv_rel = str(created_lv.get("rel_path") or "").strip()
+                    if lv_id:
+                        updated = self.reminders.link_local_vault_event(
+                            rem["id"],
+                            local_vault_name=vault["name"],
+                            local_event_id=lv_id,
+                            local_rel_path=lv_rel,
+                        )
+                        if updated:
+                            rem = updated
+                        local_vault_sync.update(
+                            {"ok": True, "vault": vault["name"], "event_id": lv_id, "rel_path": lv_rel}
+                        )
+            except Exception as exc:
+                local_vault_sync["error"] = str(exc)
+
+        return {"reminder": rem, "gcal_sync": gcal_sync, "local_vault_sync": local_vault_sync}
+
+    def sync_reminder_lifecycle_to_local_vault(self, rem: Optional[Dict[str, Any]], action: str) -> Dict[str, Any]:
+        """Synchronizes Focus Queue `snooze`/`done`/`dismiss` back to a linked Local Vault Markdown event."""
         if not isinstance(rem, dict):
             return {"synced": False}
+        lv_id = str(rem.get("local_event_id") or "").strip()
+        if not lv_id:
+            return {"synced": False}
+        try:
+            from core.local_calendar_provider import delete_local_event, resolve_local_vault, update_local_event
+
+            em = dict(self.env)
+            em.update({k: v for k, v in os.environ.items() if k.startswith("AIM_LOCAL_")})
+            vault = resolve_local_vault(
+                str(rem.get("local_vault_name") or "").strip() or None,
+                env=em,
+                repo_root=self.repo_root,
+            )
+            if vault is None:
+                return {"synced": False, "error": "Local vault not found."}
+            if action == "done":
+                delete_local_event(vault, lv_id, mark_completed=True)
+                return {"synced": True, "operation": "completed", "event_id": lv_id, "vault": vault["name"]}
+            if action == "dismiss":
+                delete_local_event(vault, lv_id, mark_completed=False)
+                return {"synced": True, "operation": "deleted", "event_id": lv_id, "vault": vault["name"]}
+            if action == "snooze":
+                new_start = str(rem.get("next_nag_at") or "").strip()
+                if new_start:
+                    dt_start = datetime.fromisoformat(new_start.replace("Z", "+00:00"))
+                    dt_end = dt_start + timedelta(minutes=30)
+                    update_local_event(
+                        vault,
+                        lv_id,
+                        start=dt_start.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                        end=dt_end.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                    )
+                    return {"synced": True, "operation": "rescheduled", "event_id": lv_id, "vault": vault["name"]}
+        except Exception as exc:
+            return {"synced": False, "error": str(exc)}
+        return {"synced": False}
+
+    def sync_reminder_lifecycle_to_gcal(self, rem: Optional[Dict[str, Any]], action: str) -> Dict[str, Any]:
+        """Synchronizes Focus Queue `snooze`/`done`/`dismiss` actions back to linked GCal and Local Vault events."""
+        local_res = self.sync_reminder_lifecycle_to_local_vault(rem, action)
+        if not isinstance(rem, dict):
+            return {"synced": False, "local_vault": local_res}
         ev_id = str(rem.get("gcal_event_id") or "").strip()
         if not ev_id:
-            return {"synced": False}
+            return {"synced": bool(local_res.get("synced")), "local_vault": local_res}
         acct = str(rem.get("gcal_account") or "").strip() or None
         cal_id = str(rem.get("gcal_calendar_id") or "").strip() or None
         try:
             if action in ("done", "dismiss") and callable(self.gcal_ops.get("delete")):
                 self.gcal_ops["delete"](ev_id, account=acct, calendar_id=cal_id)
-                return {"synced": True, "operation": "deleted", "event_id": ev_id}
+                return {"synced": True, "operation": "deleted", "event_id": ev_id, "local_vault": local_res}
             if action == "snooze" and callable(self.gcal_ops.get("update")):
                 new_start = str(rem.get("next_nag_at") or "").strip()
                 if new_start:
@@ -1168,10 +1259,10 @@ class AnalystEngine:
                             "send_updates": "none",
                         },
                     )
-                    return {"synced": True, "operation": "rescheduled", "event_id": ev_id}
+                    return {"synced": True, "operation": "rescheduled", "event_id": ev_id, "local_vault": local_res}
         except Exception as exc:
-            return {"synced": False, "error": str(exc)}
-        return {"synced": False}
+            return {"synced": False, "error": str(exc), "local_vault": local_res}
+        return {"synced": bool(local_res.get("synced")), "local_vault": local_res}
 
     def build_ntfy_sink(self):
         em = dict(self.env)

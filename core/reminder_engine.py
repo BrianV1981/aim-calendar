@@ -42,6 +42,7 @@ def normalize_reminder_channels(
     channels: Any = None,
     notify_gcal: Optional[bool] = None,
     notify_ntfy: Optional[bool] = None,
+    notify_local_vault: Optional[bool] = None,
 ) -> Tuple[List[str], bool, bool]:
     """Normalizes dual/multi-channel selection (`channels` array or explicit booleans)."""
     parsed: List[str] = []
@@ -53,11 +54,15 @@ def normalize_reminder_channels(
                 parsed.append(tok)
         gcal_on = ("gcal" in parsed) if notify_gcal is None else bool(notify_gcal)
         ntfy_on = ("ntfy" in parsed) if notify_ntfy is None else bool(notify_ntfy)
+        local_on = ("local_vault" in parsed) if notify_local_vault is None else bool(notify_local_vault)
     else:
         gcal_on = bool(notify_gcal) if notify_gcal is not None else False
         ntfy_on = True if notify_ntfy is None else bool(notify_ntfy)
+        local_on = bool(notify_local_vault) if notify_local_vault is not None else False
         if gcal_on:
             parsed.append("gcal")
+        if local_on:
+            parsed.append("local_vault")
         if ntfy_on:
             parsed.append("ntfy")
 
@@ -65,6 +70,10 @@ def normalize_reminder_channels(
         parsed.append("gcal")
     if not gcal_on and "gcal" in parsed:
         parsed = [c for c in parsed if c != "gcal"]
+    if local_on and "local_vault" not in parsed:
+        parsed.append("local_vault")
+    if not local_on and "local_vault" in parsed:
+        parsed = [c for c in parsed if c != "local_vault"]
     if ntfy_on and "ntfy" not in parsed:
         parsed.append("ntfy")
     if not ntfy_on and "ntfy" in parsed:
@@ -173,6 +182,10 @@ class ReminderStore:
                     gcal_event_id TEXT NOT NULL DEFAULT '',
                     gcal_html_link TEXT NOT NULL DEFAULT '',
                     gcal_reminders TEXT NOT NULL DEFAULT '30m:popup,30m:email,5m:popup',
+                    notify_local_vault INTEGER NOT NULL DEFAULT 0,
+                    local_vault_name TEXT NOT NULL DEFAULT '',
+                    local_event_id TEXT NOT NULL DEFAULT '',
+                    local_rel_path TEXT NOT NULL DEFAULT '',
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL
                 );
@@ -180,7 +193,7 @@ class ReminderStore:
                 CREATE INDEX IF NOT EXISTS idx_reminders_source_key ON reminders(source_key);
                 """
             )
-            # Additive schema migration for existing Issue #60 reminders.db files (Issue #61)
+            # Additive schema migration for existing Issue #60/#61 reminders.db files (Issue #61, #70)
             existing_cols = {row["name"] for row in conn.execute("PRAGMA table_info(reminders)").fetchall()}
             migrations = [
                 ("channels_json", "TEXT NOT NULL DEFAULT '[\"ntfy\"]'"),
@@ -191,6 +204,10 @@ class ReminderStore:
                 ("gcal_event_id", "TEXT NOT NULL DEFAULT ''"),
                 ("gcal_html_link", "TEXT NOT NULL DEFAULT ''"),
                 ("gcal_reminders", "TEXT NOT NULL DEFAULT '30m:popup,30m:email,5m:popup'"),
+                ("notify_local_vault", "INTEGER NOT NULL DEFAULT 0"),
+                ("local_vault_name", "TEXT NOT NULL DEFAULT ''"),
+                ("local_event_id", "TEXT NOT NULL DEFAULT ''"),
+                ("local_rel_path", "TEXT NOT NULL DEFAULT ''"),
             ]
             for col_name, col_def in migrations:
                 if col_name not in existing_cols:
@@ -206,6 +223,7 @@ class ReminderStore:
         d = dict(row)
         d["notify_gcal"] = bool(d.get("notify_gcal", 0))
         d["notify_ntfy"] = bool(d.get("notify_ntfy", 1))
+        d["notify_local_vault"] = bool(d.get("notify_local_vault", 0))
         raw_ch = d.get("channels_json") or ""
         try:
             parsed_ch = json.loads(raw_ch) if raw_ch else []
@@ -216,6 +234,8 @@ class ReminderStore:
         if not parsed_ch:
             if d["notify_gcal"]:
                 parsed_ch.append("gcal")
+            if d["notify_local_vault"]:
+                parsed_ch.append("local_vault")
             if d["notify_ntfy"]:
                 parsed_ch.append("ntfy")
         d["channels"] = parsed_ch
@@ -236,9 +256,11 @@ class ReminderStore:
         channels: Any = None,
         notify_gcal: Optional[bool] = None,
         notify_ntfy: Optional[bool] = None,
+        notify_local_vault: Optional[bool] = None,
         gcal_account: str = "",
         gcal_calendar_id: str = "",
         gcal_reminders: str = DEFAULT_GCAL_REMINDERS,
+        local_vault_name: str = "",
     ) -> Dict[str, Any]:
         clean_title = (title or "").strip()
         if not clean_title:
@@ -253,7 +275,9 @@ class ReminderStore:
             channels=channels,
             notify_gcal=notify_gcal,
             notify_ntfy=notify_ntfy,
+            notify_local_vault=notify_local_vault,
         )
+        local_on = "local_vault" in ch_list
         gcal_rems = (gcal_reminders or DEFAULT_GCAL_REMINDERS).strip() or DEFAULT_GCAL_REMINDERS
 
         with self._lock, self._connect() as conn:
@@ -270,8 +294,9 @@ class ReminderStore:
                     title, contact_name, phone, due_at, next_nag_at, priority, assignee,
                     nag_interval_minutes, notes, source_key, status, escalation_count,
                     channels_json, notify_gcal, notify_ntfy, gcal_account, gcal_calendar_id, gcal_reminders,
+                    notify_local_vault, local_vault_name,
                     created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', 0, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     clean_title,
@@ -290,6 +315,8 @@ class ReminderStore:
                     (gcal_account or "").strip(),
                     (gcal_calendar_id or "").strip(),
                     gcal_rems,
+                    1 if local_on else 0,
+                    (local_vault_name or "").strip(),
                     now_iso,
                     now_iso,
                 ),
@@ -297,6 +324,35 @@ class ReminderStore:
             conn.commit()
             row = conn.execute("SELECT * FROM reminders WHERE id = ?", (cur.lastrowid,)).fetchone()
             return self._row_to_dict(row)
+
+    def link_local_vault_event(
+        self,
+        reminder_id: int,
+        *,
+        local_vault_name: str = "",
+        local_event_id: str = "",
+        local_rel_path: str = "",
+    ) -> Optional[Dict[str, Any]]:
+        now_iso = _iso_utc(_now_utc())
+        with self._lock, self._connect() as conn:
+            cur = conn.execute(
+                """
+                UPDATE reminders
+                SET local_vault_name = ?, local_event_id = ?, local_rel_path = ?, updated_at = ?
+                WHERE id = ?
+                """,
+                (
+                    (local_vault_name or "").strip(),
+                    (local_event_id or "").strip(),
+                    (local_rel_path or "").strip(),
+                    now_iso,
+                    int(reminder_id),
+                ),
+            )
+            conn.commit()
+            if cur.rowcount == 0:
+                return None
+            return self._row_to_dict(conn.execute("SELECT * FROM reminders WHERE id = ?", (int(reminder_id),)).fetchone())
 
     def link_gcal_event(
         self,
