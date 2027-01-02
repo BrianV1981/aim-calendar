@@ -1769,7 +1769,8 @@
 
             <div class="wiz-tabs" id="wizTabs">
               <button class="wiz-tab active" data-wiz-pane="wiz-email">1. Email (IMAP / OAuth &amp; Clusters)</button>
-              <button class="wiz-tab" data-wiz-pane="wiz-gcal">2. Google Calendar (Multi-Account OAuth)</button>
+              <button class="wiz-tab" data-wiz-pane="wiz-gcal">2. Google Calendar (Primary Cloud)</button>
+              <button class="wiz-tab" data-wiz-pane="wiz-local-vault">3. Local Vault (aim-md / Obsidian)</button>
             </div>
 
             <!-- EMAIL WIZARD PANE -->
@@ -1922,6 +1923,68 @@
                       <button class="btn btn-sm" id="wizGcalTestAllBtn" type="button">Test All</button>
                     </div>
                     <div id="wizGcalList"><div class="muted">Loading Google Calendar accounts...</div></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- LOCAL VAULT (aim-md / Obsidian) WIZARD PANE (#70, #71) -->
+            <div id="wiz-local-vault" class="wiz-pane">
+              <div class="wiz-banner" style="margin-bottom:14px">
+                <strong>Google-First Hybrid Guarantee:</strong> Whenever Google Calendar is connected, Google remains your primary default calendar across Schedule, Office Manager, and MCP tools. Connected <code>aim-md</code> / Obsidian vaults run alongside Google in Hybrid mode (and automatically take over as primary only in Zero-Google setups).
+              </div>
+              <div class="wiz-grid">
+                <div>
+                  <div class="panel" style="margin-bottom:14px">
+                    <div class="panel-head" style="margin-bottom:8px">
+                      <span class="panel-title">1-Click Bridge: Import from aim-md Registry</span>
+                    </div>
+                    <div class="muted" style="margin-bottom:10px">Auto-discovers local vaults registered in <code>~/.aim/aim-md.yaml</code> (including cross-OS Windows/WSL2 vaults).</div>
+                    <div id="wizAimMdRegistryList" style="margin-bottom:10px"><div class="muted">Checking aim-md.yaml registry...</div></div>
+                    <div style="display:flex;gap:8px;flex-wrap:wrap">
+                      <button class="btn btn-primary" id="wizImportAimMdBtn" type="button">Import Eligible aim-md Vaults</button>
+                      <button class="btn btn-ghost-cyan" id="wizSyncLocalVaultsBtn" type="button">Sync Vaults &amp; Export .ics Now</button>
+                    </div>
+                  </div>
+
+                  <div class="panel">
+                    <div class="panel-head" style="margin-bottom:8px">
+                      <span class="panel-title">Connect or Create Local Vault Folder</span>
+                    </div>
+                    <form id="wizLocalVaultForm">
+                      <div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px">
+                        <div>
+                          <label class="field-lbl" for="wizLvName">Vault Name (slug)</label>
+                          <input id="wizLvName" placeholder="e.g. aim-md" />
+                        </div>
+                        <div>
+                          <label class="field-lbl" for="wizLvTz">Timezone</label>
+                          <select id="wizLvTz">
+                            <option value="America/New_York">Eastern Time (America/New_York)</option>
+                            <option value="America/Chicago">Central Time (America/Chicago)</option>
+                            <option value="America/Denver">Mountain Time (America/Denver)</option>
+                            <option value="America/Los_Angeles">Pacific Time (America/Los_Angeles)</option>
+                            <option value="UTC">UTC</option>
+                          </select>
+                        </div>
+                      </div>
+                      <label class="field-lbl" for="wizLvPath">Local Vault Directory (POSIX, WSL2, or Windows Path)</label>
+                      <input id="wizLvPath" required placeholder="~/aim-md-vault or C:\Users\you\aim-md-vault" />
+                      <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">
+                        <button type="button" class="btn btn-ghost-cyan" id="wizLvTestBtn">Test Vault</button>
+                        <button type="submit" class="btn btn-primary">Connect Local Vault</button>
+                      </div>
+                    </form>
+                    <pre class="wiz-output" id="wizLvOutput"></pre>
+                  </div>
+                </div>
+
+                <div>
+                  <div class="panel">
+                    <div class="panel-head" style="margin-bottom:8px">
+                      <span class="panel-title">Connected Local Vaults (aim-md / Obsidian)</span>
+                    </div>
+                    <div id="wizLocalVaultList"><div class="muted">Loading local vaults...</div></div>
                   </div>
                 </div>
               </div>
@@ -3744,6 +3807,47 @@
       const isoSel = document.getElementById('wizGcalIsolation');
       isoSel.innerHTML = `<option value="">Keep strictly isolated (Recommended)</option>` +
         clusterNames.map(c => `<option value="${esc(c)}">Isolated + also merge into cluster '${esc(c)}'</option>`).join('');
+
+      // Connected Local Vaults & aim-md Registry Bridge (#70, #71)
+      const lvDet = (mods['local-vault'] && mods['local-vault'].details) || {};
+      const lvList = lvDet.vaults || state.localVaults || [];
+      const lvListEl = document.getElementById('wizLocalVaultList');
+      if (lvListEl) {
+        if (!lvList.length) {
+          lvListEl.innerHTML = `<div class="muted">No local aim-md / Obsidian vaults connected yet. Import from aim-md.yaml or connect a folder on the left.</div>`;
+        } else {
+          lvListEl.innerHTML = lvList.map(v => `
+            <div class="acct-row">
+              <div class="acct-meta">
+                <div class="acct-title">${esc(v.label || v.name)} <span class="tag tag-note">${esc(v.account || ('local:' + v.name))}</span></div>
+                <div class="acct-sub">Source: ${esc(v.source_id || ('vault:' + v.name))} · TZ: ${esc(v.timezone || 'America/New_York')}${v.active_events !== undefined ? ` · Events: ${v.active_events}` : ''}</div>
+              </div>
+              <div style="display:flex;gap:5px;flex-wrap:wrap">
+                ${v.ics_url ? `<a class="btn btn-sm btn-ghost-cyan" href="${esc(v.ics_url)}" target="_blank" rel="noopener" style="text-decoration:none">.ics</a>` : ''}
+                <button class="btn btn-sm btn-danger" type="button" onclick="wizRemoveLocalVault('${esc(v.name)}')">Disconnect</button>
+              </div>
+            </div>
+          `).join('');
+        }
+      }
+
+      const regList = lvDet.aim_md_registry_vaults || [];
+      const regEl = document.getElementById('wizAimMdRegistryList');
+      if (regEl) {
+        if (!regList.length) {
+          regEl.innerHTML = `<div class="muted" style="font-size:12px">No external <code>aim-md.yaml</code> vaults detected yet (or connect any directory below).</div>`;
+        } else {
+          regEl.innerHTML = regList.map(r => `
+            <div class="acct-row" style="padding:7px 10px">
+              <div class="acct-meta">
+                <div class="acct-title">${esc(r.name || r.id)} ${r.is_dev_wiki ? `<span class="tag tag-mms">repo memory-wiki</span>` : `<span class="tag tag-gcal">aim-md</span>`}</div>
+                <div class="acct-sub">Daily folder: ${esc(r.daily_folder || 'Daily Notes')}${r.already_connected ? ' · Connected ✓' : ''}</div>
+              </div>
+              ${r.already_connected ? `<span class="tag tag-gcal">Active</span>` : `<button class="btn btn-sm btn-ghost-cyan" type="button" onclick="wizImportSingleAimMd('${esc(r.id)}')">Connect</button>`}
+            </div>
+          `).join('');
+        }
+      }
     }
 
     document.getElementById('wizGcalKnown').addEventListener('change', (e) => {
@@ -3957,6 +4061,104 @@
         showToast('Google Calendar history synced!');
         await boot();
       } catch (err) { showWizOut('wizGcalOutput', err.message, true); showToast(err.message, true); }
+    });
+
+    // Local Vault (aim-md / Obsidian) Wizard Handlers (#70, #71)
+    document.getElementById('wizLvTestBtn')?.addEventListener('click', async () => {
+      try {
+        const res = await api('/api/onboard/local-vault/test', {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({
+            name: document.getElementById('wizLvName').value.trim(),
+            path: document.getElementById('wizLvPath').value.trim(),
+            timezone: document.getElementById('wizLvTz').value,
+            create_if_missing: true,
+          }),
+        });
+        showWizOut('wizLvOutput', res, !res.ok);
+        showToast(res.ok ? res.message : (res.error || 'Test failed'), !res.ok);
+      } catch (err) { showWizOut('wizLvOutput', err.message, true); showToast(err.message, true); }
+    });
+
+    document.getElementById('wizLocalVaultForm')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        const res = await api('/api/onboard/local-vault/apply', {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({
+            action: 'add',
+            name: document.getElementById('wizLvName').value.trim(),
+            path: document.getElementById('wizLvPath').value.trim(),
+            timezone: document.getElementById('wizLvTz').value,
+            create_if_missing: true,
+          }),
+        });
+        showWizOut('wizLvOutput', res, !res.ok);
+        if (res.ok) {
+          document.getElementById('wizLvPath').value = '';
+          document.getElementById('wizLvName').value = '';
+          showToast(`Connected local vault '${res.vault}' (Google Calendar remains primary)!`);
+          await boot();
+        } else {
+          showToast(res.error || 'Failed to connect vault', true);
+        }
+      } catch (err) { showWizOut('wizLvOutput', err.message, true); showToast(err.message, true); }
+    });
+
+    document.getElementById('wizImportAimMdBtn')?.addEventListener('click', async () => {
+      try {
+        const res = await api('/api/onboard/local-vault/apply', {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({ action: 'import_aim_md' }),
+        });
+        showWizOut('wizLvOutput', res, !res.ok);
+        showToast(res.ok ? `Imported ${(res.imported || []).length} aim-md vault(s)!` : (res.error || 'No eligible vaults'), !res.ok);
+        if (res.ok) await boot();
+      } catch (err) { showWizOut('wizLvOutput', err.message, true); showToast(err.message, true); }
+    });
+
+    window.wizImportSingleAimMd = async (vaultId) => {
+      try {
+        const res = await api('/api/onboard/local-vault/apply', {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({ action: 'import_aim_md', vault_id: vaultId }),
+        });
+        showWizOut('wizLvOutput', res, !res.ok);
+        if (res.ok) {
+          showToast(`Connected aim-md vault '${vaultId}'!`);
+          await boot();
+        }
+      } catch (err) { showWizOut('wizLvOutput', err.message, true); showToast(err.message, true); }
+    };
+
+    window.wizRemoveLocalVault = async (name) => {
+      if (!confirm(`Disconnect local vault '${name}' from A.I.M. Calendar? (Your Markdown files will NOT be deleted.)`)) return;
+      try {
+        const res = await api('/api/onboard/local-vault/apply', {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({ action: 'remove', name }),
+        });
+        showWizOut('wizLvOutput', res, !res.ok);
+        if (res.ok) {
+          showToast(`Disconnected local vault '${name}'.`);
+          await boot();
+        }
+      } catch (err) { showWizOut('wizLvOutput', err.message, true); showToast(err.message, true); }
+    };
+
+    document.getElementById('wizSyncLocalVaultsBtn')?.addEventListener('click', async () => {
+      try {
+        showToast('Syncing local aim-md / Obsidian vaults & exporting .ics...');
+        const res = await api('/api/onboard/local-vault/apply', {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({ action: 'sync' }),
+        });
+        showWizOut('wizLvOutput', res, !res.ok);
+        if (res.ok) {
+          showToast('Local vaults synced & .ics refreshed!');
+          await boot();
+        }
+      } catch (err) { showWizOut('wizLvOutput', err.message, true); showToast(err.message, true); }
     });
 
     // --- Built-in User's Guide Reader (GET /api/docs/user-guide) ---

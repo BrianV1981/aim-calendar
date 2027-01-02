@@ -30,6 +30,7 @@ Capabilities:
 from __future__ import annotations
 
 import argparse
+import glob
 import hashlib
 import json
 import os
@@ -52,15 +53,22 @@ LOCAL_ACCOUNT_PREFIX = "local:"
 DEFAULT_EVENTS_SUBDIR = os.path.join("calendar", "events")
 DATE_ONLY_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})$")
 DAILY_NOTE_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})\.md$")
-TASK_LINE_RE = re.compile(r"^(\s*[-*+]\s+\[([ xX])\]\s+)(.+?)\s*$")
+FENCE_LINE_RE = re.compile(r"^[ \t]*(`{3,}|~{3,})(.*)$")
+ROLLUP_BLOCK_RE = re.compile(r"<!--\s*aim-rollup:start\s*-->.*?<!--\s*aim-rollup:end\s*-->", re.DOTALL)
+TASK_LINE_RE = re.compile(r"^(\s*[-*+]\s+\[([ xX/\-])\]\s+)(.+?)\s*$")
 EMOJI_DATE_RE = re.compile(r"(?:📅|🗓️?)\s*(\d{4}-\d{2}-\d{2})(?:[T\s]+(\d{1,2}:\d{2}))?")
 EMOJI_TIME_RE = re.compile(r"⏰\s*(\d{1,2}:\d{2})")
 DATAVIEW_FIELD_RE = re.compile(
     r"[\[(]\s*(?:due|start|scheduled)\s*::\s*(\d{4}-\d{2}-\d{2})(?:[T\s]+(\d{1,2}:\d{2}))?\s*[\])]",
     re.IGNORECASE,
 )
+BARE_DUE_FIELD_RE = re.compile(
+    r"(?:^|(?<=\s))(?:due|start|scheduled)::\s*(\d{4}-\d{2}-\d{2})(?:[T\s]+(\d{1,2}:\d{2}))?",
+    re.IGNORECASE,
+)
 INLINE_ISO_TASK_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})(?:[T\s]+(\d{1,2}:\d{2}))?\s+(.+)$")
 INLINE_TIME_TASK_RE = re.compile(r"^(\d{1,2}:\d{2})\s+(.+)$")
+WIN_DRIVE_PATH_RE = re.compile(r"^([A-Za-z]):[\\/](.*)$")
 BLOCKED_ROOT_PREFIXES = ("/etc/", "/proc/", "/sys/", "/dev/")
 
 
@@ -79,8 +87,24 @@ def local_vault_name_from_account(account: Optional[str]) -> str:
     return _sanitize_slug(raw)
 
 
-def _is_safe_vault_dir(raw_path: str) -> Optional[str]:
+def translate_cross_os_vault_path(raw_path: str) -> str:
+    """Translates Windows `<Drive>:\\...` paths to WSL2 `/mnt/<drive>/...` when running on POSIX WSL2."""
     cleaned = (raw_path or "").strip()
+    if not cleaned:
+        return ""
+    if os.name != "nt":
+        m = WIN_DRIVE_PATH_RE.match(cleaned)
+        if m:
+            drive = m.group(1).lower()
+            rest = m.group(2).replace("\\", "/")
+            mnt_root = f"/mnt/{drive}"
+            if os.path.isdir(mnt_root):
+                return f"{mnt_root}/{rest}".rstrip("/")
+    return cleaned
+
+
+def _is_safe_vault_dir(raw_path: str) -> Optional[str]:
+    cleaned = translate_cross_os_vault_path(raw_path)
     if not cleaned:
         return None
     expanded = os.path.expanduser(cleaned)
@@ -92,6 +116,107 @@ def _is_safe_vault_dir(raw_path: str) -> Optional[str]:
     if norm in ("/", "") or any(norm.startswith(p) for p in BLOCKED_ROOT_PREFIXES):
         return None
     return real
+
+
+def _candidate_aim_md_config_paths(env: Optional[Dict[str, str]] = None) -> List[str]:
+    src = dict(os.environ if env is None else env)
+    candidates: List[str] = []
+    override = (src.get("AIM_MD_CONFIG") or "").strip()
+    if override:
+        candidates.append(translate_cross_os_vault_path(override))
+    candidates.append(os.path.expanduser("~/.aim/aim-md.yaml"))
+    if os.name != "nt" and os.path.isdir("/mnt/c/Users"):
+        for p in sorted(glob.glob("/mnt/c/Users/*/.aim/aim-md.yaml")):
+            candidates.append(p)
+    seen: set[str] = set()
+    unique: List[str] = []
+    for c in candidates:
+        if c and c not in seen and os.path.isfile(c):
+            seen.add(c)
+            unique.append(c)
+    return unique
+
+
+def _parse_aim_md_yaml_vaults(yaml_text: str) -> List[Dict[str, Any]]:
+    """Stdlib parser for `aim-md.yaml` `vaults:` list entries (zero PyYAML requirement)."""
+    vaults: List[Dict[str, Any]] = []
+    in_vaults = False
+    cur: Optional[Dict[str, Any]] = None
+    for raw_line in (yaml_text or "").splitlines():
+        stripped = raw_line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        if not raw_line.startswith((" ", "\t", "-")):
+            if stripped.startswith("vaults:"):
+                in_vaults = True
+                continue
+            if in_vaults:
+                break
+        if not in_vaults:
+            continue
+        if stripped.startswith("- "):
+            if cur and cur.get("id") and cur.get("path"):
+                vaults.append(cur)
+            cur = {}
+            rem = stripped[2:].strip()
+            if ":" in rem:
+                k, v = rem.split(":", 1)
+                cur[k.strip()] = _unquote_yaml_scalar(v.strip())
+            continue
+        if cur is not None and ":" in stripped:
+            k, v = stripped.split(":", 1)
+            cur[k.strip()] = _unquote_yaml_scalar(v.strip())
+    if cur and cur.get("id") and cur.get("path"):
+        vaults.append(cur)
+    return vaults
+
+
+def discover_aim_md_registry_vaults(
+    *,
+    env: Optional[Dict[str, str]] = None,
+    config_paths: Optional[Sequence[str]] = None,
+    include_dev_memory_wiki: bool = True,
+) -> List[Dict[str, Any]]:
+    """
+    Discovers local vaults registered in `aim-md` (`~/.aim/aim-md.yaml` or Windows
+    `/mnt/c/Users/<user>/.aim/aim-md.yaml`), translating cross-OS paths automatically.
+    """
+    paths = list(config_paths) if config_paths is not None else _candidate_aim_md_config_paths(env)
+    out: List[Dict[str, Any]] = []
+    seen_real: set[str] = set()
+    for cfg_p in paths:
+        if not os.path.isfile(cfg_p):
+            continue
+        try:
+            with open(cfg_p, "r", encoding="utf-8") as fh:
+                entries = _parse_aim_md_yaml_vaults(fh.read())
+        except OSError:
+            continue
+        for item in entries:
+            safe_dir = _is_safe_vault_dir(str(item.get("path") or ""))
+            if not safe_dir or safe_dir in seen_real:
+                continue
+            vid = _sanitize_slug(str(item.get("id") or os.path.basename(safe_dir))) or "aim_md"
+            vname = str(item.get("name") or vid).strip()
+            base_low = os.path.basename(safe_dir.rstrip(os.sep)).lower()
+            parent_git = os.path.exists(os.path.join(os.path.dirname(safe_dir), ".git"))
+            is_dev_wiki = bool(base_low == "memory-wiki" and parent_git)
+            if is_dev_wiki and not include_dev_memory_wiki:
+                continue
+            seen_real.add(safe_dir)
+            out.append(
+                {
+                    "id": vid,
+                    "name": vname,
+                    "path": safe_dir,
+                    "exists": os.path.isdir(safe_dir),
+                    "daily_folder": str(item.get("daily_folder") or "Daily Notes"),
+                    "templates_folder": str(item.get("templates_folder") or "Templates"),
+                    "read_only": bool(item.get("read_only", False)),
+                    "is_dev_wiki": is_dev_wiki,
+                }
+            )
+    return out
 
 
 def _assert_within_vault(vault_root: str, candidate_path: str) -> str:
@@ -533,12 +658,43 @@ def _parse_frontmatter_event(
     }
 
 
+def _mask_fenced_and_rollup_blocks(body: str) -> List[str]:
+    """
+    Preserves exact 1-based line numbers while blanking out CommonMark fenced code blocks
+    and `aim-md` periodic rollup aggregation blocks (`<!-- aim-rollup:start/end -->`)
+    so code examples and Weekly/Monthly task rollups are never double-counted.
+    """
+    cleaned = ROLLUP_BLOCK_RE.sub(lambda m: "\n" * m.group(0).count("\n"), body or "")
+    out: List[str] = []
+    in_fence = False
+    fence_char = ""
+    fence_len = 0
+    for raw_line in cleaned.splitlines():
+        fm = FENCE_LINE_RE.match(raw_line)
+        if not in_fence:
+            if fm and not (fm.group(1)[0] == "`" and "`" in fm.group(2)):
+                in_fence = True
+                fence_char = fm.group(1)[0]
+                fence_len = len(fm.group(1))
+                out.append("")
+                continue
+            out.append(raw_line)
+        else:
+            out.append("")
+            if fm and fm.group(1)[0] == fence_char and len(fm.group(1)) >= fence_len and fm.group(2).strip() == "":
+                in_fence = False
+                fence_char = ""
+                fence_len = 0
+    return out
+
+
 def _parse_scheduled_tasks(
     vault: Dict[str, Any],
     rel_path: str,
     body: str,
     *,
     include_completed: bool = False,
+    body_start_line: int = 1,
 ) -> List[Dict[str, Any]]:
     tz_str = vault["timezone"]
     tzinfo = _tz(tz_str)
@@ -547,12 +703,17 @@ def _parse_scheduled_tasks(
     daily_date = daily_m.group(1) if daily_m else None
 
     events: List[Dict[str, Any]] = []
-    for line_no, raw_line in enumerate(body.splitlines(), start=1):
+    masked_lines = _mask_fenced_and_rollup_blocks(body)
+    for rel_idx, raw_line in enumerate(masked_lines):
+        line_no = body_start_line + rel_idx
+        if not raw_line:
+            continue
         m = TASK_LINE_RE.match(raw_line)
         if not m:
             continue
-        checked = m.group(2).lower() == "x"
-        if checked and not include_completed:
+        mark = m.group(2).lower()
+        is_closed = mark in ("x", "-")
+        if is_closed and not include_completed:
             continue
         text = m.group(3).strip()
         if not text:
@@ -564,9 +725,10 @@ def _parse_scheduled_tasks(
 
         em = EMOJI_DATE_RE.search(text)
         dv = DATAVIEW_FIELD_RE.search(text)
+        bare_dv = BARE_DUE_FIELD_RE.search(text) if not dv else None
         iso_m = INLINE_ISO_TASK_RE.match(text)
         tm_m = INLINE_TIME_TASK_RE.match(text) if daily_date else None
-        has_event_tag = "#event" in text.lower() or "#calendar" in text.lower()
+        has_event_tag = any(t in text.lower() for t in ("#event", "#calendar", "#schedule"))
 
         if em:
             date_str = em.group(1)
@@ -580,6 +742,14 @@ def _parse_scheduled_tasks(
             date_str = dv.group(1)
             time_str = dv.group(2)
             clean_title = (text[:dv.start()] + text[dv.end():]).strip()
+            tm_emoji = EMOJI_TIME_RE.search(clean_title)
+            if tm_emoji and not time_str:
+                time_str = tm_emoji.group(1)
+                clean_title = (clean_title[:tm_emoji.start()] + clean_title[tm_emoji.end():]).strip()
+        elif bare_dv:
+            date_str = bare_dv.group(1)
+            time_str = bare_dv.group(2)
+            clean_title = (text[:bare_dv.start()] + text[bare_dv.end():]).strip()
             tm_emoji = EMOJI_TIME_RE.search(clean_title)
             if tm_emoji and not time_str:
                 time_str = tm_emoji.group(1)
@@ -621,6 +791,7 @@ def _parse_scheduled_tasks(
         path_hash = hashlib.sha1(rel_path.encode("utf-8")).hexdigest()[:10]
         sig_hash = hashlib.sha1(f"{rel_path}:{line_no}:{clean_title}".encode("utf-8")).hexdigest()[:10]
         event_id = f"local:{vault['name']}:task:{path_hash}:{line_no}:{sig_hash}"
+        task_status = "completed" if mark == "x" else ("cancelled" if mark == "-" else ("in_progress" if mark == "/" else "confirmed"))
 
         events.append(
             {
@@ -630,7 +801,7 @@ def _parse_scheduled_tasks(
                 "end": _build_dt_obj(end_dt, all_day, tz_str),
                 "location": "",
                 "description": f"Markdown task in {rel_path} (line {line_no})",
-                "status": "completed" if checked else "confirmed",
+                "status": task_status,
                 "provider": "local_vault",
                 "account": vault["account"],
                 "calendar_id": vault["name"],
@@ -683,12 +854,30 @@ def list_local_events(
         except OSError:
             continue
         meta, body = _split_frontmatter(raw)
+        # Compute 1-based line offset of body in the full file so task updates hit the exact file line!
+        body_start_line = 1
+        if meta and raw.startswith("---"):
+            raw_lines = raw.splitlines()
+            for idx in range(1, len(raw_lines)):
+                if raw_lines[idx].strip() in ("---", "..."):
+                    # Account for blank lines stripped by _split_frontmatter
+                    next_idx = idx + 1
+                    while next_idx < len(raw_lines) and raw_lines[next_idx] == "":
+                        next_idx += 1
+                    body_start_line = next_idx + 1
+                    break
         fm_ev = _parse_frontmatter_event(vault, rel_path, full_path, meta, body)
         if fm_ev is not None:
             if include_completed or fm_ev.get("status") != "completed":
                 collected.append(fm_ev)
         # Also parse scheduled tasks inside the body (e.g., Daily Notes or project task lists)
-        task_evs = _parse_scheduled_tasks(vault, rel_path, body, include_completed=include_completed)
+        task_evs = _parse_scheduled_tasks(
+            vault,
+            rel_path,
+            body,
+            include_completed=include_completed,
+            body_start_line=body_start_line,
+        )
         collected.extend(task_evs)
 
     filtered: List[Dict[str, Any]] = []
@@ -938,9 +1127,9 @@ def update_local_event(
             if m:
                 prefix, check_char, rest = m.group(1), m.group(2), m.group(3)
                 if status and str(status).strip().lower() in ("completed", "done", "cancelled"):
-                    prefix = re.sub(r"\[[ xX]\]", "[x]", prefix, count=1)
+                    prefix = re.sub(r"\[[ xX/\-]\]", "[x]", prefix, count=1)
                 elif status and str(status).strip().lower() in ("confirmed", "open", "pending"):
-                    prefix = re.sub(r"\[[ xX]\]", "[ ]", prefix, count=1)
+                    prefix = re.sub(r"\[[ xX/\-]\]", "[ ]", prefix, count=1)
                 new_rest = rest
                 if start is not None and str(start).strip():
                     s_dt, is_all_day = _parse_dt_flexible(str(start), timezone_str=tz_str)
@@ -952,6 +1141,8 @@ def update_local_event(
                         new_rest = EMOJI_DATE_RE.sub(f"📅 {new_date_tok}", new_rest, count=1)
                     elif DATAVIEW_FIELD_RE.search(new_rest):
                         new_rest = DATAVIEW_FIELD_RE.sub(f"[due:: {new_date_tok}]", new_rest, count=1)
+                    elif BARE_DUE_FIELD_RE.search(new_rest):
+                        new_rest = BARE_DUE_FIELD_RE.sub(f"due:: {new_date_tok}", new_rest, count=1)
                     else:
                         new_rest = f"{new_rest} 📅 {new_date_tok}"
                 if title is not None and str(title).strip():

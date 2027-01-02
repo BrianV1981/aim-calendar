@@ -1,6 +1,6 @@
 // A.I.M. Calendar PWA Service Worker (Issue #58)
 // Network-first shell; strictly bypasses /api/*, SSE streams, and Range audio requests.
-const CACHE_NAME = 'aim-calendar-shell-v10';
+const CACHE_NAME = 'aim-calendar-shell-v11';
 const SHELL_ASSETS = ['/', '/icon.svg', '/favicon.svg', '/manifest.webmanifest'];
 
 self.addEventListener('install', (event) => {

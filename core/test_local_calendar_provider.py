@@ -304,6 +304,101 @@ class TestLocalCalendarProvider(unittest.TestCase):
         self.assertTrue(r_res["ok"])
         self.assertFalse(wiz.status(env_store)["configured"])
 
+    def test_aim_md_parity_fences_rollups_bare_due_and_frontmatter_offset(self) -> None:
+        dn_dir = os.path.join(self.vault_dir, "Daily Notes")
+        os.makedirs(dn_dir, exist_ok=True)
+        dn_path = os.path.join(dn_dir, f"{self.tomorrow}.md")
+        with open(dn_path, "w", encoding="utf-8") as fh:
+            fh.write(
+                f"---\n"
+                f"date: {self.tomorrow}\n"
+                f"weekday: Saturday\n"
+                f"tags:\n"
+                f"  - daily\n"
+                f"---\n"
+                f"# {self.tomorrow} — Saturday\n\n"
+                f"## Focus & Schedule\n"
+                f"- [ ] Unscheduled daily priority (should not appear as timed calendar event)\n"
+                f"- [/] In-progress bare due task due:: {self.day_after}\n"
+                f"- [-] Cancelled task 📅 {self.tomorrow}\n"
+                f"```markdown\n"
+                f"- [ ] Fenced example task 📅 {self.tomorrow}\n"
+                f"```\n\n"
+                f"<!-- aim-rollup:start -->\n"
+                f"- [ ] Duplicate rolled-up task 📅 {self.tomorrow}\n"
+                f"<!-- aim-rollup:end -->\n"
+            )
+
+        vault = load_local_vaults_from_env(self._vault_env(), repo_root=self.repo_root)[0]
+        evs = list_local_events(vault, days=7)
+        titles = [e["summary"] for e in evs]
+        self.assertEqual(titles, ["In-progress bare due task"])
+        self.assertEqual(evs[0]["status"], "in_progress")
+
+        # Completing task in a note WITH YAML frontmatter must hit exact line!
+        delete_local_event(vault, evs[0]["id"])
+        with open(dn_path, "r", encoding="utf-8") as fh:
+            updated = fh.read()
+        self.assertIn(f"- [x] In-progress bare due task due:: {self.day_after}", updated)
+        self.assertIn("- [ ] Unscheduled daily priority", updated)
+
+    def test_aim_md_registry_import_and_google_first_hybrid_defaults(self) -> None:
+        from core.local_calendar_provider import discover_aim_md_registry_vaults
+
+        aim_md_yaml = os.path.join(self.tmp, "aim-md.yaml")
+        dev_repo = os.path.join(self.tmp, "dev-repo")
+        os.makedirs(os.path.join(dev_repo, ".git"), exist_ok=True)
+        dev_wiki = os.path.join(dev_repo, "memory-wiki")
+        os.makedirs(dev_wiki, exist_ok=True)
+
+        with open(aim_md_yaml, "w", encoding="utf-8") as fh:
+            fh.write(
+                f"version: 1\n"
+                f"active_vault_id: sovereign-notes\n"
+                f"vaults:\n"
+                f"- id: memory-wiki\n"
+                f"  name: memory-wiki\n"
+                f"  path: {dev_wiki}\n"
+                f"- id: sovereign-notes\n"
+                f"  name: Sovereign Notes\n"
+                f"  path: {self.vault_dir}\n"
+                f"  daily_folder: Daily Notes\n"
+            )
+
+        non_dev = discover_aim_md_registry_vaults(config_paths=[aim_md_yaml], include_dev_memory_wiki=False)
+        self.assertEqual([v["id"] for v in non_dev], ["sovereign-notes"])
+
+        # Import via LocalVaultWizard alongside an existing Google Calendar slot -> verify Google-First!
+        env_path = os.path.join(self.repo_root, ".env")
+        tok_file = os.path.join(self.repo_root, "gcal_tok.json")
+        with open(tok_file, "w", encoding="utf-8") as tf:
+            tf.write('{"access_token":"fake"}')
+        env_store = EnvStore(env_path)
+        env_store.set_values(
+            {
+                "AIM_GCAL_1_USER": "primary@work.example.com",
+                "AIM_GCAL_1_TOKEN_FILE": tok_file,
+                "AIM_GCAL_1_CALENDAR_IDS": "primary",
+                "AIM_GCAL_1_PRIMARY_CALENDAR_ID": "primary",
+            }
+        )
+        wiz = get_wizard("local-vault")
+        imp = wiz.apply({"action": "import_aim_md", "config_path": aim_md_yaml}, env_store)
+        self.assertTrue(imp["ok"])
+        self.assertEqual(imp["imported"], ["sovereign-notes"])
+
+        ctx = WebUIContext(repo_root=self.repo_root, env_path=env_path, token_resolver=lambda *_: "tok")
+        cal_accts = ctx.list_calendar_accounts()
+        self.assertEqual(cal_accts["calendar_mode"], "hybrid")
+        # STRICT GOOGLE-FIRST INVARIANT: primary Google account stays default!
+        self.assertEqual(cal_accts["default_account"], "primary@work.example.com")
+
+        mcp = ScopedCalendarMCPBackend(ctx, MCPConfig(no_auth_local=True, scope=MCPScope()))
+        ov = mcp.tool_get_exocortex_overview({})
+        self.assertEqual(ov["calendar_mode"], "hybrid")
+        self.assertEqual(ov["default_calendar_account"], "primary@work.example.com")
+        self.assertIn("sovereign-notes", ov["scoped_local_vaults"])
+
 
 if __name__ == "__main__":
     unittest.main()

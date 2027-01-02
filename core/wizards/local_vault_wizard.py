@@ -17,6 +17,7 @@ from core.ingest_email import _sanitize_slug
 from core.local_calendar_provider import (
     DEFAULT_EVENTS_SUBDIR,
     _is_safe_vault_dir,
+    discover_aim_md_registry_vaults,
     list_local_events,
     load_local_vaults_from_env,
     public_vault_summary,
@@ -42,12 +43,30 @@ class LocalVaultWizard(WizardModule):
     def status(self, env_store: EnvStore) -> Dict[str, object]:
         env = self._env_with_os(env_store)
         vaults = load_local_vaults_from_env(env)
+        connected_paths = {v["path"] for v in vaults}
+        discovered_raw = discover_aim_md_registry_vaults(env=env, include_dev_memory_wiki=True)
+        discovered_public = [
+            {
+                "id": d["id"],
+                "name": d["name"],
+                "daily_folder": d["daily_folder"],
+                "read_only": d["read_only"],
+                "exists": d["exists"],
+                "is_dev_wiki": d["is_dev_wiki"],
+                "already_connected": d["path"] in connected_paths,
+            }
+            for d in discovered_raw
+        ]
         if not vaults:
             return {
                 "configured": False,
                 "state": "not_configured",
-                "summary": "No local aim-md / Obsidian vaults configured (optional).",
-                "details": {"vault_count": 0, "vaults": []},
+                "summary": "No local aim-md / Obsidian vaults configured (optional; Google Calendar stays primary when connected).",
+                "details": {
+                    "vault_count": 0,
+                    "vaults": [],
+                    "aim_md_registry_vaults": discovered_public,
+                },
             }
         summaries = [public_vault_summary(v) for v in vaults]
         names = ", ".join(v["name"] for v in vaults)
@@ -55,7 +74,11 @@ class LocalVaultWizard(WizardModule):
             "configured": True,
             "state": "configured",
             "summary": f"{len(vaults)} local vault(s) connected: {names}",
-            "details": {"vault_count": len(vaults), "vaults": summaries},
+            "details": {
+                "vault_count": len(vaults),
+                "vaults": summaries,
+                "aim_md_registry_vaults": discovered_public,
+            },
         }
 
     def schema(self, env_store: EnvStore) -> Dict[str, object]:
@@ -84,6 +107,15 @@ class LocalVaultWizard(WizardModule):
                     "description": "Remove a vault reference from .env (never deletes local Markdown files).",
                     "fields": [
                         {"name": "name", "label": "Vault Name (slug)", "type": "text", "required": True},
+                    ],
+                },
+                {
+                    "id": "import_aim_md",
+                    "label": "Import Vaults from aim-md Registry (~/.aim/aim-md.yaml)",
+                    "description": "Auto-connect non-dev vaults registered in aim-md while keeping Google Calendar primary.",
+                    "fields": [
+                        {"name": "vault_id", "label": "Optional specific aim-md vault ID", "type": "text", "required": False},
+                        {"name": "include_dev_wiki", "label": "Include repo memory-wiki dev vaults", "type": "boolean", "required": False, "default": False},
                     ],
                 },
                 {
@@ -147,6 +179,52 @@ class LocalVaultWizard(WizardModule):
             env = self._env_with_os(env_store)
             res = sync_local_vaults(env=env, repo_root=os.path.dirname(os.path.abspath(env_store.env_path)))
             return {"ok": True, "action": "sync", "result": res, "status": self.status(env_store)}
+
+        if action == "import_aim_md":
+            env = self._env_with_os(env_store)
+            target_id = _sanitize_slug(str(payload.get("vault_id") or "").strip()) if payload.get("vault_id") else ""
+            inc_dev = bool(payload.get("include_dev_wiki", False)) or bool(target_id)
+            cfg_override = [str(payload["config_path"])] if payload.get("config_path") else None
+            discovered = discover_aim_md_registry_vaults(
+                env=env,
+                config_paths=cfg_override,
+                include_dev_memory_wiki=inc_dev,
+            )
+            if target_id:
+                discovered = [d for d in discovered if d["id"] == target_id]
+            if not discovered:
+                return {
+                    "ok": False,
+                    "error": "No eligible user vaults found in aim-md.yaml (create or add a vault first, or pass include_dev_wiki=true).",
+                }
+            existing = list(load_local_vaults_from_env(env))
+            existing_paths = {v["path"] for v in existing}
+            existing_names = {v["name"] for v in existing}
+            imported: List[str] = []
+            for d in discovered:
+                if not d["exists"] or d["path"] in existing_paths:
+                    continue
+                slug = d["id"] if d["id"] not in existing_names else f"{d['id']}_md"
+                os.makedirs(os.path.join(d["path"], DEFAULT_EVENTS_SUBDIR), exist_ok=True)
+                existing.append(
+                    {
+                        "name": slug,
+                        "label": d["name"],
+                        "path": d["path"],
+                        "timezone": DEFAULT_TIMEZONE,
+                        "events_subdir": DEFAULT_EVENTS_SUBDIR,
+                    }
+                )
+                existing_paths.add(d["path"])
+                existing_names.add(slug)
+                imported.append(slug)
+            self._write_vaults_to_env(env_store, existing)
+            return {
+                "ok": True,
+                "action": "import_aim_md",
+                "imported": imported,
+                "status": self.status(env_store),
+            }
 
         if action == "remove":
             target = _sanitize_slug(str(payload.get("name") or "").strip())
