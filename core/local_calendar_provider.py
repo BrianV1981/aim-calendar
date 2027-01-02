@@ -1331,37 +1331,45 @@ def export_vault_ics(
 # Option B Isolated Daily Notes Ingestion + LanceDB Indexing (`vault:<slug>`)
 # ---------------------------------------------------------------------------
 
-def _format_local_event_for_daily_note(ev: Dict[str, Any], timezone_str: str) -> Tuple[str, str]:
+def _format_local_event_for_daily_note(ev: Dict[str, Any], vault_label: str, timezone_str: str) -> Tuple[str, str]:
     start_obj = ev.get("start") or {}
     if start_obj.get("date"):
         day = str(start_obj["date"])
-        time_lbl = "All Day"
+        time_lbl = "12:00 AM"
+        is_all_day = True
     else:
+        is_all_day = False
         dt, _ = _parse_dt_flexible(str(start_obj.get("dateTime") or ""), timezone_str=timezone_str)
         if dt is None:
             day = datetime.now(_tz(timezone_str)).strftime("%Y-%m-%d")
-            time_lbl = "00:00"
+            time_lbl = "12:00 AM"
         else:
             loc = dt.astimezone(_tz(timezone_str))
             day = loc.strftime("%Y-%m-%d")
-            time_lbl = loc.strftime("%I:%M %p").lstrip("0")
+            time_lbl = loc.strftime("%I:%M %p")
 
-    title = str(ev.get("summary") or "(Untitled)")
-    loc_str = str(ev.get("location") or "").strip()
-    desc = str(ev.get("description") or "").strip()
-    rel = str(ev.get("rel_path") or "").strip()
-    kind_lbl = "Local Vault Task" if ev.get("source_kind") == "markdown_task" else "Local Vault Event"
-
-    lines = [f"### [{time_lbl}] 📝 {kind_lbl}: {title}"]
+    title = " ".join(str(ev.get("summary") or "(Untitled)").split())
+    meta_parts: List[str] = []
+    if is_all_day:
+        meta_parts.append("All-Day")
+    loc_str = " ".join(str(ev.get("location") or "").split())
     if loc_str:
-        lines.append(f"- **Location:** {loc_str}")
+        meta_parts.append(f"Location: {loc_str}")
+    rel = str(ev.get("rel_path") or "").strip()
     if rel:
-        lines.append(f"- **Vault Note:** `{rel}`")
-    if ev.get("status"):
-        lines.append(f"- **Status:** {ev['status']}")
+        meta_parts.append(f"Note: {rel}")
+    if ev.get("source_kind") == "markdown_task":
+        meta_parts.append("Task")
+    if ev.get("id"):
+        meta_parts.append(f"LocalID: {ev['id']}")
+
+    suffix = f" | {' | '.join(meta_parts)}" if meta_parts else ""
+    lines = [f'- **[{time_lbl}] Local Vault Calendar** ({vault_label}): "{title}"{suffix}']
+    desc = " ".join(str(ev.get("description") or "").split())
     if desc:
-        lines.append(f"> {desc[:400].replace(chr(10), ' ')}")
-    lines.append("")
+        if len(desc) > 500:
+            desc = desc[:497] + "..."
+        lines.append(f"  > {desc}")
     return day, "\n".join(lines)
 
 
@@ -1404,14 +1412,21 @@ def sync_local_vaults(
         os.makedirs(notes_dir, exist_ok=True)
         by_day: Dict[str, List[str]] = {}
         for ev in all_events:
-            day, block = _format_local_event_for_daily_note(ev, v["timezone"])
+            day, block = _format_local_event_for_daily_note(ev, v["label"], v["timezone"])
             by_day.setdefault(day, []).append(block)
 
         written_days = set()
         for day, blocks in sorted(by_day.items()):
             note_path = os.path.join(notes_dir, f"{day}.md")
-            header = f"# {day} — Local Calendar Vault ({v['label']})\n\n"
-            _atomic_write_text(note_path, header + "\n".join(blocks))
+            header = (
+                f"---\n"
+                f"date: {day}\n"
+                f"type: local_vault_calendar\n"
+                f"vault: {v['name']}\n"
+                f"---\n\n"
+                f"# Daily Log: {day} — Local Calendar Vault ({v['label']})\n\n"
+            )
+            _atomic_write_text(note_path, header + "\n".join(blocks) + "\n")
             written_days.add(f"{day}.md")
 
         # Prune stale generated daily note files for days that no longer have events
@@ -1430,9 +1445,13 @@ def sync_local_vaults(
                 from core.ingest_to_lancedb import ingest_daily_notes
 
                 db_path = os.path.join(repo_root, "talker_cartridge.lance")
-                res = ingest_daily_notes(notes_dir=notes_dir, db_path=db_path, source_tag=f"vault:{v['name']}")
-                if isinstance(res, dict):
-                    indexed_chunks = int(res.get("chunks_added") or res.get("total_chunks") or 0)
+                res = ingest_daily_notes(
+                    db_path=db_path,
+                    input_dir=notes_dir,
+                    namespace=f"vault:{v['name']}",
+                    force=True,
+                )
+                indexed_chunks = int(res or 0) if isinstance(res, int) else int((res or {}).get("chunks_added") or 0)
             except Exception:
                 indexed_chunks = 0
 

@@ -197,6 +197,13 @@ class TestLocalCalendarProvider(unittest.TestCase):
         sources = ctx.discover_sources()
         self.assertTrue(any(s["id"] == "vault:notes" for s in sources))
 
+        # Verify Timeline and Search parse Option B synced local vault Daily Notes (#72)
+        tl = ctx.get_timeline(source_id="vault:notes", date_str=self.tomorrow)
+        self.assertEqual(len(tl["entries"]), 1)
+        self.assertIn("Zero-Google Planning Review", tl["entries"][0]["summary"])
+        sr = ctx.search_memories("Zero-Google Planning", source_id="vault:notes")
+        self.assertGreaterEqual(sr["count"], 1)
+
         server = create_server(host="127.0.0.1", port=0, ctx=ctx)
         port = server.server_address[1]
         t = threading.Thread(target=server.serve_forever, daemon=True)
